@@ -51,21 +51,22 @@
       <div class="pointer-events-none absolute top-2 left-2 flex flex-wrap gap-1">
         <span
           v-if="isCollection"
-          class="inline-flex items-center gap-1 rounded-md border border-[#38BDF8]/25 bg-[#09090B]/80 px-2 py-0.5 text-[11px] font-medium text-[#38BDF8] backdrop-blur-xs"
+          class="lib-card-badge lib-card-badge-info"
         >
           合集 · {{ entry.files.length }}
         </span>
         <span
           v-else-if="entry.files.length > 1"
-          class="inline-flex items-center rounded-md border border-[#38BDF8]/25 bg-[#09090B]/80 px-2 py-0.5 text-[11px] font-medium text-[#38BDF8] backdrop-blur-xs"
+          class="lib-card-badge lib-card-badge-info"
         >
           {{ entry.files.length }} 版本
         </span>
         <span
           v-if="entry.markerCount > 0"
-          class="inline-flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums backdrop-blur-xs"
+          title="播放打点数"
+          class="lib-card-badge lib-card-badge-marker"
         >
-          <Icon :name="I.MARKER" :filled="true" class="text-[11px] text-white" />
+          <Icon :name="I.MARKER" :filled="true" size="custom" class="lib-card-badge-icon" />
           <span>{{ entry.markerCount }}</span>
         </span>
       </div>
@@ -115,7 +116,7 @@
       <!-- 右下角：时长角标（悬停时让位给播放按钮） -->
       <span
         v-if="durationLabel"
-        class="pointer-events-none absolute right-2 bottom-2 rounded-md bg-black/75 px-2 py-0.5 font-mono text-[11px] text-[#F4F4F5] tabular-nums backdrop-blur-xs transition-opacity duration-150 group-hover:opacity-0"
+        class="lib-card-badge pointer-events-none absolute right-2 bottom-2 font-mono transition-opacity duration-150 group-hover:opacity-0"
       >
         {{ durationLabel }}
       </span>

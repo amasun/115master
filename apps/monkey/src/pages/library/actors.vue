@@ -187,14 +187,14 @@
           <span
             v-if="actor.markedCount > 0"
             title="有打点的作品数"
-            class="badge badge-secondary badge-xs pointer-events-none absolute top-2 left-2 gap-0.5 rounded-full px-1.5 py-2 text-[11px] shadow-xs"
+            class="lib-card-badge lib-card-badge-marker pointer-events-none absolute top-2 left-2"
           >
-            <Icon :name="I.MARKER" class="text-[11px]" />
+            <Icon :name="I.MARKER" :filled="true" size="custom" class="lib-card-badge-icon" />
             <span>{{ actor.markedCount }}</span>
           </span>
 
           <!-- 左下角：作品数 -->
-          <span class="pointer-events-none absolute bottom-2 left-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white tabular-nums backdrop-blur-xs">
+          <span class="lib-card-badge pointer-events-none absolute bottom-2 left-2">
             {{ actor.count }} 部
           </span>
 
