@@ -89,7 +89,7 @@
         <span
           v-if="entry.starred"
           title="已星标收藏"
-          class="fav-icon-outline inline-flex items-center justify-center text-[#F43F5E] drop-shadow-sm"
+          class="fav-icon-outline fav-icon-active inline-flex items-center justify-center drop-shadow-sm"
         >
           <Icon :name="I.STAR_FILL" size="custom" class="size-5" />
         </span>
@@ -502,18 +502,3 @@ function playPrimary() {
   store.openPlayerOverlay(primaryFile.value.pickCode)
 }
 </script>
-
-<style scoped>
-.fav-icon-outline :deep(svg) {
-  overflow: visible;
-}
-
-.fav-icon-outline :deep(path) {
-  stroke: #fff;
-  stroke-width: 4px;
-  vector-effect: non-scaling-stroke;
-  paint-order: stroke fill;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-</style>

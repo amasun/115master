@@ -495,12 +495,12 @@ const FileActions = computed<FileActionMenuTypes.FileAction[]>(() => [
   {
     label: DataMark.isMark.value ? '取消收藏' : '收藏',
     icon: DataMark.isMark.value ? I.STAR_FILL : I.STAR,
-    iconColor: DataMark.isMark.value ? 'text-primary' : undefined,
+    iconColor: DataMark.isMark.value ? 'fav-icon-active' : undefined,
     onAction: async (ctx) => {
       await handleMark()
       const title = DataMark.isMark.value ? '已收藏' : '取消收藏'
       const icon = DataMark.isMark.value ? I.STAR_FILL : I.STAR
-      const iconClass = DataMark.isMark.value ? 'text-primary' : ''
+      const iconClass = DataMark.isMark.value ? 'fav-icon-active' : ''
       ctx.hud?.show({
         title,
         icon,
@@ -519,7 +519,7 @@ const ACTION_MAP: ActionMap = {
       await handleMark()
       const title = DataMark.isMark.value ? '已收藏' : '取消收藏'
       const icon = DataMark.isMark.value ? I.STAR_FILL : I.STAR
-      const iconClass = DataMark.isMark.value ? 'text-primary' : ''
+      const iconClass = DataMark.isMark.value ? 'fav-icon-active' : ''
       ctx.hud?.show({
         title,
         icon,

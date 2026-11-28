@@ -498,18 +498,3 @@ function openActorWorks(name: string) {
   void router.push({ name: 'library' })
 }
 </script>
-
-<style scoped>
-.fav-icon-outline :deep(svg) {
-  overflow: visible;
-}
-
-.fav-icon-outline :deep(path) {
-  stroke: #fff;
-  stroke-width: 4px;
-  vector-effect: non-scaling-stroke;
-  paint-order: stroke fill;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-</style>

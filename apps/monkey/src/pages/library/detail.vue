@@ -471,7 +471,7 @@
                   shape="circle"
                   :title="activeFile.starred ? '取消星标' : '星标收藏'"
                   :aria-label="activeFile.starred ? '取消星标' : '星标收藏'"
-                  :class="activeFile.starred ? 'text-warning' : ''"
+                  :class="activeFile.starred ? 'fav-icon-active' : ''"
                   @click="fileActions.toggleStar(activeFile)"
                 >
                   <Icon :name="activeFile.starred ? I.STAR_FILL : I.STAR" class="text-lg" />
