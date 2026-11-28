@@ -276,7 +276,7 @@
               <span
                 :title="store.hideAdVideos && store.adEntryCount > 0 ? `共索引 ${store.entries.length} 部，已隐藏 ${store.adEntryCount} 部疑似广告` : undefined"
               >
-                {{ store.visibleEntryCount }} 部
+                {{ store.totalVisibleEntryCount }} 部
               </span>
               <Tooltip placement="right">
                 <template #content>

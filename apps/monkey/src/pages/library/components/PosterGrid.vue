@@ -48,7 +48,7 @@
       </div>
       <div v-else-if="store.entries.length > 0" class="flex flex-wrap items-center justify-center gap-2">
         <Button
-          v-if="store.visibleEntryCount > 0"
+          v-if="store.totalVisibleEntryCount > 0"
           variant="soft"
           size="sm"
           class="rounded-full"
@@ -58,7 +58,7 @@
         </Button>
         <Button
           v-if="store.hideAdVideos && store.adEntryCount > 0"
-          :variant="store.visibleEntryCount === 0 ? 'soft' : 'ghost'"
+          :variant="store.totalVisibleEntryCount === 0 ? 'soft' : 'ghost'"
           size="sm"
           class="rounded-full"
           @click="store.hideAdVideos = false"
@@ -221,7 +221,7 @@ const paginationLabels: PaginationLabels = {
 const emptyDescription = computed(() => {
   if (store.entries.length === 0)
     return '暂未索引到网盘视频'
-  if (store.visibleEntryCount === 0 && store.hideAdVideos)
+  if (store.totalVisibleEntryCount === 0 && store.hideAdVideos)
     return '当前索引中的视频均被判定为疑似广告并已隐藏'
   return '没有符合当前筛选条件的作品'
 })
