@@ -22,7 +22,7 @@
 
 ## 1.4 MASTER 播放器
 - **原画与多画质播放**：支持 Ultra 原画直链与多档转码画质无缝切换。
-- **字幕自动搜索与加载**：内置多源字幕客户端（`Thunder` 迅雷、`SubtitleCat`、`AvSubtitles`、`Aiyi`），自动匹配并挂载外挂字幕。
+- **字幕自动搜索与加载**：内置多源字幕客户端（`Thunder` 迅雷、`SubtitleCat`、`AvSubtitles`、`Aiyi`），自动匹配并挂载外挂字幕；支持记忆字幕开关状态与在播放器偏好设置中自定义「默认开启字幕」。
 - **观影交互增强**：进度条缩略图预览、同目录播放列表、播放倍速、画面比例/旋转、剧院模式/全屏/画中画、自定义快捷键以及播放页影片详情侧边栏。
 
 <div style="margin: 16px 0; border-radius: 14px; overflow: hidden; border: 1px solid #262629; background: #000;">

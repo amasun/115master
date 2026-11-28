@@ -25,6 +25,19 @@
           >如何开启声音？
           </a>
         </div>
+        <!-- 默认开启字幕 -->
+        <div :class="styles.item">
+          <div :class="styles.label">
+            <span :class="styles.labelText">默认开启字幕</span>
+            <input
+              type="checkbox"
+              :checked="playSettings.autoLoadSubtitle?.value ?? true"
+              class="toggle toggle-sm toggle-primary"
+              @change="playSettings.toggleAutoLoadSubtitle"
+            >
+          </div>
+          <span :class="styles.hint">关闭后打开新视频默认不启用字幕</span>
+        </div>
         <!-- 长按倍速 -->
         <div :class="styles.item">
           <div :class="styles.label">

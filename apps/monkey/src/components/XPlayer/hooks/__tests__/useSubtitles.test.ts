@@ -22,8 +22,9 @@ function createSubtitle(id: string, isDefault = false): Subtitle {
   }
 }
 
-function setup() {
+function setup(options: { autoLoadSubtitle?: boolean } = {}) {
   const subtitles = ref<Subtitle[] | null>(null)
+  const autoLoadSubtitle = ref(options.autoLoadSubtitle ?? true)
   const logger = {
     info: vi.fn(),
   }
@@ -33,13 +34,17 @@ function setup() {
       subtitles,
       subtitlesLoading: ref(false),
       subtitlesReady: ref(true),
+      autoLoadSubtitle: autoLoadSubtitle.value,
       onSubtitleChange: vi.fn(),
+    },
+    rootPropsVm: {
+      autoLoadSubtitle,
     },
   } as unknown as PlayerContext
   const scope = effectScope()
   const state = scope.run(() => useSubtitles(ctx))!
   scopes.push(scope)
-  return { logger, state, subtitles }
+  return { autoLoadSubtitle, logger, state, subtitles }
 }
 
 describe('useSubtitles', () => {
@@ -111,5 +116,40 @@ describe('useSubtitles', () => {
     await nextTick()
     expect(state.current.value).toBeNull()
     logger.info('字幕明确偏好恢复验证完成')
+  })
+
+  it('默认开启字幕为关闭时，加载非空或带 default 标记字幕列表仍保持关闭', async () => {
+    const { state, subtitles } = setup({ autoLoadSubtitle: false })
+
+    subtitles.value = [createSubtitle('first'), createSubtitle('preferred', true)]
+    await nextTick()
+
+    expect(state.current.value).toBeNull()
+  })
+
+  it('手动开关字幕会同步全局默认开启字幕偏好，且关闭状态下 toggleEnabled 可重新启用并更新偏好', async () => {
+    const { autoLoadSubtitle, state, subtitles } = setup({ autoLoadSubtitle: true })
+    const list = [createSubtitle('first'), createSubtitle('second')]
+    subtitles.value = list
+    await nextTick()
+    expect(state.current.value?.id).toBe('first')
+
+    /** 关闭字幕后，全局默认开启字幕同步变为 false */
+    state.change(null)
+    expect(autoLoadSubtitle.value).toBe(false)
+
+    /** 选中具体字幕后，全局默认开启字幕同步变为 true */
+    state.change(list[1])
+    expect(autoLoadSubtitle.value).toBe(true)
+
+    /** 在默认关闭状态下调用 toggleEnabled，应启用首条字幕并同步开启偏好 */
+    const offCtx = setup({ autoLoadSubtitle: false })
+    offCtx.subtitles.value = [createSubtitle('a'), createSubtitle('b')]
+    await nextTick()
+    expect(offCtx.state.current.value).toBeNull()
+
+    offCtx.state.toggleEnabled()
+    expect(offCtx.state.current.value?.id).toBe('a')
+    expect(offCtx.autoLoadSubtitle.value).toBe(true)
   })
 })

@@ -133,7 +133,7 @@
 
 - **双重播放体验**：在影视库内点击播放拉起顶层**影院浮窗播放器**（不丢失当前筛选与滚动位置），同时保留独立播放页与右侧影片详情侧栏。
 - **播放核心**：基于 `@libmedia/avplayer` + `hls.js` 支持 Ultra 原画直链与多档画质切换、倍速、比例/旋转、画中画、剧院模式、进度条缩略图预览与画面增强滤镜。
-- **多源字幕自动匹配**：内置 `Thunder`（迅雷）、`SubtitleCat`、`AvSubtitles`、`Aiyi` 四大字幕来源，支持自动搜索、挂载外挂字幕与时间轴偏移微调。
+- **多源字幕自动匹配**：内置 `Thunder`（迅雷）、`SubtitleCat`、`AvSubtitles`、`Aiyi` 四大字幕来源，支持自动搜索、挂载外挂字幕与时间轴偏移微调；关闭字幕后打开新视频默认保持关闭，也可在播放器偏好设置 → 控制中随时切换「默认开启字幕」。
 
 <div style="margin: 16px 0; border-radius: 14px; overflow: hidden; border: 1px solid #262629; background: #000;">
   <iframe src="demos/master-player-prototype.html" title="MASTER 播放器交互原型" style="width: 100%; height: 540px; border: 0; display: block;" loading="lazy"></iframe>

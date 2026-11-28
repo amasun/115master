@@ -40,6 +40,7 @@
             preferences.thumbnailsSamplingInterval
           "
           v-model:auto-play="preferences.autoPlay"
+          v-model:auto-load-subtitle="preferences.autoLoadSubtitle"
           v-model:shortcuts-preference="preferences.shortcutsPreference"
           v-model:long-press-playback-rate="preferences.longPressPlaybackRate"
           v-model:seek-seconds="preferences.seekSeconds"

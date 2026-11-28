@@ -114,6 +114,7 @@ import './styles/player.css'
 const props = withDefaults(defineProps<XPlayerProps>(), {
   onThumbnailRequest: undefined,
   onSubtitleChange: undefined,
+  autoLoadSubtitle: true,
   hlsConfig: () => ({}),
   avPlayerConfig: () => ({}),
   quality: 0,

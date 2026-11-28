@@ -155,6 +155,8 @@ export interface XPlayerProps {
   autoLoadThumbnails: boolean
   /** 自动播放 */
   autoPlay: boolean
+  /** 默认开启字幕 */
+  autoLoadSubtitle?: boolean
   /** 默认画质 */
   quality?: number
   /** 禁用HDR */
@@ -222,6 +224,8 @@ export interface XPlayerEmit {
   'update:autoLoadThumbnails': [boolean]
   /** 自动播放 */
   'update:autoPlay': [boolean]
+  /** 默认开启字幕 */
+  'update:autoLoadSubtitle': [boolean]
   /** 默认画质 */
   'update:quality': [number]
   /** 禁用HDR */

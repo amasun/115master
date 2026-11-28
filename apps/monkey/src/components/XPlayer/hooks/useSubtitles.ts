@@ -48,11 +48,19 @@ export function useSubtitles(ctx: PlayerContext) {
     return total.value > 0
   })
 
+  /** 是否默认自动加载字幕 */
+  const isAutoLoadEnabled = () => {
+    return ctx.rootPropsVm?.autoLoadSubtitle?.value ?? ctx.rootProps.autoLoadSubtitle ?? true
+  }
+
   /** 切换字幕 */
   const change = (subtitle: Subtitle | null, init = false) => {
     if (!init) {
       hasExplicitPreference = true
       preferredSubtitleId = subtitle?.id ?? null
+      if (ctx.rootPropsVm?.autoLoadSubtitle) {
+        ctx.rootPropsVm.autoLoadSubtitle.value = Boolean(subtitle)
+      }
     }
     if (subtitle) {
       previousSubtitle.value = subtitle
@@ -131,20 +139,21 @@ export function useSubtitles(ctx: PlayerContext) {
      */
     ctx.logger.info('开始恢复播放器字幕选择', subtitles.length)
 
+    const initialSubtitle = isAutoLoadEnabled()
+      ? (subtitles.find(subtitle => subtitle.default) ?? subtitles[0] ?? null)
+      : null
+
     /** 1.1 优先恢复用户在本次播放中的明确选择 */
     if (hasExplicitPreference) {
       const preferredSubtitle = preferredSubtitleId === null
         ? null
-        : subtitles.find(subtitle => subtitle.id === preferredSubtitleId) ?? null
+        : subtitles.find(subtitle => subtitle.id === preferredSubtitleId) ?? initialSubtitle
       change(preferredSubtitle, true)
       ctx.logger.info('播放器字幕选择恢复完成', preferredSubtitle?.id ?? 'off')
       return
     }
 
-    /** 1.2 首次加载优先 default 标记，否则自动启用排序后的 No.1 */
-    const initialSubtitle = subtitles.find(subtitle => subtitle.default)
-      ?? subtitles[0]
-      ?? null
+    /** 1.2 首次加载：若允许默认开启，则优先 default 标记，否则自动启用排序后的 No.1 */
     change(initialSubtitle, true)
     ctx.logger.info('播放器字幕选择恢复完成', initialSubtitle?.id ?? 'off')
   }
