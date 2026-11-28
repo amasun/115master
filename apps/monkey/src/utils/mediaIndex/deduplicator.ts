@@ -1059,3 +1059,45 @@ export function selectSmartRedundantFids(
 
   return { fids, skippedMultiPart }
 }
+
+/**
+ * 从现有重复组中移除已删除的 fid，保留仍剩余 >= 2 个文件的重复组并重算统计信息
+ */
+export function pruneDuplicateGroupsByFids(
+  groups: readonly DuplicateGroup[],
+  fidSet: ReadonlySet<string>,
+): DuplicateGroup[] {
+  if (groups.length === 0 || fidSet.size === 0)
+    return [...groups]
+
+  const nextGroups: DuplicateGroup[] = []
+  for (const group of groups) {
+    const remaining = group.files.filter(file => !fidSet.has(file.fid))
+    if (remaining.length < 2)
+      continue
+    if (remaining.length === group.files.length) {
+      nextGroups.push(group)
+      continue
+    }
+
+    const files = remaining.map((file, idx) => ({
+      ...file,
+      recommendedKeep: idx === 0,
+    }))
+    const totalSize = files.reduce((sum, f) => sum + f.size, 0)
+    const keptSize = files[0]?.size ?? 0
+    const nextMediaKey = group.kind === 'edition' ? (files[0]?.mediaKey ?? group.mediaKey) : group.mediaKey
+
+    nextGroups.push({
+      ...group,
+      ...(nextMediaKey ? { mediaKey: nextMediaKey } : {}),
+      files,
+      totalSize,
+      reclaimableSize: Math.max(0, totalSize - keptSize),
+      suspectedMultiPart: group.kind === 'sha1' || group.id.startsWith('tv-ep:') || hasUniformSha1(files)
+        ? false
+        : isSuspectedMultiPartGroup(files.map(f => f.name)),
+    })
+  }
+  return nextGroups
+}

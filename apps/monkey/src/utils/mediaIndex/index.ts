@@ -38,6 +38,7 @@ export {
   isLadaFileName,
   isLtxFileName,
   isSuspectedMultiPartGroup,
+  pruneDuplicateGroupsByFids,
   scoreEntryFilesForDedupe,
   scoreFileForKeep,
   selectSmartRedundantFids,

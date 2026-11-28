@@ -51,9 +51,7 @@ import {
   DEFAULT_LIBRARY_AD_MATCH_MODE,
   DEFAULT_LIBRARY_AD_MAX_DURATION_SEC,
   DEFAULT_LIBRARY_AD_MAX_SIZE_MB,
-  hasUniformSha1,
   isAdLibraryEntry,
-  isSuspectedMultiPartGroup,
   loadVideoIndexSnapshot,
   MANUAL_AV_BINDINGS_STORAGE_KEY,
   markScrapeMissed,
@@ -62,6 +60,7 @@ import {
   normalizeAdMatchMode,
   normalizeManualAvNumber,
   posterThumbCache,
+  pruneDuplicateGroupsByFids,
   readActiveScrapeMissKeys,
   readAllCachedCinemaMeta,
   readAllCachedJavMeta,
@@ -371,7 +370,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     }, delayMs)
   }
 
-  function rebuildEntries() {
+  function rebuildEntries(options: { preserveDuplicates?: boolean } = {}) {
     const excludedRootCids = new Set(getConfiguredIndexRootCids(indexRootFolders.value))
     const nextEntries = aggregateLibraryEntries(videos.value, metaMap.value, markerDocs.value, {
       excludedRootCids,
@@ -383,9 +382,11 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     const nextIndex = buildLibraryIndex(nextEntries, actorWorks.value)
     entries.value = nextEntries
     libraryIndex.value = nextIndex
-    duplicateStale.value = true
+    if (!options.preserveDuplicates) {
+      duplicateStale.value = true
+      scheduleBackgroundDuplicateAnalysis()
+    }
     void matchActorAvatars(nextIndex.actorStats)
-    scheduleBackgroundDuplicateAnalysis()
 
     const missingFolderCids: string[] = []
     for (const item of nextEntries) {
@@ -1341,38 +1342,6 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     await persistVideosSnapshot()
   }
 
-  function pruneDuplicateGroupsByFids(fidSet: ReadonlySet<string>) {
-    if (duplicateGroups.value.length === 0)
-      return
-
-    const nextGroups: DuplicateGroup[] = []
-    for (const group of duplicateGroups.value) {
-      const remaining = group.files.filter(file => !fidSet.has(file.fid))
-      if (remaining.length < 2)
-        continue
-      if (remaining.length === group.files.length) {
-        nextGroups.push(group)
-        continue
-      }
-      const files = remaining.map((file, idx) => ({
-        ...file,
-        recommendedKeep: idx === 0,
-      }))
-      const totalSize = files.reduce((sum, f) => sum + f.size, 0)
-      const keptSize = files[0]?.size ?? 0
-      nextGroups.push({
-        ...group,
-        files,
-        totalSize,
-        reclaimableSize: Math.max(0, totalSize - keptSize),
-        suspectedMultiPart: group.kind === 'sha1' || hasUniformSha1(files)
-          ? false
-          : isSuspectedMultiPartGroup(files.map(f => f.name)),
-      })
-    }
-    duplicateGroups.value = nextGroups
-  }
-
   async function applyFilesDelete(fids: string[]) {
     if (fids.length === 0)
       return
@@ -1380,9 +1349,10 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     const next = videos.value.filter(video => !fidSet.has(video.fid))
     if (next.length === videos.value.length)
       return
+    const canPruneInPlace = duplicateAnalyzedAt.value > 0 && !duplicateStale.value && !duplicateAnalyzing.value
     videos.value = next
-    rebuildEntries()
-    pruneDuplicateGroupsByFids(fidSet)
+    rebuildEntries({ preserveDuplicates: canPruneInPlace })
+    duplicateGroups.value = pruneDuplicateGroupsByFids(duplicateGroups.value, fidSet)
     await persistVideosSnapshot()
   }
 

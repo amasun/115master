@@ -23,6 +23,7 @@ const {
   analyzeDuplicateGroupsAsync,
   hasUniformSha1,
   isSuspectedMultiPartGroup,
+  pruneDuplicateGroupsByFids,
   scoreEntryFilesForDedupe,
   scoreFileForKeep,
   selectSmartRedundantFids,
@@ -392,6 +393,55 @@ describe('deduplicator', () => {
       expect(syncDup[0].kind).toBe('similar')
       expect(syncDup[0].suspectedMultiPart).toBe(false)
       expect(syncDup[0].files.map(f => f.fid)).toEqual(['bb1', 'bb1_dup'])
+    })
+  })
+
+  describe('pruneDuplicateGroupsByFids', () => {
+    it('keeps group with 2+ remaining files after deleting 1 from a 3-file group and recomputes stats', () => {
+      const v1 = makeVideo({ fid: 'f1', pickCode: 'pc1', sha1: 's1', avNumber: 'SSIS-001', name: 'SSIS-001-C.mp4', size: 3 * 1024 ** 3 })
+      const v2 = makeVideo({ fid: 'f2', pickCode: 'pc2', sha1: 's2', avNumber: 'SSIS-001', name: 'SSIS-001-1080p.mp4', size: 2 * 1024 ** 3 })
+      const v3 = makeVideo({ fid: 'f3', pickCode: 'pc3', sha1: 's3', avNumber: 'SSIS-001', name: 'SSIS-001.mp4', size: 1 * 1024 ** 3 })
+      const other1 = makeVideo({ fid: 'o1', pickCode: 'po1', sha1: 'so1', avNumber: 'ABP-001', name: 'ABP-001.mp4', size: 2 * 1024 ** 3 })
+      const other2 = makeVideo({ fid: 'o2', pickCode: 'po2', sha1: 'so2', avNumber: 'ABP-001', name: 'ABP-001-copy.mp4', size: 1 * 1024 ** 3 })
+
+      const groups = analyzeDuplicateGroups(
+        [v1, v2, v3, other1, other2],
+        [
+          makeEntry('jav:SSIS001', [v1, v2, v3], 'SSIS-001'),
+          makeEntry('jav:ABP001', [other1, other2], 'ABP-001'),
+        ],
+      )
+      expect(groups).toHaveLength(2)
+
+      /** 删除推荐保留项 f1 后，剩余 f2/f3 仍为重复组，且推荐保留项应切换为 f2 */
+      const afterFirstDelete = pruneDuplicateGroupsByFids(groups, new Set(['f1']))
+      expect(afterFirstDelete).toHaveLength(2)
+      const ssisAfterFirst = afterFirstDelete.find(g => g.key === 'jav:SSIS001')
+      expect(ssisAfterFirst).toBeDefined()
+      expect(ssisAfterFirst?.files.map(f => f.fid)).toEqual(['f2', 'f3'])
+      expect(ssisAfterFirst?.files[0]?.recommendedKeep).toBe(true)
+      expect(ssisAfterFirst?.files[1]?.recommendedKeep).toBe(false)
+      expect(ssisAfterFirst?.totalSize).toBe(3 * 1024 ** 3)
+      expect(ssisAfterFirst?.reclaimableSize).toBe(1 * 1024 ** 3)
+
+      /** 再删除 f3 仅剩 1 个文件时，该组才从列表移除，其他组不受影响 */
+      const afterSecondDelete = pruneDuplicateGroupsByFids(afterFirstDelete, new Set(['f3']))
+      expect(afterSecondDelete).toHaveLength(1)
+      expect(afterSecondDelete[0].key).toBe('jav:ABP001')
+    })
+
+    it('recomputes suspectedMultiPart when remaining 2 files are no longer multi-part', () => {
+      const p1 = makeVideo({ fid: 'p1', pickCode: 'pp1', sha1: 's1', avNumber: 'ABP-500', name: 'ABP-500-cd1.mp4', size: 2 * 1024 ** 3 })
+      const p1Copy = makeVideo({ fid: 'p1b', pickCode: 'pp1b', sha1: 's2', avNumber: 'ABP-500', name: 'ABP-500.mp4', size: 1.5 * 1024 ** 3 })
+      const p2 = makeVideo({ fid: 'p2', pickCode: 'pp2', sha1: 's3', avNumber: 'ABP-500', name: 'ABP-500-cd2.mp4', size: 1 * 1024 ** 3 })
+
+      const groups = analyzeDuplicateGroups([p1, p1Copy, p2], [makeEntry('jav:ABP500', [p1, p1Copy, p2])])
+      expect(groups[0].suspectedMultiPart).toBe(true)
+
+      const afterDelete = pruneDuplicateGroupsByFids(groups, new Set(['p2']))
+      expect(afterDelete).toHaveLength(1)
+      expect(afterDelete[0].files.map(f => f.fid)).toEqual(['p1', 'p1b'])
+      expect(afterDelete[0].suspectedMultiPart).toBe(false)
     })
   })
 })

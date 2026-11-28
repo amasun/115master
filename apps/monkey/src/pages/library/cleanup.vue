@@ -134,7 +134,7 @@
             variant="ghost"
             class="gap-1 rounded-full"
             :disabled="store.duplicateAnalyzing"
-            @click="store.runDuplicateAnalysis(true)"
+            @click="handleManualReanalyze"
           >
             <Icon :name="I.RESTART" class="text-xs" :class="store.duplicateAnalyzing && 'animate-spin'" />
             <span>{{ store.duplicateAnalyzing ? '检测中...' : '重新检测' }}</span>
@@ -892,6 +892,7 @@ const dupPage = ref(1)
 const selectedDupFids = ref(new Set<string>())
 const deleteEmptyParent = ref(false)
 const deleting = shallowRef(false)
+const frozenDupOrder = shallowRef<Map<string, number> | null>(null)
 
 const duplicateGroups = computed(() => store.duplicateGroups)
 
@@ -920,6 +921,32 @@ function groupMaxDuration(group: (typeof duplicateGroups.value)[number]): number
   return max
 }
 
+function compareDuplicateGroups(
+  a: (typeof duplicateGroups.value)[number],
+  b: (typeof duplicateGroups.value)[number],
+): number {
+  switch (dupSortBy.value) {
+    case 'size_desc':
+      return b.totalSize - a.totalSize || b.reclaimableSize - a.reclaimableSize || a.id.localeCompare(b.id)
+    case 'size_asc':
+      return a.totalSize - b.totalSize || a.reclaimableSize - b.reclaimableSize || a.id.localeCompare(b.id)
+    case 'duration_desc':
+      return groupMaxDuration(b) - groupMaxDuration(a) || b.totalSize - a.totalSize || a.id.localeCompare(b.id)
+    case 'duration_asc': {
+      const da = groupMaxDuration(a)
+      const db = groupMaxDuration(b)
+      const va = da > 0 ? da : Number.POSITIVE_INFINITY
+      const vb = db > 0 ? db : Number.POSITIVE_INFINITY
+      return va - vb || a.totalSize - b.totalSize || a.id.localeCompare(b.id)
+    }
+    case 'count_desc':
+      return b.files.length - a.files.length || b.reclaimableSize - a.reclaimableSize || a.id.localeCompare(b.id)
+    case 'reclaimable_desc':
+    default:
+      return b.reclaimableSize - a.reclaimableSize || b.totalSize - a.totalSize || a.id.localeCompare(b.id)
+  }
+}
+
 const visibleDuplicateGroups = computed(() => {
   const filtered = duplicateGroups.value.filter((group) => {
     if (dupFilterKind.value !== 'all' && group.kind !== dupFilterKind.value)
@@ -929,27 +956,15 @@ const visibleDuplicateGroups = computed(() => {
     return true
   })
 
+  const orderSnapshot = frozenDupOrder.value
   return [...filtered].sort((a, b) => {
-    switch (dupSortBy.value) {
-      case 'size_desc':
-        return b.totalSize - a.totalSize || b.reclaimableSize - a.reclaimableSize || a.id.localeCompare(b.id)
-      case 'size_asc':
-        return a.totalSize - b.totalSize || a.reclaimableSize - b.reclaimableSize || a.id.localeCompare(b.id)
-      case 'duration_desc':
-        return groupMaxDuration(b) - groupMaxDuration(a) || b.totalSize - a.totalSize || a.id.localeCompare(b.id)
-      case 'duration_asc': {
-        const da = groupMaxDuration(a)
-        const db = groupMaxDuration(b)
-        const va = da > 0 ? da : Number.POSITIVE_INFINITY
-        const vb = db > 0 ? db : Number.POSITIVE_INFINITY
-        return va - vb || a.totalSize - b.totalSize || a.id.localeCompare(b.id)
-      }
-      case 'count_desc':
-        return b.files.length - a.files.length || b.reclaimableSize - a.reclaimableSize || a.id.localeCompare(b.id)
-      case 'reclaimable_desc':
-      default:
-        return b.reclaimableSize - a.reclaimableSize || b.totalSize - a.totalSize || a.id.localeCompare(b.id)
+    if (orderSnapshot) {
+      const ia = orderSnapshot.get(a.id) ?? Number.POSITIVE_INFINITY
+      const ib = orderSnapshot.get(b.id) ?? Number.POSITIVE_INFINITY
+      if (ia !== ib)
+        return ia - ib
     }
+    return compareDuplicateGroups(a, b)
   })
 })
 
@@ -970,9 +985,15 @@ const renderedDuplicateGroups = computed(() =>
 )
 
 watch([dupFilterKind, hideMultiPartGroups, dupPageSize, dupSortBy], () => {
+  frozenDupOrder.value = null
   dupPage.value = 1
   selectedDupFids.value = new Set()
 })
+
+function handleManualReanalyze() {
+  frozenDupOrder.value = null
+  void store.runDuplicateAnalysis(true)
+}
 
 watch(dupTotalPages, (total) => {
   if (dupPage.value > total)
@@ -1413,6 +1434,8 @@ function abortBatchCleanup() {
 async function applyDeletedBatch(fids: string[]) {
   if (fids.length === 0)
     return
+  if (activeTab.value === 'duplicates' && frozenDupOrder.value === null)
+    frozenDupOrder.value = new Map(visibleDuplicateGroups.value.map((g, idx) => [g.id, idx]))
   await store.applyFilesDelete(fids)
   const deletedSet = new Set(fids)
   scannedDriveJunk.value = scannedDriveJunk.value.filter(item => !deletedSet.has(item.fid))
