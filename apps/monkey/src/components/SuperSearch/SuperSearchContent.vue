@@ -16,6 +16,8 @@
           @focus="onInputFocus"
           @blur="onInputBlur"
           @input="onInputChange"
+          @compositionstart="isComposing = true"
+          @compositionend="onCompositionEnd"
           @keydown="handleInputKeydown"
         >
         <button
@@ -682,6 +684,7 @@ import {
   loadAllCachedJavInfo,
   loadVideoIndexSnapshot,
   normalizeActorKey,
+  prepareSuperSearchIndex,
   resolveVideoIdentity,
   searchIndexedVideos,
   syncDriveVideoIndex,
@@ -702,6 +705,10 @@ const MAX_VISIBLE = 100
 const folderPaths = useFolderPathLabels()
 const inputRef = ref<HTMLInputElement | null>(null)
 const query = ref('')
+const searchQuery = shallowRef('')
+const isComposing = shallowRef(false)
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+const SEARCH_DEBOUNCE_MS = 120
 const snapshot = shallowRef<VideoIndexSnapshot | null>(null)
 const javMap = shallowRef<Map<string, JavInfo>>(new Map())
 const syncing = ref(false)
@@ -808,9 +815,9 @@ const lastSyncLabel = computed(() => {
 })
 
 const suggestions = computed<ActorSuggestion[]>(() => {
-  if (!actressDbReady.value || query.value.trim().length < 2)
+  if (!actressDbReady.value || searchQuery.value.trim().length < 2)
     return []
-  return actressFaceDB.searchActresses(query.value, 6)
+  return actressFaceDB.searchActresses(searchQuery.value, 6)
 })
 
 const dropdownVisible = computed(() =>
@@ -818,7 +825,7 @@ const dropdownVisible = computed(() =>
 )
 
 const actorReverse = computed<ActorReverseMatch | null>(() => {
-  if (!actorEntry.value || !query.value.trim())
+  if (!actorEntry.value || !searchQuery.value.trim())
     return null
   return {
     actorName: actorEntry.value.name,
@@ -828,15 +835,22 @@ const actorReverse = computed<ActorReverseMatch | null>(() => {
   }
 })
 
+const preparedIndex = computed(() =>
+  snapshot.value
+    ? prepareSuperSearchIndex(snapshot.value.items, javMap.value, folderMap.value)
+    : null,
+)
+
 const results = computed(() => {
-  if (!snapshot.value)
+  if (!snapshot.value || !preparedIndex.value)
     return []
-  if (!query.value.trim() && platformFilter.value === 'all')
+  if (!searchQuery.value.trim() && platformFilter.value === 'all')
     return []
-  return searchIndexedVideos(query.value, snapshot.value.items, javMap.value, {
+  return searchIndexedVideos(searchQuery.value, snapshot.value.items, javMap.value, {
     actorReverse: actorReverse.value,
     folderMap: folderMap.value,
     platformFilter: platformFilter.value,
+    preparedIndex: preparedIndex.value,
   })
 })
 
@@ -893,8 +907,31 @@ function clearActorState() {
   actorLookupQuery.value = ''
 }
 
+function scheduleSearchQuery(nextQuery: string, immediate = false) {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
+  if (immediate || !nextQuery) {
+    searchQuery.value = nextQuery
+    return
+  }
+  if (isComposing.value)
+    return
+  searchDebounceTimer = setTimeout(() => {
+    searchDebounceTimer = null
+    searchQuery.value = nextQuery
+  }, SEARCH_DEBOUNCE_MS)
+}
+
+function onCompositionEnd() {
+  isComposing.value = false
+  scheduleSearchQuery(query.value, false)
+}
+
 watch(query, (nextQuery) => {
   activeSuggestionIndex.value = -1
+  scheduleSearchQuery(nextQuery)
   if (!matchesActiveActor(nextQuery))
     clearActorState()
 
@@ -1008,6 +1045,7 @@ function onInputChange() {
 
 function clearQuery() {
   query.value = ''
+  scheduleSearchQuery('', true)
   dropdownDismissed.value = false
   activeSuggestionIndex.value = -1
   inputRef.value?.focus()
@@ -1016,6 +1054,7 @@ function clearQuery() {
 function selectSuggestion(item: ActorSuggestion) {
   actorLookupQuery.value = item.name
   query.value = item.name
+  scheduleSearchQuery(item.name, true)
   dropdownDismissed.value = true
   activeSuggestionIndex.value = -1
   void triggerActorLookup(item.name)
@@ -1069,6 +1108,7 @@ function handleInputKeydown(event: KeyboardEvent) {
     }
     if (snapshot.value && query.value.trim()) {
       event.preventDefault()
+      scheduleSearchQuery(query.value, true)
       dropdownDismissed.value = true
       if (!isNonJavLookupQuery(query.value))
         void triggerActorLookup(query.value)
@@ -1338,6 +1378,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  if (searchDebounceTimer)
+    clearTimeout(searchDebounceTimer)
   abortController?.abort()
   folderAbortController?.abort()
   actorAbortController?.abort()

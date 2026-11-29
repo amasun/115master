@@ -513,8 +513,10 @@ function getEntryDurationSeconds(entry: LibraryEntry): number {
   return (entry.meta?.duration ?? 0) * 60
 }
 
-function getEntryDisplayTitle(entry: LibraryEntry): string {
-  return entry.meta?.title || entry.externalId || entry.files[0]?.name || ''
+function getEntrySortKey(entry: LibraryEntry): string {
+  if (entry.kind === 'movie' || entry.kind === 'tv' || entry.kind === 'collection')
+    return entry.meta?.title || entry.files[0]?.name || ''
+  return entry.externalId || entry.meta?.title || entry.files[0]?.name || ''
 }
 
 function compareEntries(a: LibraryEntry, b: LibraryEntry, filter: LibraryFilterState): number {
@@ -563,7 +565,10 @@ function compareEntries(a: LibraryEntry, b: LibraryEntry, filter: LibraryFilterS
   }
 
   if (filter.sortBy === 'title') {
-    const diff = getEntryDisplayTitle(a).localeCompare(getEntryDisplayTitle(b), 'zh-CN')
+    const diff = getEntrySortKey(a).localeCompare(getEntrySortKey(b), 'zh-CN', {
+      numeric: true,
+      sensitivity: 'base',
+    })
     if (diff !== 0)
       return diff * factor
   }

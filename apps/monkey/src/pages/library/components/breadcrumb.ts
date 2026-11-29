@@ -1,4 +1,15 @@
-import type { LibraryView, UncensoredKind } from '@/utils/mediaIndex'
+import type { LibraryEntry, LibraryView, UncensoredKind } from '@/utils/mediaIndex'
+
+/** 解析详情页面包屑末尾显示标题（院线影视/合集优先片名，避免显示 tmdb/douban 原始 ID） */
+export function resolveDetailBreadcrumbLabel(
+  entry?: Pick<LibraryEntry, 'kind' | 'externalId' | 'meta' | 'files'> | null,
+): string {
+  if (!entry)
+    return '作品详情'
+  if (entry.kind === 'movie' || entry.kind === 'tv' || entry.kind === 'collection')
+    return entry.meta?.title || entry.files[0]?.name || '作品详情'
+  return entry.externalId || entry.meta?.title || entry.files[0]?.name || '作品详情'
+}
 
 export type BreadcrumbScopeKey = 'view' | 'driveLabel' | 'actor' | 'genre' | 'director' | 'publisher' | 'uncensoredKind'
 

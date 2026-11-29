@@ -390,4 +390,50 @@ describe('libraryAggregator auto collection', () => {
     expect(breakingBad?.mediaKey).toBe('collection:series:绝命毒师')
     expect(breakingBad?.files.map(f => f.fid)).toEqual(['bb1', 'bb2'])
   })
+
+  it('sorts jav entries by AV number with natural numeric order when sortBy=title, while sorting cinema by title', () => {
+    const videos = [
+      makeVideo({ fid: 'j1', cid: 'd1', name: 'SSIS-001.mp4', avNumber: 'SSIS-001', mtime: 100 }),
+      makeVideo({ fid: 'j2', cid: 'd1', name: 'ABP-10.mp4', avNumber: 'ABP-10', mtime: 200 }),
+      makeVideo({ fid: 'j3', cid: 'd1', name: 'ABP-2.mp4', avNumber: 'ABP-2', mtime: 300 }),
+      makeVideo({ fid: 'm1', cid: 'd2', libraryCategory: 'cinema', name: 'Z.2024.mp4', mtime: 400 }),
+      makeVideo({ fid: 'm2', cid: 'd2', libraryCategory: 'cinema', name: 'A.2024.mp4', mtime: 500 }),
+    ]
+    const metaMap = new Map([
+      ['jav:SSIS001', { mediaKey: 'jav:SSIS001', kind: 'jav' as const, externalId: 'SSIS-001', title: '啊开头标题', directors: [], actors: [], genres: [], source: 'test', updatedAt: 1 }],
+      ['jav:ABP010', { mediaKey: 'jav:ABP010', kind: 'jav' as const, externalId: 'ABP-10', title: '中开头标题', directors: [], actors: [], genres: [], source: 'test', updatedAt: 1 }],
+      ['jav:ABP002', { mediaKey: 'jav:ABP002', kind: 'jav' as const, externalId: 'ABP-2', title: '末开头标题', directors: [], actors: [], genres: [], source: 'test', updatedAt: 1 }],
+      ['movie:z:2024', { mediaKey: 'movie:z:2024', kind: 'movie' as const, externalId: 'tmdb:movie:1', title: '阿凡达', directors: [], actors: [], genres: [], source: 'tmdb', updatedAt: 1 }],
+      ['movie:a:2024', { mediaKey: 'movie:a:2024', kind: 'movie' as const, externalId: 'tmdb:movie:999', title: '沙丘', directors: [], actors: [], genres: [], source: 'tmdb', updatedAt: 1 }],
+    ])
+
+    const entries = aggregateLibraryEntries(videos, metaMap, {})
+    const index = buildLibraryIndex(entries)
+
+    const javSorted = index.query({
+      view: 'all',
+      keyword: '',
+      scrapeStatus: 'all',
+      onlyStarred: false,
+      onlyMarked: false,
+      onlyLtx: false,
+      onlyUncensored: false,
+      sortBy: 'title',
+      sortAsc: true,
+    })
+    expect(javSorted.map(e => e.externalId)).toEqual(['ABP-2', 'ABP-10', 'SSIS-001'])
+
+    const cinemaSorted = index.query({
+      view: 'cinema',
+      keyword: '',
+      scrapeStatus: 'all',
+      onlyStarred: false,
+      onlyMarked: false,
+      onlyLtx: false,
+      onlyUncensored: false,
+      sortBy: 'title',
+      sortAsc: true,
+    })
+    expect(cinemaSorted.map(e => e.meta?.title)).toEqual(['阿凡达', '沙丘'])
+  })
 })

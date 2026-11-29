@@ -10,6 +10,34 @@ import { parseMediaIdentity } from '@/utils/mediaIdentity'
 
 export type PlatformFilter = 'all' | MediaPlatform
 
+export interface PreparedSuperSearchEntry {
+  video: IndexedVideo
+  folder: FolderPathInfo | undefined
+  identity: MediaIdentity
+  videoAvKey: string
+  javInfo: JavInfo | null
+  lowerName: string
+  folderName: string
+  folderFullPath: string
+  creatorHandle: string
+  creatorName: string
+  creatorNormalizedName: string
+  creatorLabel: string
+  normalizedLabels: Array<{ raw: string, normalized: string }>
+  javActors: Array<{ name: string, normalized: string }>
+  javGenres: Array<{ name: string, normalized: string }>
+  javDirectors: Array<{ name: string, normalized: string }>
+  javTitleNormalized: string
+  javYear: string
+  platformWords: string
+  creatorWords: string
+}
+
+export interface PreparedSuperSearchIndex {
+  entries: PreparedSuperSearchEntry[]
+  knownHandles: Set<string>
+}
+
 export interface SearchIndexedVideosOptions {
   /** 通道 A：在线演员作品反查匹配集合 */
   actorReverse?: ActorReverseMatch | null
@@ -17,6 +45,8 @@ export interface SearchIndexedVideosOptions {
   folderMap?: ReadonlyMap<string, FolderPathInfo>
   /** 平台筛选（默认 'all'） */
   platformFilter?: PlatformFilter
+  /** 预构建检索索引（避免每次按键重复解析正则与 NFKC 归一化） */
+  preparedIndex?: PreparedSuperSearchIndex
 }
 
 interface ParsedSearchQuery {
@@ -176,6 +206,79 @@ function matchPlatformByQuery(
 }
 
 /**
+ * 预构建超级搜索轻量索引：在视频列表/目录缓存变动时一次性完成身份解析与文本归一化，
+ * 避免每次键盘输入重复遍历全库执行正则和 NFKC 归一化。
+ */
+export function prepareSuperSearchIndex(
+  videos: IndexedVideo[],
+  javMap: Map<string, JavInfo>,
+  folderMap?: ReadonlyMap<string, FolderPathInfo>,
+): PreparedSuperSearchIndex {
+  const knownHandles = new Set<string>()
+  const entries: PreparedSuperSearchEntry[] = videos.map((video) => {
+    const folder = video.cid && video.cid !== '0' ? folderMap?.get(video.cid) : undefined
+    const identity = resolveVideoIdentity(video, folder)
+    const videoAvKey = identity.avNumber ? normalizeAvNumber(identity.avNumber) : ''
+    const javInfo = videoAvKey
+      ? (javMap.get(videoAvKey) ?? (identity.avNumber ? javMap.get(identity.avNumber) : undefined) ?? null)
+      : null
+    const { folderName, folderFullPath } = getFolderSearchPaths(folder)
+    const creatorHandle = identity.creator?.handle?.toLowerCase() ?? ''
+    if (creatorHandle)
+      knownHandles.add(creatorHandle)
+    const creatorName = identity.creator?.name ? normalizeQuery(identity.creator.name) : ''
+    const creatorNormalizedName = identity.creator?.name ? normalizeActressName(identity.creator.name) : ''
+    const creatorLabel = formatCreatorLabel(identity)
+    const normalizedLabels = (video.labels ?? []).map(label => ({
+      raw: label.name,
+      normalized: normalizeQuery(label.name),
+    }))
+    const javActors = (javInfo?.actors ?? [])
+      .map(actor => ({ name: actor.name, normalized: normalizeActressName(actor.name) }))
+      .filter(actor => Boolean(actor.normalized))
+    const javGenres = (javInfo?.category ?? []).map(cat => ({
+      name: cat.name,
+      normalized: normalizeQuery(cat.name),
+    }))
+    const javDirectors = (javInfo?.director ?? []).map(dir => ({
+      name: dir.name,
+      normalized: normalizeQuery(dir.name),
+    }))
+    const javTitleNormalized = javInfo?.title ? normalizeQuery(javInfo.title) : ''
+    const javYear = javInfo?.date ? String(new Date(javInfo.date).getFullYear()) : ''
+    const platformWords = identity.platform !== 'unknown'
+      ? (identity.platform === 'jav' ? 'jav av' : PLATFORM_KEYWORDS[identity.platform].join(' '))
+      : ''
+    const creatorWords = [identity.creator?.name ?? '', identity.creator?.handle ?? ''].join(' ').toLowerCase()
+
+    return {
+      video,
+      folder,
+      identity,
+      videoAvKey,
+      javInfo,
+      lowerName: normalizeQuery(video.name),
+      folderName,
+      folderFullPath,
+      creatorHandle,
+      creatorName,
+      creatorNormalizedName,
+      creatorLabel,
+      normalizedLabels,
+      javActors,
+      javGenres,
+      javDirectors,
+      javTitleNormalized,
+      javYear,
+      platformWords,
+      creatorWords,
+    }
+  })
+
+  return { entries, knownHandles }
+}
+
+/**
  * 本地与演员反查多路检索
  * - 通道 A：在线演员反查作品番号集合求交集
  * - 通道 1：番号精确 / 前缀匹配（受跨平台冲突抑制保护）
@@ -212,19 +315,8 @@ export function searchIndexedVideos(
   const extractedAv = query && !parsed.handleQuery && !parsed.dirOnly ? getAvNumber(query) : null
   const normalizedQueryAv = query ? normalizeAvNumber(extractedAv ?? query) : ''
 
-  /** 预解析身份并收集已知创作者句柄，用于抑制纯创作者搜索误命中 AV 番号子串 */
-  const resolvedEntries = videos.map((video) => {
-    const folder = video.cid && video.cid !== '0' ? folderMap?.get(video.cid) : undefined
-    const identity = resolveVideoIdentity(video, folder)
-    return { video, folder, identity }
-  })
-
-  const knownHandles = new Set<string>()
-  for (const entry of resolvedEntries) {
-    const handle = entry.identity.creator?.handle?.toLowerCase()
-    if (handle)
-      knownHandles.add(handle)
-  }
+  const { entries: resolvedEntries, knownHandles } = options?.preparedIndex
+    ?? prepareSuperSearchIndex(videos, javMap, folderMap)
 
   const cleanHandleQuery = (parsed.handleQuery ?? query).replace(/^@/, '')
   const isPlatformKeywordQuery = /^(?:only\s*fans|myfans|マイファン[ズス])$/i.test(query)
@@ -239,7 +331,8 @@ export function searchIndexedVideos(
 
   const results: SuperSearchResult[] = []
 
-  for (const { video, folder, identity } of resolvedEntries) {
+  for (const entry of resolvedEntries) {
+    const { video, folder, identity, videoAvKey, javInfo } = entry
     if (activePlatform && identity.platform !== activePlatform)
       continue
 
@@ -259,10 +352,6 @@ export function searchIndexedVideos(
 
     const reasons: SuperSearchMatchReason[] = []
     let score = 0
-    const videoAvKey = identity.avNumber ? normalizeAvNumber(identity.avNumber) : ''
-    const javInfo = videoAvKey
-      ? (javMap.get(videoAvKey) ?? (identity.avNumber ? javMap.get(identity.avNumber) : undefined) ?? null)
-      : null
 
     // 通道 A：在线演员反查作品集合求交集
     if (!parsed.dirOnly && actorReverse && videoAvKey && actorReverse.avNumbers.has(videoAvKey)) {
@@ -284,9 +373,7 @@ export function searchIndexedVideos(
 
     // 通道 3：创作者匹配（MyFans / OnlyFans）
     if (!parsed.dirOnly && identity.creator) {
-      const handle = identity.creator.handle?.toLowerCase() ?? ''
-      const name = identity.creator.name ? normalizeQuery(identity.creator.name) : ''
-      const normalizedCreatorName = identity.creator.name ? normalizeActressName(identity.creator.name) : ''
+      const { creatorHandle: handle, creatorName: name, creatorNormalizedName: normalizedCreatorName, creatorLabel } = entry
       const exactMatch = (handle && cleanHandleQuery === handle)
         || (name && query === name)
         || (normalizedCreatorName && actorQuery && normalizedCreatorName === actorQuery)
@@ -296,67 +383,55 @@ export function searchIndexedVideos(
 
       if (exactMatch) {
         score += 95
-        reasons.push({ kind: 'creator', label: `创作者 · ${formatCreatorLabel(identity)}` })
+        reasons.push({ kind: 'creator', label: `创作者 · ${creatorLabel}` })
       }
       else if (partialMatch) {
         score += 85
-        reasons.push({ kind: 'creator', label: `创作者 · ${formatCreatorLabel(identity)}` })
+        reasons.push({ kind: 'creator', label: `创作者 · ${creatorLabel}` })
       }
     }
 
     /** 115 网盘文字标签匹配 */
     if (!parsed.dirOnly) {
-      const matchedDriveLabel = video.labels?.find(label =>
-        normalizeQuery(label.name).includes(query),
-      )
+      const matchedDriveLabel = entry.normalizedLabels.find(label => label.normalized.includes(query))
       if (matchedDriveLabel) {
         score += 75
-        reasons.push({ kind: 'driveLabel', label: `网盘标签 · ${matchedDriveLabel.name}` })
+        reasons.push({ kind: 'driveLabel', label: `网盘标签 · ${matchedDriveLabel.raw}` })
       }
     }
 
     /** 通道 2：本地 javCache 元数据反查 */
     if (!parsed.dirOnly && javInfo) {
-      const matchedActor = javInfo.actors?.find((actor) => {
-        const normalizedActor = normalizeActressName(actor.name)
-        if (!normalizedActor)
-          return false
-        if (actorQuery && normalizedActor.includes(actorQuery))
+      const matchedActor = entry.javActors.find((actor) => {
+        if (actorQuery && actor.normalized.includes(actorQuery))
           return true
-        return actorAliasKeys.has(normalizedActor)
+        return actorAliasKeys.has(actor.normalized)
       })
       if (matchedActor) {
         score += 90
         reasons.push({ kind: 'actor', label: `演员 · ${matchedActor.name}` })
       }
 
-      const matchedGenre = javInfo.category?.find(cat =>
-        normalizeQuery(cat.name).includes(query),
-      )
+      const matchedGenre = entry.javGenres.find(cat => cat.normalized.includes(query))
       if (matchedGenre) {
         score += 65
         reasons.push({ kind: 'genre', label: `分类 · ${matchedGenre.name}` })
       }
 
-      const matchedDirector = javInfo.director?.find(dir =>
-        normalizeQuery(dir.name).includes(query),
-      )
+      const matchedDirector = entry.javDirectors.find(dir => dir.normalized.includes(query))
       if (matchedDirector) {
         score += 60
         reasons.push({ kind: 'director', label: `导演 · ${matchedDirector.name}` })
       }
 
-      if (javInfo.title && normalizeQuery(javInfo.title).includes(query)) {
+      if (entry.javTitleNormalized && entry.javTitleNormalized.includes(query)) {
         score += 55
         reasons.push({ kind: 'title', label: '作品标题' })
       }
 
-      if (javInfo.date && /^\d{4}$/.test(query)) {
-        const year = String(new Date(javInfo.date).getFullYear())
-        if (year === query) {
-          score += 50
-          reasons.push({ kind: 'year', label: `年份 · ${year}` })
-        }
+      if (entry.javYear && /^\d{4}$/.test(query) && entry.javYear === query) {
+        score += 50
+        reasons.push({ kind: 'year', label: `年份 · ${entry.javYear}` })
       }
     }
 
@@ -367,7 +442,7 @@ export function searchIndexedVideos(
     }
 
     /** 通道 4：父目录名称与祖先路径匹配 */
-    const { folderName, folderFullPath } = getFolderSearchPaths(folder)
+    const { folderName, folderFullPath } = entry
     let folderMatched = false
     if (folder && folderFullPath) {
       if (folderName && tokens.length > 0 && tokens.every(token => folderName.includes(token))) {
@@ -386,7 +461,7 @@ export function searchIndexedVideos(
     const allowFilenameFallback = !parsed.dirOnly
       && !(parsed.handleQuery && (identity.platform === 'jav' || identity.platform === 'fc2'))
     if (allowFilenameFallback) {
-      const lowerName = normalizeQuery(video.name)
+      const { lowerName } = entry
       const filenameMatched = tokens.length > 0 && tokens.every(token => lowerName.includes(token))
       if (filenameMatched) {
         score += 40
@@ -394,11 +469,7 @@ export function searchIndexedVideos(
           reasons.push({ kind: 'filename', label: '文件名' })
       }
       else if (tokens.length >= 2 && !folderMatched) {
-        const platformWords = identity.platform !== 'unknown'
-          ? (identity.platform === 'jav' ? 'jav av' : PLATFORM_KEYWORDS[identity.platform].join(' '))
-          : ''
-        const creatorWords = [identity.creator?.name ?? '', identity.creator?.handle ?? ''].join(' ').toLowerCase()
-        const combined = `${lowerName} ${folderFullPath} ${creatorWords} ${platformWords}`
+        const combined = `${lowerName} ${folderFullPath} ${entry.creatorWords} ${entry.platformWords}`
         if (tokens.every(token => combined.includes(token))) {
           score += 45
           reasons.push({

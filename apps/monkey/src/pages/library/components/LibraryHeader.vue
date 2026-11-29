@@ -253,7 +253,7 @@ import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 import { getIndexFoldersByCategory } from '@/utils/userSettings'
-import { buildLibraryBreadcrumbs } from './breadcrumb'
+import { buildLibraryBreadcrumbs, resolveDetailBreadcrumbLabel } from './breadcrumb'
 import { resolveDriveLabelName } from './tagRail'
 import { WALL_PAGE_SIZE_OPTIONS } from './wallPagination'
 
@@ -285,8 +285,14 @@ const detailLabel = computed(() => {
     return undefined
   const mediaKey = 'mediaKey' in route.params ? String(route.params.mediaKey ?? '') : ''
   const entry = store.getEntry(mediaKey)
-  return entry?.externalId || entry?.meta?.title || entry?.files[0]?.name || '作品详情'
+  return resolveDetailBreadcrumbLabel(entry)
 })
+
+function buildWallRoute(view = store.filter.view) {
+  return view === 'all'
+    ? { name: 'library' as const }
+    : { name: 'library' as const, query: { view } }
+}
 
 function handleBreadcrumbClick(item: LibraryBreadcrumbItem) {
   const target = item.target
@@ -295,7 +301,7 @@ function handleBreadcrumbClick(item: LibraryBreadcrumbItem) {
 
   if (target.kind === 'wall') {
     if (route.name !== 'library')
-      void router.push({ name: 'library' })
+      void router.push(buildWallRoute())
     return
   }
 
@@ -336,13 +342,13 @@ function handleBreadcrumbClick(item: LibraryBreadcrumbItem) {
   if (scopeChanged)
     store.scrollTop = 0
   if (route.name !== 'library')
-    void router.push({ name: 'library' })
+    void router.push(buildWallRoute())
 }
 
 function showWallFromFilter() {
   if (isDetail.value) {
     store.scrollTop = 0
-    void router.push({ name: 'library' })
+    void router.push(buildWallRoute())
   }
 }
 
@@ -357,7 +363,7 @@ function clearAllFilters() {
 function handleKeywordInput() {
   if (isDetail.value && store.filter.keyword.trim()) {
     store.scrollTop = 0
-    void router.push({ name: 'library' })
+    void router.push(buildWallRoute())
   }
 }
 

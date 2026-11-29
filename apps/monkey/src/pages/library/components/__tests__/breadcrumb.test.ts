@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildLibraryBreadcrumbs } from '../breadcrumb'
+import { buildLibraryBreadcrumbs, resolveDetailBreadcrumbLabel } from '../breadcrumb'
 
 describe('buildLibraryBreadcrumbs', () => {
   it('renders single current root on all works wall', () => {
@@ -225,5 +225,28 @@ describe('buildLibraryBreadcrumbs', () => {
         current: true,
       },
     ])
+  })
+
+  it('prefers movie/tv title over raw tmdb/douban externalId in detail breadcrumb', () => {
+    expect(resolveDetailBreadcrumbLabel({
+      kind: 'movie',
+      externalId: 'tmdb:movie:438631',
+      meta: { title: '沙丘' } as never,
+      files: [{ name: 'Dune.2021.mp4' } as never],
+    })).toBe('沙丘')
+
+    expect(resolveDetailBreadcrumbLabel({
+      kind: 'tv',
+      externalId: 'douban:3001114',
+      meta: null,
+      files: [{ name: 'Breaking.Bad.S01E01.mp4' } as never],
+    })).toBe('Breaking.Bad.S01E01.mp4')
+
+    expect(resolveDetailBreadcrumbLabel({
+      kind: 'jav',
+      externalId: 'SSIS-001',
+      meta: { title: '标题' } as never,
+      files: [{ name: 'SSIS-001.mp4' } as never],
+    })).toBe('SSIS-001')
   })
 })
