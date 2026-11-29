@@ -170,9 +170,9 @@ export default defineConfig({
           icon: logoSvg,
         },
         'downloadURL':
-          'https://github.com/amasun/115master/releases/latest/download/115master-fusion.user.js',
+          'https://115masterfusion-tmdb-img.xyzpark.com/releases/115master-fusion.user.js',
         'updateURL':
-          'https://github.com/amasun/115master/releases/latest/download/115master-fusion.meta.js',
+          'https://115masterfusion-tmdb-img.xyzpark.com/releases/115master-fusion.meta.js',
       },
       build: {
         fileName: '115master-fusion.user.js',
