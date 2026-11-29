@@ -201,6 +201,82 @@ export function getUncensoredBadgeMeta(kind?: UncensoredKind): UncensoredBadgeMe
   return kind ? UNCENSORED_BADGE_MAP[kind] : null
 }
 
+const DISPLAY_TAG_SYNONYMS: ReadonlyArray<[RegExp, string]> = [
+  [/無碼/g, '无码'],
+  [/無修正/g, '无修正'],
+  [/破壞版/g, '破坏版'],
+  [/去碼/g, '去码'],
+]
+
+/** 归一化展示标签 key（忽略大小写、空白与常见繁简差异） */
+export function normalizeDisplayTagKey(raw?: string | null): string {
+  if (!raw)
+    return ''
+  let normalized = raw.trim().toLowerCase()
+  for (const [pattern, replacement] of DISPLAY_TAG_SYNONYMS)
+    normalized = normalized.replace(pattern, replacement)
+  return normalized.replace(/[\s_-]+/g, '')
+}
+
+const UNCENSORED_COVERED_TAG_KEYS: Record<UncensoredKind, readonly string[]> = {
+  ltx: ['ltx', 'ltx去码', 'ltx高级去码'],
+  lada: ['lada', 'lada去码'],
+  native: ['无码', '原生无码'],
+  cracked: ['破解', '破解版'],
+}
+
+function getUncensoredBadgeCoveredTagKeys(kind?: UncensoredKind): Set<string> {
+  const keys = new Set<string>()
+  if (!kind)
+    return keys
+  for (const alias of UNCENSORED_COVERED_TAG_KEYS[kind]) {
+    const key = normalizeDisplayTagKey(alias)
+    if (key)
+      keys.add(key)
+  }
+  const badge = UNCENSORED_BADGE_MAP[kind]
+  const shortKey = normalizeDisplayTagKey(badge.shortLabel)
+  const fullKey = normalizeDisplayTagKey(badge.fullLabel)
+  if (shortKey)
+    keys.add(shortKey)
+  if (fullKey)
+    keys.add(fullKey)
+  return keys
+}
+
+/**
+ * 仅用于展示层的标签去重（系统角标 > 用户网盘文字标签 > 刮削题材标签），
+ * 同名或等价标签只保留优先级最高的一项，不修改底层存储与筛选索引。
+ */
+export function dedupeEntryDisplayTags<TLabel extends { name: string }>(params: {
+  uncensoredKind?: UncensoredKind
+  driveLabels?: readonly TLabel[]
+  genres?: readonly string[]
+}): { driveLabels: TLabel[], genres: string[] } {
+  const seen = getUncensoredBadgeCoveredTagKeys(params.uncensoredKind)
+  const driveLabels: TLabel[] = []
+  for (const label of params.driveLabels ?? []) {
+    const key = normalizeDisplayTagKey(label.name)
+    if (!key)
+      continue
+    if (seen.has(key))
+      continue
+    seen.add(key)
+    driveLabels.push(label)
+  }
+
+  const genres: string[] = []
+  for (const genre of params.genres ?? []) {
+    const key = normalizeDisplayTagKey(genre)
+    if (!key || seen.has(key))
+      continue
+    seen.add(key)
+    genres.push(genre)
+  }
+
+  return { driveLabels, genres }
+}
+
 export type DuplicateKind = 'sha1' | 'avNumber' | 'edition' | 'similar'
 
 export interface DuplicateFileCandidate extends IndexedVideo {

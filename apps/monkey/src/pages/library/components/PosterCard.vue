@@ -244,7 +244,7 @@ import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actionIcon } from '@/utils/action'
-import { getCoverCandidates, getUncensoredBadgeMeta, loadPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
+import { dedupeEntryDisplayTags, getCoverCandidates, getUncensoredBadgeMeta, loadPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
 
 const props = defineProps<{
   entry: LibraryEntry
@@ -353,7 +353,12 @@ const isCollection = computed(() => props.entry.kind === 'collection')
 const uncensoredBadge = computed(() => getUncensoredBadgeMeta(props.entry.uncensoredKind))
 const isAvEntry = computed(() => props.entry.kind === 'jav')
 const isScraping = computed(() => store.scrapingKeys.has(props.entry.mediaKey))
-const visibleGenres = computed(() => props.entry.meta?.genres.slice(0, 3) ?? [])
+const visibleGenres = computed(() =>
+  dedupeEntryDisplayTags({
+    uncensoredKind: props.entry.uncensoredKind,
+    genres: props.entry.meta?.genres ?? [],
+  }).genres.slice(0, 3),
+)
 const visibleActors = computed(() => {
   const actors = props.entry.meta?.actors ?? []
   if (actors.length === 0)

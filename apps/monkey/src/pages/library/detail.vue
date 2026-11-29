@@ -296,7 +296,7 @@
                     {{ uncensoredBadge.fullLabel }}
                   </button>
                   <button
-                    v-for="label in entry.driveLabels"
+                    v-for="label in displayTags.driveLabels"
                     :key="label.id"
                     type="button"
                     class="bg-base-content/8 text-base-content/80 hover:bg-primary/20 hover:text-primary inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs transition-colors"
@@ -444,9 +444,9 @@
               </div>
 
               <!-- 题材标签胶囊 -->
-              <div v-if="entry.meta?.genres.length" class="flex flex-wrap gap-1.5">
+              <div v-if="displayTags.genres.length" class="flex flex-wrap gap-1.5">
                 <button
-                  v-for="genre in entry.meta.genres"
+                  v-for="genre in displayTags.genres"
                   :key="genre"
                   type="button"
                   class="badge badge-ghost hover:badge-primary cursor-pointer rounded-full text-xs transition-colors"
@@ -911,6 +911,7 @@ import { errorFeedback } from '@/utils/errorFeedback'
 import { createGMImageFallbackLoader } from '@/utils/imageLoader'
 import { syncMarkersFromFileDesc } from '@/utils/markers'
 import {
+  dedupeEntryDisplayTags,
   detectFileUncensoredKind,
   getCoverCandidates,
   getUncensoredBadgeMeta,
@@ -1814,6 +1815,13 @@ function openGenreInLibrary(name: string) {
 
 const publisherLabel = computed(() => entry.value?.meta?.publisher || entry.value?.meta?.studio || '')
 const uncensoredBadge = computed(() => getUncensoredBadgeMeta(entry.value?.uncensoredKind))
+const displayTags = computed(() =>
+  dedupeEntryDisplayTags({
+    uncensoredKind: entry.value?.uncensoredKind,
+    driveLabels: entry.value?.driveLabels ?? [],
+    genres: entry.value?.meta?.genres ?? [],
+  }),
+)
 
 function getFileUncensoredBadge(fileName: string) {
   return getUncensoredBadgeMeta(

@@ -21,6 +21,7 @@ vi.mock('@/utils/cache/javCache', () => ({
 const {
   analyzeDuplicateGroups,
   analyzeDuplicateGroupsAsync,
+  dedupeEntryDisplayTags,
   hasUniformSha1,
   isSuspectedMultiPartGroup,
   pruneDuplicateGroupsByFids,
@@ -442,6 +443,46 @@ describe('deduplicator', () => {
       expect(afterDelete).toHaveLength(1)
       expect(afterDelete[0].files.map(f => f.fid)).toEqual(['p1', 'p1b'])
       expect(afterDelete[0].suspectedMultiPart).toBe(false)
+    })
+  })
+
+  describe('dedupeEntryDisplayTags', () => {
+    it('hides drive labels and genres that duplicate the recognized uncensored badge', () => {
+      const ltxResult = dedupeEntryDisplayTags({
+        uncensoredKind: 'ltx',
+        driveLabels: [
+          { id: '1', name: 'ltx' },
+          { id: '2', name: 'LTX' },
+          { id: '3', name: '中字' },
+        ],
+        genres: ['LTX', '中字', '单体作品', '無碼', '无码'],
+      })
+      expect(ltxResult.driveLabels.map(l => l.name)).toEqual(['中字'])
+      expect(ltxResult.genres).toEqual(['单体作品', '無碼'])
+
+      const ladaResult = dedupeEntryDisplayTags({
+        uncensoredKind: 'lada',
+        driveLabels: [{ id: '1', name: 'LADA' }, { id: '2', name: '4K' }],
+        genres: ['lada', '4k', '剧情'],
+      })
+      expect(ladaResult.driveLabels.map(l => l.name)).toEqual(['4K'])
+      expect(ladaResult.genres).toEqual(['剧情'])
+
+      const nativeResult = dedupeEntryDisplayTags({
+        uncensoredKind: 'native',
+        driveLabels: [{ id: '1', name: '無碼' }, { id: '2', name: '步兵' }],
+        genres: ['无码', '高清'],
+      })
+      expect(nativeResult.driveLabels.map(l => l.name)).toEqual(['步兵'])
+      expect(nativeResult.genres).toEqual(['高清'])
+
+      const crackedResult = dedupeEntryDisplayTags({
+        uncensoredKind: 'cracked',
+        driveLabels: [{ id: '1', name: '破解版' }, { id: '2', name: '收藏' }],
+        genres: ['破解', '单体作品'],
+      })
+      expect(crackedResult.driveLabels.map(l => l.name)).toEqual(['收藏'])
+      expect(crackedResult.genres).toEqual(['单体作品'])
     })
   })
 })

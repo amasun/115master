@@ -31,6 +31,7 @@ export {
 export {
   analyzeDuplicateGroups,
   analyzeDuplicateGroupsAsync,
+  dedupeEntryDisplayTags,
   detectEntryUncensoredKind,
   detectFileUncensoredKind,
   getUncensoredBadgeMeta,
@@ -38,6 +39,7 @@ export {
   isLadaFileName,
   isLtxFileName,
   isSuspectedMultiPartGroup,
+  normalizeDisplayTagKey,
   pruneDuplicateGroupsByFids,
   scoreEntryFilesForDedupe,
   scoreFileForKeep,
