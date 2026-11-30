@@ -17,6 +17,27 @@ import { installNativeDeleteCapture } from './utils/mediaIndex/nativeDeleteSync'
 
 const routerLogger = appLogger.sub('Router')
 
+/**
+ * document-start 阶段注入样式：head/documentElement 可能尚未被解析出来。
+ * 监听 document 子节点变化，目标容器就绪后立即注入（通常在首次绘制前），
+ * 避免在 null 上 appendChild 导致整个脚本入口崩溃。
+ */
+function injectBootStyleWhenReady(style: HTMLStyleElement) {
+  const target = document.head || document.documentElement
+  if (target) {
+    target.appendChild(style)
+    return
+  }
+  const observer = new MutationObserver(() => {
+    const container = document.head || document.documentElement
+    if (container) {
+      observer.disconnect()
+      container.appendChild(style)
+    }
+  })
+  observer.observe(document, { childList: true })
+}
+
 /** 设置 document.domain 以支持 115 Bridge 跨域通信 */
 /** 必须在任何代码执行之前设置 */
 try {
@@ -39,7 +60,7 @@ if (
   const bootStyle = document.createElement('style')
   bootStyle.id = 'master-boot-mask'
   bootStyle.textContent = 'html,body{background:#121215!important;margin:0!important}body{visibility:hidden!important}'
-  ;(document.head || document.documentElement).appendChild(bootStyle)
+  injectBootStyleWhenReady(bootStyle)
 }
 
 /** 调试信息 */
