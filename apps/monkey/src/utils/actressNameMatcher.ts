@@ -21,10 +21,7 @@ const BRACKETED_BADGE_SUFFIX = /(?:^|\s)[[(（【]\s*(?:有[码碼]|无[码碼]|
 const TRAILING_BADGE_SUFFIX = /(?<=.{2})[\s/·\-|]*(?:有[码碼]女[优優]|无[码碼]女[优優]|無[码碼]女[优優]|有[码碼]作品|无[码碼]作品|無[码碼]作品|欧美女[优優]|歐美女[优優]|有[码碼]|无[码碼]|無[码碼]|步兵|骑兵|騎兵|♀|♂)+$/u
 const TRAILING_COUNT_SUFFIX = /(?<=.{2})\s*(?:\(\d+\)|\d+\s*部)$/u
 
-/**
- * 清洗演员名称：去除站点拼接的角标/分类后缀（如「有码」「無碼」「[有码]」「♀」「(12)」等）
- */
-export function cleanActorName(raw: string): string {
+function stripActorBadgeSuffixes(raw: string): string {
   let current = raw.replace(/\s+/g, ' ').trim()
   if (!current)
     return ''
@@ -42,6 +39,156 @@ export function cleanActorName(raw: string): string {
   return current
 }
 
+function splitBalancedParentheses(raw: string): { outer: string, inner: string[] } {
+  const outerChars: string[] = []
+  const inner: string[] = []
+  let depth = 0
+  let currentInner: string[] = []
+
+  for (const ch of raw) {
+    if (ch === '(' || ch === '（') {
+      if (depth === 0) {
+        currentInner = []
+      }
+      else {
+        currentInner.push(ch)
+      }
+      depth += 1
+      continue
+    }
+    if (ch === ')' || ch === '）') {
+      if (depth > 0) {
+        depth -= 1
+        if (depth === 0) {
+          const segment = currentInner.join('').trim()
+          if (segment)
+            inner.push(segment)
+          currentInner = []
+          outerChars.push(' ')
+        }
+        else {
+          currentInner.push(ch)
+        }
+        continue
+      }
+    }
+    if (depth === 0)
+      outerChars.push(ch)
+    else
+      currentInner.push(ch)
+  }
+
+  if (depth > 0 && currentInner.length > 0) {
+    const leftover = currentInner.join('').trim()
+    if (leftover)
+      inner.push(leftover)
+  }
+
+  return {
+    outer: outerChars.join('').replace(/\s+/g, ' ').trim(),
+    inner,
+  }
+}
+
+/**
+ * 归一化名字
+ * @description 全半角统一、繁体与日文汉字转简体、忽略大小写
+ */
+export function normalizeActressName(name: string): string {
+  return toSimplified(name.normalize('NFKC')).toLowerCase().trim()
+}
+
+/**
+ * 从含括号别名/曾用名的演员字符串中提取去重后的候选名字列表（主名优先，保留顺序）
+ * 例如：`森泽佳奈 (饭冈佳奈子) (森沢かな（飯岡かなこ）)` -> `['森泽佳奈', '饭冈佳奈子', '森沢かな', '飯岡かなこ']`
+ */
+export function extractActorNameVariants(raw: string): string[] {
+  const cleaned = stripActorBadgeSuffixes(raw)
+  if (!cleaned)
+    return []
+
+  const results: string[] = []
+  const seen = new Set<string>()
+  const push = (candidate: string) => {
+    const normalized = stripActorBadgeSuffixes(candidate)
+    if (!normalized)
+      return
+    const key = normalizeActressName(normalized) || normalized.toLowerCase()
+    if (seen.has(key))
+      return
+    seen.add(key)
+    results.push(normalized)
+  }
+
+  const queue: string[] = [cleaned]
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    const { outer, inner } = splitBalancedParentheses(current)
+    if (outer)
+      push(outer)
+    for (const segment of inner) {
+      queue.push(segment)
+    }
+  }
+
+  return results
+}
+
+/**
+ * 清洗演员名称：去除站点拼接的角标/分类后缀以及括号别名（如 `(饭冈佳奈子)`、`[有码]`、`♀`、`(12)`）
+ */
+export function cleanActorName(raw: string): string {
+  const stripped = stripActorBadgeSuffixes(raw)
+  if (!stripped)
+    return ''
+  const { outer } = splitBalancedParentheses(stripped)
+  const primary = stripActorBadgeSuffixes(outer)
+  if (primary)
+    return primary
+  return extractActorNameVariants(stripped)[0] ?? ''
+}
+
+/**
+ * 按归一化演员名对演员列表去重并清洗名称，同时合并同一演员的头像/链接/性别等字段
+ */
+export function dedupeMediaActors<T extends {
+  name: string
+  url?: string
+  avatarUrl?: string
+  avatarReferer?: string
+  sex?: number
+}>(actors: readonly T[]): T[] {
+  const result: T[] = []
+  const indexByKey = new Map<string, number>()
+
+  for (const actor of actors) {
+    const cleanedName = cleanActorName(actor.name ?? '')
+    if (!cleanedName)
+      continue
+    const key = normalizeActressName(cleanedName) || cleanedName.toLowerCase()
+    const existingIndex = indexByKey.get(key)
+    if (existingIndex === undefined) {
+      indexByKey.set(key, result.length)
+      result.push({
+        ...actor,
+        name: cleanedName,
+      })
+      continue
+    }
+
+    const existing = result[existingIndex]
+    result[existingIndex] = {
+      ...existing,
+      url: existing.url || actor.url,
+      avatarUrl: existing.avatarUrl || actor.avatarUrl,
+      avatarReferer: existing.avatarReferer || actor.avatarReferer,
+      sex: existing.sex ?? actor.sex,
+    }
+  }
+
+  return result
+}
+
 /**
  * 从 DOM 元素提取纯文本，自动排除嵌套的 button / badge / label / tag 角标节点
  */
@@ -51,14 +198,6 @@ export function extractCleanElementText(el: Element | null | undefined): string 
   const clone = el.cloneNode(true) as Element
   clone.querySelectorAll('button, .badge, .label, .tag').forEach(node => node.remove())
   return cleanActorName(clone.textContent ?? '')
-}
-
-/**
- * 归一化名字
- * @description 全半角统一、繁体与日文汉字转简体、忽略大小写
- */
-export function normalizeActressName(name: string): string {
-  return toSimplified(name.normalize('NFKC')).toLowerCase().trim()
 }
 
 /**
@@ -145,29 +284,41 @@ export class ActressNameMatcher {
   }
 
   private resolveName(name: string): string | undefined {
-    const key = normalizeActressName(name)
-    if (!key) {
+    const rawKey = normalizeActressName(name)
+    if (!rawKey) {
       return undefined
     }
 
     /** 1. 完整名字精确搜索（忽略繁简、大小写等写法差异） */
-    const exact = this.index.get(key)
-    if (exact) {
-      return exact
+    const rawExact = this.index.get(rawKey)
+    if (rawExact) {
+      return rawExact
     }
 
-    // 演员名过长（如标题等长文本）或过短不做缩位降级，避免误匹配
-    if (key.length > 5 || key.length < MIN_FUZZY_LENGTH) {
-      return undefined
+    /** 2. 拆分主名与括号别名依次精确匹配，再做渐进式缩位降级 */
+    const variants = extractActorNameVariants(name)
+    const variantKeys = variants
+      .map(variant => normalizeActressName(variant))
+      .filter(Boolean)
+
+    for (const key of variantKeys) {
+      const exact = this.index.get(key)
+      if (exact)
+        return exact
     }
 
-    // 2 & 3. 渐进式缩位降级：去掉末位搜索（如 123），继续去位搜索（如 12）
-    // 最多去位至 MIN_FUZZY_LENGTH (2)，取第一候选
-    for (let len = key.length - 1; len >= MIN_FUZZY_LENGTH; len--) {
-      const prefix = key.slice(0, len)
-      const candidates = this.searchCandidates(prefix)
-      if (candidates.length > 0) {
-        return candidates[0]
+    for (const key of variantKeys) {
+      // 演员名过长（如标题等长文本）或过短不做缩位降级，避免误匹配
+      if (key.length > 5 || key.length < MIN_FUZZY_LENGTH)
+        continue
+
+      // 渐进式缩位降级：去掉末位搜索（如 123），继续去位搜索（如 12）
+      for (let len = key.length - 1; len >= MIN_FUZZY_LENGTH; len--) {
+        const prefix = key.slice(0, len)
+        const candidates = this.searchCandidates(prefix)
+        if (candidates.length > 0) {
+          return candidates[0]
+        }
       }
     }
 

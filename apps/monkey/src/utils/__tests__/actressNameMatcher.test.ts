@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ActressNameMatcher, cleanActorName } from '../actressNameMatcher'
+import { ActressNameMatcher, cleanActorName, dedupeMediaActors, extractActorNameVariants } from '../actressNameMatcher'
 
 const matcher = new ActressNameMatcher([
   '大橋未久',
@@ -96,6 +96,33 @@ describe('actressNameMatcher', () => {
       expect(cleanActorName('白桃はな (12)')).toBe('白桃はな')
       expect(cleanActorName('明里つむぎ')).toBe('明里つむぎ')
       expect(cleanActorName('Julia')).toBe('Julia')
+      expect(cleanActorName('森泽佳奈 (饭冈佳奈子)')).toBe('森泽佳奈')
+      expect(cleanActorName('森泽佳奈 (饭冈佳奈子) (森沢かな（飯岡かなこ）)')).toBe('森泽佳奈')
+    })
+
+    it('extracts primary and nested parenthetical aliases in order', () => {
+      expect(extractActorNameVariants('森泽佳奈 (饭冈佳奈子) (森沢かな（飯岡かなこ）)')).toEqual([
+        '森泽佳奈',
+        '饭冈佳奈子',
+        '森沢かな',
+        '飯岡かなこ',
+      ])
+    })
+
+    it('matches primary or parenthetical alias in ActressNameMatcher and deduplicates actors', () => {
+      const aliasMatcher = new ActressNameMatcher(['森沢かな', '飯岡かなこ'])
+      expect(aliasMatcher.matchName('森泽佳奈 (飯岡かなこ)')).toBe('飯岡かなこ')
+      expect(aliasMatcher.matchName('森泽佳奈 (饭冈佳奈子) (森沢かな（飯岡かなこ）)')).toBe('森沢かな')
+
+      const deduped = dedupeMediaActors([
+        { name: '森泽佳奈 (饭冈佳奈子) (森沢かな（飯岡かなこ）)', url: '/star/1' },
+        { name: '横山大辅', sex: 0 },
+        { name: '森泽佳奈 (饭冈佳奈子)', avatarUrl: 'https://example.com/a.jpg' },
+      ])
+      expect(deduped).toEqual([
+        { name: '森泽佳奈', url: '/star/1', avatarUrl: 'https://example.com/a.jpg', avatarReferer: undefined, sex: undefined },
+        { name: '横山大辅', sex: 0 },
+      ])
     })
   })
 })

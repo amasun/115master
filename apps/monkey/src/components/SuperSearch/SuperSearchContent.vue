@@ -180,24 +180,6 @@
       </div>
     </div>
 
-    <!-- 来源平台筛选栏 -->
-    <div
-      v-if="snapshot && platformTabs.length > 1"
-      class="flex flex-wrap items-center gap-1.5 px-0.5 text-xs"
-    >
-      <button
-        v-for="tab in platformTabs"
-        :key="tab.key"
-        type="button"
-        class="btn btn-xs rounded-lg transition-colors"
-        :class="platformFilter === tab.key ? 'btn-primary' : 'btn-ghost bg-base-200/50 text-base-content/75'"
-        @click="platformFilter = tab.key"
-      >
-        <span>{{ tab.label }}</span>
-        <span class="tabular-nums opacity-65">{{ tab.count }}</span>
-      </button>
-    </div>
-
     <!-- 通道 A：在线演员反查状态条 -->
     <div
       v-if="snapshot && (actorLoading || actorEntry)"
@@ -309,15 +291,110 @@
         </button>
       </div>
 
-      <!-- 已建索引但未输入关键词且未筛选平台 -->
+      <!-- 已建索引但未输入关键词 -->
       <div
-        v-else-if="!query.trim() && platformFilter === 'all'"
+        v-else-if="!query.trim()"
         class="text-base-content/55 flex h-full min-h-[220px] flex-col items-center justify-center gap-2 text-center text-xs"
       >
-        <p>输入关键词开始本地毫秒级检索，或点击上方来源标签浏览</p>
+        <p>输入关键词开始本地毫秒级检索</p>
         <p class="text-base-content/45">
           支持 <code class="kbd kbd-xs">@账号</code>、<code class="kbd kbd-xs">of:</code>、<code class="kbd kbd-xs">mf:</code>、<code class="kbd kbd-xs">dir:</code> 前缀 · 快捷键 <kbd class="kbd kbd-xs">Alt</kbd> + <kbd class="kbd kbd-xs">K</kbd> 随时唤起
         </p>
+      </div>
+
+      <!-- 手动切换为 115 原生搜索结果（替换超级搜索内容） -->
+      <div
+        v-else-if="nativeManualTriggered"
+        class="flex flex-col gap-2"
+      >
+        <div class="text-base-content/55 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px]">
+          <div class="flex items-center gap-2">
+            <span class="badge badge-info badge-soft badge-xs font-medium">115 原生搜索</span>
+            <span v-if="!nativeLoading && !nativeError" class="tabular-nums">
+              匹配 {{ nativeTotal }} 条{{ nativeResults.length < nativeTotal ? `（显示前 ${nativeResults.length} 条）` : '' }}
+            </span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button
+              v-if="results.length > 0"
+              type="button"
+              class="btn btn-xs btn-ghost rounded-lg"
+              @click="nativeManualTriggered = false"
+            >
+              返回超级搜索
+            </button>
+            <button
+              type="button"
+              class="btn btn-xs btn-ghost rounded-lg"
+              :disabled="nativeLoading"
+              @click="runNativeFallbackSearch(query, true)"
+            >
+              {{ nativeLoading ? '原生搜索中…' : '刷新' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="nativeLoading" class="text-base-content/60 flex items-center gap-2 py-4 text-xs">
+          <span class="loading loading-spinner loading-xs text-info" />
+          <span>正在调用 115 原生搜索「{{ query.trim() }}」…</span>
+        </div>
+
+        <div v-else-if="nativeError" class="alert alert-warning py-2 text-xs">
+          <span>{{ nativeError }}</span>
+        </div>
+
+        <div v-else-if="nativeResults.length === 0" class="text-base-content/50 py-6 text-center text-xs">
+          115 原生搜索未找到匹配的文件或目录
+        </div>
+
+        <div v-else class="flex flex-col gap-1.5">
+          <div
+            v-for="item in nativeResults"
+            :key="`manual-${item.fc === 1 ? item.fid : item.cid}`"
+            class="bg-base-200/35 hover:bg-base-200/75 border-base-content/8 flex items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors"
+          >
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex items-center gap-1.5">
+                <span
+                  class="badge badge-xs shrink-0"
+                  :class="item.fc === 0 ? 'badge-warning badge-soft' : item.iv === 1 ? 'badge-primary badge-soft' : 'badge-ghost'"
+                >
+                  {{ item.fc === 0 ? '目录' : item.iv === 1 ? '视频' : '文件' }}
+                </span>
+                <span class="text-base-content truncate text-sm font-medium" :title="item.n">
+                  {{ item.n }}
+                </span>
+              </div>
+              <div class="text-base-content/55 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums">
+                <span v-if="item.fc === 1 && Number(item.s) > 0">{{ formatSize(Number(item.s)) }}</span>
+                <span v-if="item.fc === 1 && Number(item.play_long) > 0">{{ formatDuration(Number(item.play_long)) }}</span>
+                <span v-if="Number(item.tu || item.t) > 0">{{ format.dateTime(Number(item.tu || item.t)) }}</span>
+              </div>
+            </div>
+
+            <div class="flex shrink-0 items-center gap-1.5">
+              <button
+                v-if="item.fc === 1 && item.iv === 1 && item.pc"
+                type="button"
+                class="btn btn-xs btn-primary rounded-lg"
+                title="使用 MASTER 播放器播放"
+                @click="playNativeItem(item.pc)"
+              >
+                <Icon :name="I.PLAY" class="text-xs" />
+                <span>播放</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-xs btn-ghost w-40 justify-start rounded-lg sm:w-48"
+                :title="folderPaths.getNativeItemDisplay(item).tooltip"
+                @click="openFolderByCid(item.fc === 0 ? item.cid : item.pid)"
+              >
+                <Icon :name="I.FOLDER_OPEN" class="shrink-0 text-xs" />
+                <span class="min-w-0 truncate">{{ folderPaths.getNativeItemDisplay(item).label }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- 本地无匹配结果：展示空态与 115 原生搜索兜底 -->
@@ -572,83 +649,6 @@
             </button>
           </div>
         </div>
-
-        <!-- 手动触发的 115 原生搜索兜底结果 -->
-        <div
-          v-if="nativeManualTriggered && (nativeLoading || nativeError || nativeSearchedQuery)"
-          class="bg-base-200/30 border-base-content/10 mt-1 flex flex-col gap-2 rounded-xl border p-3"
-        >
-          <div class="flex items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-2">
-              <span class="badge badge-info badge-soft badge-xs font-medium">115 原生搜索兜底</span>
-              <span v-if="!nativeLoading && !nativeError" class="text-base-content/60 text-[11px] tabular-nums">
-                匹配 {{ nativeTotal }} 条{{ nativeResults.length < nativeTotal ? `（显示前 ${nativeResults.length} 条）` : '' }}
-              </span>
-            </div>
-          </div>
-
-          <div v-if="nativeLoading" class="text-base-content/60 flex items-center gap-2 py-2 text-xs">
-            <span class="loading loading-spinner loading-xs text-info" />
-            <span>正在调用 115 原生搜索「{{ query.trim() }}」…</span>
-          </div>
-
-          <div v-else-if="nativeError" class="alert alert-warning py-2 text-xs">
-            <span>{{ nativeError }}</span>
-          </div>
-
-          <div v-else-if="nativeResults.length === 0" class="text-base-content/50 py-2 text-center text-xs">
-            115 原生搜索未找到更多结果
-          </div>
-
-          <div v-else class="flex flex-col gap-1.5">
-            <div
-              v-for="item in nativeResults"
-              :key="`manual-${item.fc === 1 ? item.fid : item.cid}`"
-              class="bg-base-100/50 hover:bg-base-200/70 border-base-content/8 flex items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors"
-            >
-              <div class="min-w-0 flex-1 space-y-0.5">
-                <div class="flex items-center gap-1.5">
-                  <span
-                    class="badge badge-xs shrink-0"
-                    :class="item.fc === 0 ? 'badge-warning badge-soft' : item.iv === 1 ? 'badge-primary badge-soft' : 'badge-ghost'"
-                  >
-                    {{ item.fc === 0 ? '目录' : item.iv === 1 ? '视频' : '文件' }}
-                  </span>
-                  <span class="text-base-content truncate text-sm font-medium" :title="item.n">
-                    {{ item.n }}
-                  </span>
-                </div>
-                <div class="text-base-content/55 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums">
-                  <span v-if="item.fc === 1 && Number(item.s) > 0">{{ formatSize(Number(item.s)) }}</span>
-                  <span v-if="item.fc === 1 && Number(item.play_long) > 0">{{ formatDuration(Number(item.play_long)) }}</span>
-                  <span v-if="Number(item.tu || item.t) > 0">{{ format.dateTime(Number(item.tu || item.t)) }}</span>
-                </div>
-              </div>
-
-              <div class="flex shrink-0 items-center gap-1.5">
-                <button
-                  v-if="item.fc === 1 && item.iv === 1 && item.pc"
-                  type="button"
-                  class="btn btn-xs btn-primary rounded-lg"
-                  title="使用 MASTER 播放器播放"
-                  @click="playNativeItem(item.pc)"
-                >
-                  <Icon :name="I.PLAY" class="text-xs" />
-                  <span>播放</span>
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-xs btn-ghost w-40 justify-start rounded-lg sm:w-48"
-                  :title="folderPaths.getNativeItemDisplay(item).tooltip"
-                  @click="openFolderByCid(item.fc === 0 ? item.cid : item.pid)"
-                >
-                  <Icon :name="I.FOLDER_OPEN" class="shrink-0 text-xs" />
-                  <span class="min-w-0 truncate">{{ folderPaths.getNativeItemDisplay(item).label }}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   </div>
@@ -665,7 +665,6 @@ import type {
   ActorWorksCacheEntry,
   IndexedVideo,
   IndexProgress,
-  PlatformFilter,
   VideoIndexSnapshot,
 } from '@/utils/superSearch'
 import { GM_openInTab } from '$'
@@ -719,7 +718,6 @@ let abortController: AbortController | null = null
 const folderSyncing = ref(false)
 const folderProgress = ref<FolderSyncProgress | null>(null)
 let folderAbortController: AbortController | null = null
-const platformFilter = ref<PlatformFilter>('all')
 const indexRootFolders = useUserSetting('indexRootFolders')
 
 const actressDbReady = ref(false)
@@ -769,44 +767,18 @@ const indexedFolderCount = computed(() => {
   return count
 })
 
-const platformCounts = computed(() => {
-  const counts: Record<PlatformFilter, number> = {
-    all: 0,
-    jav: 0,
-    fc2: 0,
-    onlyfans: 0,
-    myfans: 0,
-    unknown: 0,
-  }
+const avCount = computed(() => {
   if (!snapshot.value)
-    return counts
-
-  counts.all = snapshot.value.items.length
+    return 0
+  let count = 0
   for (const item of snapshot.value.items) {
     const folder = item.cid && item.cid !== '0' ? folderMap.value.get(item.cid) : undefined
     const identity = resolveVideoIdentity(item, folder)
-    counts[identity.platform] += 1
+    if (identity.platform === 'jav' || identity.platform === 'fc2')
+      count += 1
   }
-  return counts
+  return count
 })
-
-const platformTabs = computed(() => {
-  const defs: Array<{ key: PlatformFilter, label: string }> = [
-    { key: 'all', label: '全部' },
-    { key: 'jav', label: '正规 AV' },
-    { key: 'fc2', label: 'FC2' },
-    { key: 'onlyfans', label: 'OnlyFans' },
-    { key: 'myfans', label: 'MyFans' },
-    { key: 'unknown', label: '其他' },
-  ]
-  return defs
-    .map(def => ({ ...def, count: platformCounts.value[def.key] }))
-    .filter(tab => tab.key === 'all' || tab.count > 0 || platformFilter.value === tab.key)
-})
-
-const avCount = computed(() =>
-  platformCounts.value.jav + platformCounts.value.fc2,
-)
 
 const lastSyncLabel = computed(() => {
   if (!snapshot.value?.lastSyncAt)
@@ -844,12 +816,11 @@ const preparedIndex = computed(() =>
 const results = computed(() => {
   if (!snapshot.value || !preparedIndex.value)
     return []
-  if (!searchQuery.value.trim() && platformFilter.value === 'all')
+  if (!searchQuery.value.trim())
     return []
   return searchIndexedVideos(searchQuery.value, snapshot.value.items, javMap.value, {
     actorReverse: actorReverse.value,
     folderMap: folderMap.value,
-    platformFilter: platformFilter.value,
     preparedIndex: preparedIndex.value,
   })
 })
@@ -1070,7 +1041,7 @@ function isNonJavLookupQuery(raw: string): boolean {
     return true
   if (/^(?:only\s*fans|myfans|マイファン[ズス])$/i.test(trimmed))
     return true
-  return platformFilter.value === 'onlyfans' || platformFilter.value === 'myfans'
+  return false
 }
 
 function handleInputKeydown(event: KeyboardEvent) {

@@ -12,7 +12,7 @@
       @mousedown="handleBarWrapperMouseDown"
       @mouseenter="handleBarWrapperMouseEnter"
       @mousemove="handleBarWrapperMouseMoveWithThrottle"
-      @mouseleave="handleBarWrapperMouseLeave"
+      @mouseleave="handleWrapperMouseLeave"
     >
       <!-- 进度条内容器 -->
       <div :class="[styles.progressBar.track]">
@@ -61,10 +61,12 @@
           :key="marker.id"
           :class="styles.markers.itemWrapper"
           :style="{ left: `${Math.min(100, Math.max(0, (marker.time / duration) * 100))}%` }"
-          :title="marker.label || formatMarkerTime(marker.time)"
+          :title="marker.label.trim() || undefined"
           data-marker-tick
           :data-marker-id="marker.id"
           :data-marker-time="marker.time"
+          @mouseenter="handleMarkerMouseEnter(marker)"
+          @mouseleave="handleMarkerMouseLeave(marker)"
           @mousedown.stop
           @click.stop="handleMarkerClick(marker)"
         >
@@ -79,17 +81,17 @@
       :position="isDragging ? dragProgress : previewProgress"
       :time="previewTime"
       :progress-bar-width="progressBarWidth"
+      :marker-label="hoveredMarkerLabel"
     />
   </div>
 </template>
 
 <script setup lang="ts">
 import type { MarkerItem } from '@/components/XPlayer/types'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import Thumbnail from '@/components/XPlayer/components/Thumbnail/index.vue'
 import { usePlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
 import { clsx } from '@/utils/clsx'
-import { formatMarkerTime } from '@/utils/markers'
 
 /** 样式抽象 */
 const styles = clsx({
@@ -151,9 +153,26 @@ const { progressBar, playerCore, markers } = usePlayerContext()
 
 const duration = computed(() => progressBar.duration.value)
 const markerList = computed(() => markers.list.value)
+const hoveredMarkerId = shallowRef<string | null>(null)
+
+const hoveredMarkerLabel = computed(() => {
+  if (!hoveredMarkerId.value)
+    return ''
+  const marker = markerList.value.find(item => item.id === hoveredMarkerId.value)
+  return marker?.label.trim() ?? ''
+})
 
 function handleMarkerClick(marker: MarkerItem) {
   markers.seekTo(marker)
+}
+
+function handleMarkerMouseEnter(marker: MarkerItem) {
+  hoveredMarkerId.value = marker.id
+}
+
+function handleMarkerMouseLeave(marker: MarkerItem) {
+  if (hoveredMarkerId.value === marker.id)
+    hoveredMarkerId.value = null
 }
 
 /** 缩略图组件引用 */
@@ -181,6 +200,11 @@ const {
   handleBarWrapperMouseLeave,
   setThumbnailRef,
 } = progressBar
+
+function handleWrapperMouseLeave() {
+  hoveredMarkerId.value = null
+  handleBarWrapperMouseLeave()
+}
 
 /** 拖拽圆点位置百分比 */
 const thumbPercent = computed(() => {

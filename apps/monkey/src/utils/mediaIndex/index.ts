@@ -38,6 +38,7 @@ export {
   hasUniformSha1,
   isLadaFileName,
   isLtxFileName,
+  isSameFolderEpisodeGroup,
   isSuspectedMultiPartGroup,
   normalizeDisplayTagKey,
   pruneDuplicateGroupsByFids,

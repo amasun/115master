@@ -283,7 +283,7 @@
                     {{ entry.files.length }} 个视频
                   </span>
                   <span v-else-if="entry.files.length > 1" class="badge badge-accent badge-soft text-xs">
-                    {{ entry.files.length }} 个版本
+                    {{ isEpisodeEntry ? `${entry.files.length} 集` : `${entry.files.length} 个版本` }}
                   </span>
                   <button
                     v-if="uncensoredBadge"
@@ -502,13 +502,13 @@
 
       <div class="mx-auto flex w-full max-w-6xl flex-col gap-8 pt-6">
         <!-- 演员横排 -->
-        <section v-if="entry.meta?.actors.length" class="flex flex-col gap-3">
+        <section v-if="displayActors.length" class="flex flex-col gap-3">
           <h2 class="text-base-content text-base font-semibold">
             演员
           </h2>
           <div class="flex flex-wrap gap-3">
             <div
-              v-for="actor in entry.meta.actors"
+              v-for="actor in displayActors"
               :key="actor.name"
               class="group bg-base-200/60 hover:bg-base-200 inline-flex items-center gap-1 rounded-full border py-1.5 pr-2.5 pl-1.5 transition-colors"
               :class="isActorHidden(actor.name) ? 'border-warning/35 opacity-65' : 'border-base-content/6'"
@@ -552,7 +552,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
               <h2 class="text-base-content text-base font-semibold">
-                {{ isCollection ? `合集视频列表 (${displayedFiles.length})` : `网盘文件版本 (${displayedFiles.length})` }}
+                {{ isCollection ? `合集视频列表 (${displayedFiles.length})` : isEpisodeEntry ? `分集视频列表 (${displayedFiles.length})` : `网盘文件版本 (${displayedFiles.length})` }}
               </h2>
               <template v-if="!isCollection && entry.files.length > 1">
                 <span
@@ -562,13 +562,19 @@
                   SHA1 重复
                 </span>
                 <span
+                  v-else-if="isEpisodeEntry"
+                  class="badge badge-info badge-soft badge-xs rounded-full"
+                >
+                  同目录分集
+                </span>
+                <span
                   v-else
                   class="badge badge-warning badge-soft badge-xs rounded-full"
                 >
                   多源版本
                 </span>
                 <span
-                  v-if="isDetailMultiPart"
+                  v-if="isDetailMultiPart && !isEpisodeEntry"
                   class="badge badge-warning badge-outline badge-xs rounded-full"
                 >
                   疑似分段 (CD1/CD2)
@@ -644,7 +650,7 @@
                       class="badge badge-xs rounded-full"
                       :class="file.fid === activeFile?.fid ? 'badge-primary' : 'badge-ghost'"
                     >
-                      {{ isCollection ? `#${index + 1}` : `版本 ${index + 1}` }}
+                      {{ isCollection ? `#${index + 1}` : isEpisodeEntry ? `第 ${index + 1} 集` : `版本 ${index + 1}` }}
                     </span>
                     <span
                       v-if="getFileUncensoredBadge(file.name)"
@@ -903,7 +909,7 @@ import { calculateVideoCoverTimes, getVideoCover } from '@/hooks/useVideoCover'
 import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
-import { normalizeActressName } from '@/utils/actressNameMatcher'
+import { dedupeMediaActors, normalizeActressName } from '@/utils/actressNameMatcher'
 import { markerStore } from '@/utils/cache/markerStore'
 import { drive115 } from '@/utils/drive115Instance'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
@@ -916,6 +922,7 @@ import {
   getCoverCandidates,
   getUncensoredBadgeMeta,
   hasUniformSha1,
+  isSameFolderEpisodeGroup,
   isSuspectedMultiPartGroup,
   loadCustomFullCoverUrl,
   loadPosterThumbUrl,
@@ -1148,6 +1155,10 @@ const hasExactSha1Duplicate = computed(() => {
   return false
 })
 
+const isEpisodeEntry = computed(() =>
+  Boolean(entry.value && (entry.value.kind === 'tv' || isSameFolderEpisodeGroup(entry.value.files))),
+)
+
 const isDetailMultiPart = computed(() => {
   const files = entry.value?.files ?? []
   return files.length > 1
@@ -1164,7 +1175,7 @@ function toggleDetailDedupeMode() {
   if (!dedupeMode.value)
     return
   const files = entry.value?.files ?? []
-  if (isDetailMultiPart.value) {
+  if (isDetailMultiPart.value || isEpisodeEntry.value) {
     keepFileFids.value = new Set(files.map(f => f.fid))
     return
   }
@@ -1379,6 +1390,7 @@ function handleToggleActorHidden(actorName: string) {
 const actorMenuOpen = shallowRef(false)
 const actorMenuTarget = shallowRef<MediaActor | null>(null)
 const actorMenuPosition = shallowRef({ x: 0, y: 0 })
+const displayActors = computed(() => dedupeMediaActors(entry.value?.meta?.actors ?? []))
 
 function openActorMenu(event: MouseEvent, actor: MediaActor) {
   actorMenuTarget.value = actor

@@ -53,6 +53,13 @@
       </transition>
     </div>
     <div :class="styles.timeBox.container">
+      <div
+        v-if="markerLabelText"
+        data-marker-tip
+        :class="styles.timeBox.markerTip"
+      >
+        {{ markerLabelText }}
+      </div>
       <span :class="styles.timeBox.pill">{{ time }}</span>
     </div>
   </div>
@@ -79,6 +86,8 @@ interface Props {
   time: number
   /** 进度条宽度 */
   progressBarWidth: number
+  /** 当前悬停打点名称 */
+  markerLabel?: string
 }
 
 /** props */
@@ -100,6 +109,7 @@ const styles = clsx({
   },
   timeBox: {
     container: 'text-center select-none',
+    markerTip: 'mx-auto mb-1 max-w-[240px] truncate rounded-md bg-black/82 px-2.5 py-1 text-xs font-medium text-amber-300 shadow-sm backdrop-blur-sm',
     pill: 'app-font-time inline-flex items-center justify-center rounded-md bg-black/82 px-2 py-0.5 text-xs font-medium text-white/95 shadow-sm backdrop-blur-sm',
   },
 })
@@ -138,6 +148,9 @@ const { lastTimer } = useThumbnailUpdate(thumb)
 
 /** 是否显示 */
 const boxVisible = computed(() => props.visible && previewTransform.value > -1)
+
+/** 打点名称（仅非空时显示） */
+const markerLabelText = computed(() => props.markerLabel?.trim() || '')
 
 /** 时间 */
 const time = computed(() => {

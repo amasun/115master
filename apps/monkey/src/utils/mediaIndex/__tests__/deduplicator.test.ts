@@ -23,6 +23,7 @@ const {
   analyzeDuplicateGroupsAsync,
   dedupeEntryDisplayTags,
   hasUniformSha1,
+  isSameFolderEpisodeGroup,
   isSuspectedMultiPartGroup,
   pruneDuplicateGroupsByFids,
   scoreEntryFilesForDedupe,
@@ -104,6 +105,58 @@ describe('deduplicator', () => {
     })
   })
 
+  describe('isSameFolderEpisodeGroup', () => {
+    it('将同目录下 -1/-2/3 或 A/B 命名识别为分集而非重复版本', () => {
+      expect(isSameFolderEpisodeGroup([
+        makeVideo({ fid: '1', cid: 'dir1', sha1: 's1', name: '-1.mp4' }),
+        makeVideo({ fid: '2', cid: 'dir1', sha1: 's2', name: '-2.mp4' }),
+        makeVideo({ fid: '3', cid: 'dir1', sha1: 's3', name: '3.mp4' }),
+      ])).toBe(true)
+
+      expect(isSameFolderEpisodeGroup([
+        makeVideo({ fid: '1', cid: 'dir1', sha1: 's1', name: 'SSIS-001-1.mp4' }),
+        makeVideo({ fid: '2', cid: 'dir1', sha1: 's2', name: 'SSIS-001-2.mp4' }),
+      ])).toBe(true)
+
+      expect(isSameFolderEpisodeGroup([
+        makeVideo({ fid: '1', cid: 'dir1', sha1: 's1', name: 'A.mp4' }),
+        makeVideo({ fid: '2', cid: 'dir1', sha1: 's2', name: 'B.mp4' }),
+      ])).toBe(true)
+
+      expect(isSameFolderEpisodeGroup([
+        makeVideo({ fid: '1', cid: 'dir1', sha1: 's1', name: 'ABP-123-A.mp4' }),
+        makeVideo({ fid: '2', cid: 'dir1', sha1: 's2', name: 'ABP-123-B.mp4' }),
+      ])).toBe(true)
+
+      expect(isSameFolderEpisodeGroup([
+        makeVideo({ fid: '1', cid: 'dir1', sha1: 's1', name: 'ABP-123A.mp4' }),
+        makeVideo({ fid: '2', cid: 'dir1', sha1: 's2', name: 'ABP-123B.mp4' }),
+      ])).toBe(true)
+    })
+
+    it('不同目录、SHA1 完全相同、或版本后缀如 -C/1080p 不判定为同目录分集', () => {
+      expect(isSameFolderEpisodeGroup([
+        makeVideo({ fid: '1', cid: 'dir1', sha1: 's1', name: 'SSIS-001-1.mp4' }),
+        makeVideo({ fid: '2', cid: 'dir2', sha1: 's2', name: 'SSIS-001-2.mp4' }),
+      ])).toBe(false)
+
+      expect(isSameFolderEpisodeGroup([
+        makeVideo({ fid: '1', cid: 'dir1', sha1: 'same', name: '-1.mp4' }),
+        makeVideo({ fid: '2', cid: 'dir1', sha1: 'same', name: '-2.mp4' }),
+      ])).toBe(false)
+
+      expect(isSameFolderEpisodeGroup([
+        makeVideo({ fid: '1', cid: 'dir1', sha1: 's1', name: 'SSIS-001.mp4' }),
+        makeVideo({ fid: '2', cid: 'dir1', sha1: 's2', name: 'SSIS-001-C.mp4' }),
+      ])).toBe(false)
+
+      expect(isSameFolderEpisodeGroup([
+        makeVideo({ fid: '1', cid: 'dir1', sha1: 's1', name: 'SSIS-001-1080p.mp4' }),
+        makeVideo({ fid: '2', cid: 'dir1', sha1: 's2', name: 'SSIS-001-720p.mp4' }),
+      ])).toBe(false)
+    })
+  })
+
   describe('scoreFileForKeep', () => {
     it('prioritizes starred, markers, labels, subtitle, and larger size', () => {
       const starred = scoreFileForKeep(makeVideo({ starred: true, size: 500_000_000 }))
@@ -135,9 +188,9 @@ describe('deduplicator', () => {
       expect(groups[0].files[1].recommendedKeep).toBe(false)
     })
 
-    it('emits avNumber group when it differs from sha1 group and flags suspectedMultiPart', () => {
-      const v1 = makeVideo({ fid: 'f1', pickCode: 'pc1', sha1: 's1', avNumber: 'ABP-100', name: 'ABP-100-cd1.mp4', size: 1024 ** 3 })
-      const v2 = makeVideo({ fid: 'f2', pickCode: 'pc2', sha1: 's2', avNumber: 'ABP-100', name: 'ABP-100-cd2.mp4', size: 1.5 * 1024 ** 3 })
+    it('emits avNumber group when it differs from sha1 group across folders and flags suspectedMultiPart', () => {
+      const v1 = makeVideo({ fid: 'f1', cid: 'c1', pickCode: 'pc1', sha1: 's1', avNumber: 'ABP-100', name: 'ABP-100-cd1.mp4', size: 1024 ** 3 })
+      const v2 = makeVideo({ fid: 'f2', cid: 'c2', pickCode: 'pc2', sha1: 's2', avNumber: 'ABP-100', name: 'ABP-100-cd2.mp4', size: 1.5 * 1024 ** 3 })
 
       const markerDocs: Record<string, MarkerDoc> = {
         pc1: {
@@ -201,6 +254,27 @@ describe('deduplicator', () => {
       expect(groups[0].files.map(f => f.fid)).toEqual(['l1', 'd1', 'n1'])
       expect(groups[0].files[0].keepReasons).toContain('LTX 高级去码')
       expect(groups[0].files[1].keepReasons).toContain('LADA 去码')
+    })
+
+    it('同目录下 -1/-2/3 或 A/B 命名的多集视频不检出为重复版本，SHA1 一致时仍检出', async () => {
+      const ep1 = makeVideo({ fid: 'e1', cid: 'dir1', sha1: 's1', avNumber: 'SSIS-001', name: 'SSIS-001-1.mp4', size: 1024 ** 3 })
+      const ep2 = makeVideo({ fid: 'e2', cid: 'dir1', sha1: 's2', avNumber: 'SSIS-001', name: 'SSIS-001-2.mp4', size: 1.1 * 1024 ** 3 })
+      const ep3 = makeVideo({ fid: 'e3', cid: 'dir1', sha1: 's3', avNumber: null, name: '-1.mp4', size: 500 * 1024 ** 2, duration: 1200 })
+      const ep4 = makeVideo({ fid: 'e4', cid: 'dir1', sha1: 's4', avNumber: null, name: '-2.mp4', size: 500 * 1024 ** 2, duration: 1200 })
+      const ep5 = makeVideo({ fid: 'e5', cid: 'dir1', sha1: 's5', avNumber: null, name: '3.mp4', size: 500 * 1024 ** 2, duration: 1200 })
+      const dup1 = makeVideo({ fid: 'd1', cid: 'dir2', sha1: 'dup_sha1', avNumber: null, name: 'A.mp4', size: 600 * 1024 ** 2, duration: 1000 })
+      const dup2 = makeVideo({ fid: 'd2', cid: 'dir2', sha1: 'dup_sha1', avNumber: null, name: 'B.mp4', size: 600 * 1024 ** 2, duration: 1000 })
+
+      const videos = [ep1, ep2, ep3, ep4, ep5, dup1, dup2]
+      const entries = [makeEntry('jav:SSIS001', [ep1, ep2], 'SSIS-001')]
+
+      const syncGroups = analyzeDuplicateGroups(videos, entries)
+      const asyncGroups = await analyzeDuplicateGroupsAsync(videos, entries)
+
+      expect(syncGroups).toHaveLength(1)
+      expect(syncGroups[0].kind).toBe('sha1')
+      expect(syncGroups[0].files.map(f => f.fid).sort()).toEqual(['d1', 'd2'])
+      expect(asyncGroups).toEqual(syncGroups)
     })
   })
 

@@ -7,7 +7,7 @@ import type {
 } from './types'
 import type { JavInfo } from '@/utils/jav/jav'
 import { format, image as imageUtil } from '@115master/utils'
-import { cleanActorName } from '@/utils/actressNameMatcher'
+import { dedupeMediaActors } from '@/utils/actressNameMatcher'
 import { javCache } from '@/utils/cache/javCache'
 import { createJavInfoSources, isFd2PpvAvNumber } from '@/utils/jav'
 import { buildAvNumberQueryVariants, Jav, normalizeAvNumber } from '@/utils/jav/jav'
@@ -59,19 +59,17 @@ function collectCoverCandidates(info: JavInfo): MediaCoverCandidate[] {
 }
 
 function mapActors(info: JavInfo): MediaActor[] {
-  return (info.actors ?? [])
-    .map(actor => ({
-      ...actor,
-      name: cleanActorName(actor.name ?? ''),
-    }))
-    .filter(actor => Boolean(actor.name))
-    .map(actor => ({
-      name: actor.name,
-      url: actor.url,
-      avatarUrl: actor.face,
-      avatarReferer: actor.faceReferer ?? info.detailUrl,
-      ...(actor.sex !== undefined ? { sex: actor.sex } : {}),
-    }))
+  return dedupeMediaActors(
+    (info.actors ?? [])
+      .filter(actor => Boolean(actor.name?.trim()))
+      .map(actor => ({
+        name: actor.name ?? '',
+        url: actor.url,
+        avatarUrl: actor.face,
+        avatarReferer: actor.faceReferer ?? info.detailUrl,
+        ...(actor.sex !== undefined ? { sex: actor.sex } : {}),
+      })),
+  )
 }
 
 function mapPreviews(info: JavInfo): MediaPreview[] | undefined {

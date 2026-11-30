@@ -14,7 +14,7 @@ import type {
 } from './types'
 import type { MarkerDoc } from '@/utils/markers/types'
 import type { ActorWorksCacheEntry } from '@/utils/superSearch'
-import { cleanActorName, normalizeActressName } from '@/utils/actressNameMatcher'
+import { cleanActorName, extractActorNameVariants, normalizeActressName } from '@/utils/actressNameMatcher'
 import { normalizeAvNumber } from '@/utils/jav/jav'
 import { isEpisodicSeriesFilename, parseCinemaTitle } from './cinemaTitleParser'
 import { detectEntryUncensoredKind, isLtxFileName } from './deduplicator'
@@ -691,6 +691,9 @@ export function buildLibraryIndex(
         addToIndex(byActorKey, key, entry.mediaKey)
         addSetValue(actorKeysByMedia, entry.mediaKey, key)
         addSetValue(rawAliasesByKey, key, rawName)
+        extractActorNameVariants(actor.name).forEach((variant) => {
+          addSetValue(rawAliasesByKey, key, variant)
+        })
 
         const counts = nameCountsByKey.get(key) ?? new Map<string, number>()
         counts.set(rawName, (counts.get(rawName) ?? 0) + 1)

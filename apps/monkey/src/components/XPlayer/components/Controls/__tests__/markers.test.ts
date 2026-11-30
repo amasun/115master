@@ -106,11 +106,11 @@ describe('progressBar 打点刻度', () => {
     document.body.innerHTML = ''
   })
 
-  it('有打点时渲染刻度及其位置与悬停 title', async () => {
+  it('有打点时渲染刻度及其位置，仅命名打点悬停显示名称 tips', async () => {
     durationRef.value = 200
     markersListRef.value = [
       { id: 'm1', time: 50, label: '第一幕' },
-      { id: 'm2', time: 150, label: '' },
+      { id: 'm2', time: 150, label: '   ' },
     ]
 
     const host = document.createElement('div')
@@ -123,13 +123,28 @@ describe('progressBar 打点刻度', () => {
     const ticks = host.querySelectorAll<HTMLElement>('[data-marker-tick]')
     expect(ticks.length).toBe(2)
 
-    // 50 / 200 = 25%
+    // 50 / 200 = 25%，有命名时显示名称 title 与悬停 tips
     expect(ticks[0].style.left).toBe('25%')
     expect(ticks[0].getAttribute('title')).toBe('第一幕')
 
-    // 150 / 200 = 75%，无备注显示格式化时间 2:30
+    // 150 / 200 = 75%，默认未命名时不显示任何 title / tips
     expect(ticks[1].style.left).toBe('75%')
-    expect(ticks[1].getAttribute('title')).toBe('2:30')
+    expect(ticks[1].getAttribute('title')).toBeNull()
+
+    // 悬停已命名打点 → 显示 [data-marker-tip]
+    ticks[0].dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }))
+    await nextTick()
+    expect(host.querySelector('[data-marker-tip]')?.textContent?.trim()).toBe('第一幕')
+
+    // 移出后消失
+    ticks[0].dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
+    await nextTick()
+    expect(host.querySelector('[data-marker-tip]')).toBeNull()
+
+    // 悬停未命名打点 → 不显示 [data-marker-tip]
+    ticks[1].dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }))
+    await nextTick()
+    expect(host.querySelector('[data-marker-tip]')).toBeNull()
   })
 
   it('duration 为 0 或未知时不渲染刻度', async () => {

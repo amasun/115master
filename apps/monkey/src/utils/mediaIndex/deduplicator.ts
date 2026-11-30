@@ -339,35 +339,64 @@ export function resolveEditionWorkKey(
   return null
 }
 
-function extractPartMarker(name: string): string | null {
+interface PartMarker {
+  family: 'ep' | 'part' | 'zh' | 'paren' | 'letter' | 'num'
+  key: string
+}
+
+function extractPartMarker(name: string): PartMarker | null {
   const sxeMatch = name.match(/(?<![a-z0-9])(s\d{1,2}e\d{1,3})(?![a-z0-9])/i)
   if (sxeMatch)
-    return `ep:${sxeMatch[1].toLowerCase()}`
+    return { family: 'ep', key: sxeMatch[1].toLowerCase() }
 
   const epMatch = name.match(/(?<![a-z0-9])(?:ep|e)[\s._-]*(\d{1,3})(?![a-z0-9])/i)
   if (epMatch)
-    return `ep:${Number(epMatch[1])}`
+    return { family: 'ep', key: String(Number(epMatch[1])) }
 
   const zhEpMatch = name.match(/第\s*(\d{1,3})\s*[集话話期回]/)
   if (zhEpMatch)
-    return `ep:${Number(zhEpMatch[1])}`
+    return { family: 'ep', key: String(Number(zhEpMatch[1])) }
 
   const partMatch = name.match(/(cd|part|disc)[\s._-]*(\d+)/i)
   if (partMatch)
-    return `part:${partMatch[1].toLowerCase()}${Number(partMatch[2])}`
+    return { family: 'part', key: `${partMatch[1].toLowerCase()}${Number(partMatch[2])}` }
 
   const letterMatch = name.match(/[-_\s]([A-D])(?=\.[^.]+$)/)
   if (letterMatch)
-    return `letter:${letterMatch[1]}`
+    return { family: 'letter', key: letterMatch[1].toUpperCase() }
 
   const zhMatch = name.match(/(上集|下集)/)
   if (zhMatch)
-    return `zh:${zhMatch[1]}`
+    return { family: 'zh', key: zhMatch[1] }
 
   const stem = name.replace(/\.[^.]+$/, '')
   const parenMatch = stem.match(/\((\d+)\)\s*$/)
   if (parenMatch)
-    return `paren:${Number(parenMatch[1])}`
+    return { family: 'paren', key: String(Number(parenMatch[1])) }
+
+  return null
+}
+
+function extractSameFolderEpisodeMarker(name: string): PartMarker | null {
+  const stem = name.replace(/\.[^.]+$/, '').trim()
+  if (!stem)
+    return null
+
+  const pureLetterMatch = stem.match(/^[-_\s]*([A-F])$/i)
+  if (pureLetterMatch)
+    return { family: 'letter', key: pureLetterMatch[1].toUpperCase() }
+
+  const trailingLetterMatch = stem.match(/[-\s._\d]([A-F])$/i)
+  if (trailingLetterMatch)
+    return { family: 'letter', key: trailingLetterMatch[1].toUpperCase() }
+
+  const pureNumberMatch = stem.match(/^[-_\s]*0*(\d{1,3})$/)
+  if (pureNumberMatch && Number(pureNumberMatch[1]) > 0)
+    return { family: 'num', key: String(Number(pureNumberMatch[1])) }
+
+  const trailingNumberMatch = stem.match(/[\-_\s.\u4E00-\u9FFF]0*(\d{1,3})$/)
+  if (trailingNumberMatch && Number(trailingNumberMatch[1]) > 0)
+    return { family: 'num', key: String(Number(trailingNumberMatch[1])) }
 
   return null
 }
@@ -379,9 +408,42 @@ export function isSuspectedMultiPartGroup(names: string[]): boolean {
   const markers = new Set(
     names
       .map(extractPartMarker)
-      .filter((marker): marker is string => marker !== null),
+      .filter((marker): marker is PartMarker => marker !== null)
+      .map(marker => `${marker.family}:${marker.key}`),
   )
   return markers.size >= 2
+}
+
+/**
+ * 判断同一目录下的多个视频文件是否为连续分集/分段（如 `-1`/`-2`、`3`、`A`/`B`、`cd1`/`cd2` 等），
+ * 这类文件属于同一作品的不同集数，不应视为重复版本（SHA1 完全一致除外）。
+ */
+export function isSameFolderEpisodeGroup(
+  files: ReadonlyArray<Pick<IndexedVideo, 'cid' | 'name' | 'sha1'>>,
+): boolean {
+  if (files.length < 2)
+    return false
+  if (hasUniformSha1(files))
+    return false
+
+  const firstCid = files[0]?.cid?.trim()
+  if (!firstCid || !files.every(file => file.cid?.trim() === firstCid))
+    return false
+
+  let family: PartMarker['family'] | null = null
+  const keys = new Set<string>()
+  for (const file of files) {
+    const marker = extractSameFolderEpisodeMarker(file.name)
+    if (!marker)
+      return false
+    if (family === null)
+      family = marker.family
+    else if (family !== marker.family)
+      return false
+    keys.add(marker.key)
+  }
+
+  return keys.size === files.length
 }
 
 /**
@@ -802,6 +864,7 @@ export function analyzeDuplicateGroups(
       list.length >= 2
       && !sha1Signatures.has(signatureOf(list))
       && !isLikelyFalsePositiveAvGroup(list)
+      && !isSameFolderEpisodeGroup(list)
     ))
     .map(([mediaKey, list]) => {
       const title = mediaKeyToTitle.get(mediaKey) ?? list[0].avNumber ?? list[0].name
@@ -817,7 +880,7 @@ export function analyzeDuplicateGroups(
 
   const editionGroups = Array.from(editionBuckets.entries())
     .filter(([, list]) => {
-      if (list.length < 2 || sha1Signatures.has(signatureOf(list)))
+      if (list.length < 2 || sha1Signatures.has(signatureOf(list)) || isSameFolderEpisodeGroup(list))
         return false
       const distinctMediaKeys = new Set(
         list.map(v => fidToMediaKey.get(v.fid) ?? resolveFallbackMediaKey(v)),
@@ -866,7 +929,7 @@ export function analyzeDuplicateGroups(
   })
 
   const similarGroups = collectSimilarBuckets(unnumbered)
-    .filter(list => !sha1Signatures.has(signatureOf(list)))
+    .filter(list => !sha1Signatures.has(signatureOf(list)) && !isSameFolderEpisodeGroup(list))
     .map((list) => {
       const stem = normalizeStem(list[0].name)
       const key = stem.length >= 2 ? stem : `${list[0].size}:${Math.round(list[0].duration)}`
@@ -995,6 +1058,7 @@ export async function analyzeDuplicateGroupsAsync(
       list.length < 2
       || sha1Signatures.has(signatureOf(list))
       || isLikelyFalsePositiveAvGroup(list)
+      || isSameFolderEpisodeGroup(list)
     ) {
       continue
     }
@@ -1008,7 +1072,7 @@ export async function analyzeDuplicateGroupsAsync(
   }
 
   for (const [workKey, list] of editionBuckets.entries()) {
-    if (list.length < 2 || sha1Signatures.has(signatureOf(list)))
+    if (list.length < 2 || sha1Signatures.has(signatureOf(list)) || isSameFolderEpisodeGroup(list))
       continue
     const distinctMediaKeys = new Set(
       list.map(v => fidToMediaKey.get(v.fid) ?? resolveFallbackMediaKey(v)),
@@ -1048,7 +1112,7 @@ export async function analyzeDuplicateGroupsAsync(
 
   const similarBuckets = collectSimilarBuckets(unnumbered)
   for (const list of similarBuckets) {
-    if (sha1Signatures.has(signatureOf(list)))
+    if (sha1Signatures.has(signatureOf(list)) || isSameFolderEpisodeGroup(list))
       continue
     const stem = normalizeStem(list[0].name)
     const key = stem.length >= 2 ? stem : `${list[0].size}:${Math.round(list[0].duration)}`

@@ -59,7 +59,7 @@
           v-else-if="entry.files.length > 1"
           class="lib-card-badge lib-card-badge-info"
         >
-          {{ entry.files.length }} 版本
+          {{ isEpisodeEntry ? `${entry.files.length} 集` : `${entry.files.length} 版本` }}
         </span>
         <span
           v-if="entry.markerCount > 0"
@@ -244,7 +244,8 @@ import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actionIcon } from '@/utils/action'
-import { dedupeEntryDisplayTags, getCoverCandidates, getUncensoredBadgeMeta, loadPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
+import { dedupeMediaActors } from '@/utils/actressNameMatcher'
+import { dedupeEntryDisplayTags, getCoverCandidates, getUncensoredBadgeMeta, isSameFolderEpisodeGroup, loadPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
 
 const props = defineProps<{
   entry: LibraryEntry
@@ -268,6 +269,7 @@ let activeController: AbortController | null = null
 let activeResource: PosterThumbResource | null = null
 
 const primaryFile = computed(() => props.entry.files[0])
+const isEpisodeEntry = computed(() => props.entry.kind === 'tv' || isSameFolderEpisodeGroup(props.entry.files))
 const mediaNote = computed(() => store.getMediaNote(props.entry.mediaKey))
 const displayTitle = computed(() =>
   props.entry.meta?.title
@@ -359,14 +361,15 @@ const visibleGenres = computed(() =>
     genres: props.entry.meta?.genres ?? [],
   }).genres.slice(0, 3),
 )
+const displayActors = computed(() => dedupeMediaActors(props.entry.meta?.actors ?? []))
 const visibleActors = computed(() => {
-  const actors = props.entry.meta?.actors ?? []
+  const actors = displayActors.value
   if (actors.length === 0)
     return []
   const preferred = actors.filter(actor => actor.sex !== 0)
   return (preferred.length > 0 ? preferred : actors).slice(0, 2)
 })
-const allActorsTitle = computed(() => (props.entry.meta?.actors ?? []).map(actor => actor.name).join('、'))
+const allActorsTitle = computed(() => displayActors.value.map(actor => actor.name).join('、'))
 const publisherLabel = computed(() => props.entry.meta?.publisher || props.entry.meta?.studio || '')
 const releaseDateLabel = computed(() => {
   if (isAvEntry.value)
