@@ -232,6 +232,7 @@ import { computed, onBeforeUnmount } from 'vue'
 import { clsx } from '@/utils/clsx'
 import { errorFeedback } from '@/utils/errorFeedback'
 import { createFanzaCoverLoader } from '@/utils/imageLoader'
+import { createLibraryCoverFirstLoader } from '@/utils/imageLoader/libraryFirst'
 import { createJavInfoSources } from '@/utils/jav'
 import { loadJavInfo } from '@/utils/jav/loadInfo'
 import { appLogger } from '@/utils/logger'
@@ -410,10 +411,15 @@ const coverCandidates = computed(() => {
 const coverLoader = computed(() => {
   if (!coverCandidates.value.length)
     return undefined
-  return createFanzaCoverLoader({
+  // 影视库缓存优先：命中直接使用库内永久缩略图；未命中抓取后回写库缓存，最后回退 FANZA 兜底
+  return createLibraryCoverFirstLoader({
     avNumber: props.avNumber,
-    title: extInfo.state.value?.title,
     fallbacks: coverCandidates.value,
+    fallbackLoader: createFanzaCoverLoader({
+      avNumber: props.avNumber,
+      title: extInfo.state.value?.title,
+      fallbacks: coverCandidates.value,
+    }),
   })
 })
 </script>

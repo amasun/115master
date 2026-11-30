@@ -283,6 +283,33 @@ export async function loadPosterThumbUrl(
   if (cached?.value instanceof Blob && cached.value.size > 0)
     return createBlobResource(cached.value)
 
+  return fetchAndPersistPosterThumb(mediaKey, candidates, signal)
+}
+
+/** 校验并将原始封面压缩为影视库永久缩略图后写入 posterThumbCache；不合法时返回 null */
+export async function persistPosterThumb(mediaKey: string, original: Blob): Promise<Blob | null> {
+  if (original.size < MIN_THUMB_BYTES)
+    return null
+  if (original.type && !original.type.startsWith('image/'))
+    return null
+
+  const compressed = await imageUtil.compress(original, {
+    maxWidth: 480,
+    maxHeight: 480,
+    quality: 0.75,
+    type: 'image/webp',
+  }).catch(() => original)
+
+  await posterThumbCache.set(mediaKey, compressed)
+  return compressed
+}
+
+/** 将远程候选封面抓取并回写影视库缓存（命中库缓存后 115 界面与影视库共用） */
+export async function fetchAndPersistPosterThumb(
+  mediaKey: string,
+  candidates: MediaCoverCandidate[],
+  signal: AbortSignal,
+): Promise<PosterThumbResource | null> {
   for (const candidate of candidates) {
     if (signal.aborted)
       throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
@@ -301,23 +328,12 @@ export async function loadPosterThumbUrl(
       const original = await response.blob()
       if (signal.aborted)
         throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
-      if (original.size < MIN_THUMB_BYTES)
-        continue
-      if (original.type && !original.type.startsWith('image/'))
-        continue
 
-      const compressed = await imageUtil.compress(original, {
-        maxWidth: 480,
-        maxHeight: 480,
-        quality: 0.75,
-        type: 'image/webp',
-      }).catch(() => original)
-
+      const compressed = await persistPosterThumb(mediaKey, original)
       if (signal.aborted)
         throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
-
-      await posterThumbCache.set(mediaKey, compressed)
-      return createBlobResource(compressed)
+      if (compressed)
+        return createBlobResource(compressed)
     }
     catch (error) {
       if (signal.aborted)
