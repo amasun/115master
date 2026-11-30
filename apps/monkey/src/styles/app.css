@@ -58,3 +58,16 @@
 @utility app-animate-slide-in-right {
   animation: app-slide-in-right 0.3s var(--ui-ease-enter);
 }
+
+@keyframes app-loading-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(400%);
+  }
+}
+
+@utility app-animate-loading-sweep {
+  animation: app-loading-sweep 1.4s ease-in-out infinite;
+}
