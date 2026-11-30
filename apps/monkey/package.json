@@ -29,6 +29,7 @@
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
+    "build:greasyfork": "node scripts/build-greasyfork.mjs",
     "test:e2e": "pnpm run build && playwright test --config e2e/playwright.config.ts",
     "test:e2e:run": "playwright test --config e2e/playwright.config.ts",
     "lint": "eslint",
