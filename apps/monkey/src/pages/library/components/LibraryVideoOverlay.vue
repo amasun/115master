@@ -161,7 +161,13 @@ onUnmounted(() => {
 
 .library-video-overlay-shell {
   max-width: var(--overlay-player-w);
-  transition: max-width 0.2s var(--app-ease-in-out-cubic, ease-in-out);
+  transition: max-width 220ms var(--ui-ease-move);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .library-video-overlay-shell {
+    transition-duration: 0ms;
+  }
 }
 
 /* 播放列表打开时外壳加宽一个面板宽度（22rem），播放器尺寸保持不变 */

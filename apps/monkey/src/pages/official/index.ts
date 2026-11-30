@@ -33,6 +33,8 @@ class OfficialPage {
   private toolbarRetryId: number | null = null
   private readonly frameLoadDisposers = new Map<HTMLIFrameElement, () => void>()
   private toolbarMount: HTMLElement | null = null
+  private launcherLink: HTMLAnchorElement | null = null
+  private sidebarLibraryLink: HTMLAnchorElement | null = null
 
   constructor() {
     this.init()
@@ -75,6 +77,9 @@ class OfficialPage {
     this.host?.remove()
     this.host = null
     this.toolbarMount = null
+    this.launcherLink = null
+    this.sidebarLibraryLink?.remove()
+    this.sidebarLibraryLink = null
     this.previewButton = null
     this.previewIcon = null
     this.avInfoButton = null
@@ -205,6 +210,10 @@ class OfficialPage {
         border-color: #8bb9fb;
         background: #eaf3ff;
         color: #1468d8;
+      }
+
+      .control[hidden] {
+        display: none;
       }
 
       .launcher {
@@ -343,6 +352,7 @@ class OfficialPage {
     controls.append(launcher)
     root.append(style, controls)
     this.host = host
+    this.launcherLink = launcher
     this.previewButton = preview
     this.previewIcon = previewIcon
     this.avInfoButton = avInfo
@@ -408,6 +418,68 @@ class OfficialPage {
     icon.icon = data
     icon.setAttribute('aria-hidden', 'true')
     return icon
+  }
+
+  /** 创建遵循 115 原生侧边栏结构与 hover 交互的「影视库」菜单项。 */
+  private createSidebarLibraryLink(): HTMLAnchorElement {
+    const link = document.createElement('a')
+    link.className = 'w-full h-16 flex flex-col items-center justify-center rounded-lg group flex-shrink-0 cursor-pointer relative text-[#6F8396] hover:bg-white hover:text-blue-600'
+    link.href = `${MASTER_BASE_URL}/#/library`
+    link.target = '_self'
+    link.title = '打开 115Master 影视库'
+    link.ariaLabel = '打开 115Master 影视库'
+    link.setAttribute('data-115master-sidebar-library', '')
+
+    const defaultIcon = this.createIcon(officialIcons.library)
+    defaultIcon.inline = false
+    defaultIcon.setAttribute('width', '100%')
+    defaultIcon.setAttribute('height', '100%')
+    defaultIcon.className = 'w-6 h-6 min-[3008px]:w-10 min-[3008px]:h-10 mb-1 block group-hover:hidden'
+
+    const hoverIcon = this.createIcon(officialIcons.libraryActive)
+    hoverIcon.inline = false
+    hoverIcon.setAttribute('width', '100%')
+    hoverIcon.setAttribute('height', '100%')
+    hoverIcon.className = 'w-6 h-6 min-[3008px]:w-10 min-[3008px]:h-10 mb-1 opacity-100 hidden group-hover:block'
+
+    const label = document.createElement('span')
+    label.className = 'leading-tight text-xs'
+    label.textContent = '影视库'
+
+    link.append(defaultIcon, hoverIcon, label)
+    return link
+  }
+
+  /** 将「影视库」菜单项嵌入 115 原生左侧边栏；未检测到侧边栏时恢复工具栏/浮动入口。 */
+  private attachSidebarLibrary(): void {
+    const nav = document.querySelector<HTMLElement>('aside.container-leftside nav')
+    if (!nav) {
+      if (this.sidebarLibraryLink?.isConnected)
+        this.sidebarLibraryLink.remove()
+      if (this.launcherLink)
+        this.launcherLink.hidden = false
+      return
+    }
+
+    this.sidebarLibraryLink ??= this.createSidebarLibraryLink()
+    const spacer = Array.from(nav.children).find(
+      child => child.tagName === 'DIV' && child.classList.contains('flex-1'),
+    ) ?? null
+
+    if (spacer) {
+      if (
+        this.sidebarLibraryLink.parentElement !== nav
+        || this.sidebarLibraryLink.nextElementSibling !== spacer
+      ) {
+        nav.insertBefore(this.sidebarLibraryLink, spacer)
+      }
+    }
+    else if (this.sidebarLibraryLink.parentElement !== nav) {
+      nav.append(this.sidebarLibraryLink)
+    }
+
+    if (this.launcherLink)
+      this.launcherLink.hidden = true
   }
 
   /** 同步预览开关的图标、状态和提示。 */
@@ -826,6 +898,7 @@ class OfficialPage {
       ) {
         mount.insertAdjacentElement('afterend', this.host)
       }
+      this.attachSidebarLibrary()
       this.logger.info(
         '当前页面工具栏挂载点选择完成',
         'toolbar',
@@ -842,6 +915,7 @@ class OfficialPage {
       this.toolbarRetryId = null
       this.toolbarRetryAttempts = 0
       this.toolbarMount = null
+      this.sidebarLibraryLink?.remove()
       this.host.remove()
       this.host.setAttribute('data-placement', 'legacy-hidden')
       this.logger.info(
@@ -856,6 +930,7 @@ class OfficialPage {
       this.host.getAttribute('data-placement') === 'toolbar'
       && this.host.parentElement?.isConnected
     ) {
+      this.attachSidebarLibrary()
       this.logger.info('当前页面处于选择态，保留现有工具栏挂载')
       return
     }
@@ -864,6 +939,7 @@ class OfficialPage {
     this.host.setAttribute('data-placement', 'floating')
     if (this.host.parentElement !== document.body)
       document.body.append(this.host)
+    this.attachSidebarLibrary()
     this.scheduleToolbarRetry()
   }
 }

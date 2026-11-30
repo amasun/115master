@@ -111,12 +111,11 @@ test.describe('播放列表', () => {
     // 非模态内联面板：无 Drawer 玻璃面板与遮罩
     await expect(sider(page)).toHaveCount(0)
 
-    const after = await player.boundingBox()
-    if (!after)
-      throw new Error('播放列表侧边面板缺少可测量几何。')
-    // 画面被压缩让位给侧边面板，且保持可见（无蒙版覆盖）
-    expect(after.width).toBeLessThan(before.width)
-    expect(after.y).toBeGreaterThanOrEqual(0)
+    // 画面被压缩让位给侧边面板，且保持可见（无蒙版覆盖）；等待 220ms 过渡动画完成
+    await expect.poll(async () => {
+      const box = await player.boundingBox()
+      return box ? box.width < before.width && box.y >= 0 : false
+    }).toBe(true)
 
     // 3 集全部渲染，计数正确
     await expect(side.getByText('(3)')).toBeVisible()
@@ -179,13 +178,17 @@ test.describe('播放列表', () => {
 
   test('超长播放列表不撑高页面，播放器保持画面内且面板内部滚动', async ({ page }) => {
     const errors = watch(page)
-    /** 生成 60 集，远超面板可视高度 */
-    const longEpisodes = Array.from({ length: 60 }, (_, i) => ({
-      ...EPISODES[i % EPISODES.length],
-      pc: `e2elong${String(i).padStart(4, '0')}`,
-      n: `第${String(i + 1).padStart(2, '0')}集.mp4`,
-      fid: `92000000000000${String(i).padStart(4, '0')}`,
-    }))
+    /** 生成 60 集，远超面板可视高度（首集复用 EPISODES[0] 以命中视频信息 mock） */
+    const longEpisodes = Array.from({ length: 60 }, (_, i) => (
+      i === 0
+        ? EPISODES[0]
+        : {
+            ...EPISODES[i % EPISODES.length],
+            pc: `e2elong${String(i).padStart(4, '0')}`,
+            n: `第${String(i + 1).padStart(2, '0')}集.mp4`,
+            fid: `92000000000000${String(i).padStart(4, '0')}`,
+          }
+    ))
     await setupVideo(page, {
       mocks: api => api.override(FILES_RE, ({ route, url }) => {
         if (url.searchParams.get('type') !== '4')
@@ -242,6 +245,21 @@ test.describe('播放列表', () => {
         && Math.round(playerBox.y + playerBox.height) <= 900
         && Math.round(sideBox.height) <= 900
     }).toBe(true)
+
+    const scrollArea = side.locator('[data-app-playlist-scroll]')
+    await expect(scrollArea).toBeVisible()
+    const scrollMetrics = await scrollArea.evaluate((el) => {
+      const beforeScroll = el.scrollTop
+      el.scrollTop = 300
+      return {
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        beforeScroll,
+        afterScroll: el.scrollTop,
+      }
+    })
+    expect(scrollMetrics.scrollHeight).toBeGreaterThan(scrollMetrics.clientHeight)
+    expect(scrollMetrics.afterScroll).toBeGreaterThan(scrollMetrics.beforeScroll)
     expect(errors).toEqual([])
   })
 })

@@ -37,6 +37,7 @@
     </div>
     <div
       v-else
+      data-app-playlist-scroll
       :class="[scrollbar(), styles.playlist.content]"
     >
       <PlaylistItem
@@ -77,7 +78,7 @@ const emit = defineEmits<{
 const styles = clsx({
   playlist: {
     container: [
-      'text-base-content relative box-border flex h-full flex-col',
+      'text-base-content relative box-border flex h-full min-h-0 w-full flex-col overflow-hidden',
       '[--app-playlist-space:calc(var(--spacing)*4)]',
       '[--app-playlist-header-height:calc(var(--spacing)*16+var(--app-playlist-handle-space,0rem))]',
     ],
@@ -97,9 +98,8 @@ const styles = clsx({
       closeIcon: 'size-6',
     },
     content: [
-      'flex h-full flex-col gap-5',
-      'h-[calc(100%-var(--app-playlist-header-height))]',
-      'overflow-y-auto',
+      'flex min-h-0 flex-1 flex-col gap-5',
+      'overflow-y-auto overscroll-contain',
       'px-(--app-playlist-space) pt-[var(--app-playlist-header-height)]',
       '[--ui-scrollbar-track-inset-start:var(--app-playlist-header-height)]',
     ],

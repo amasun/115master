@@ -23,7 +23,6 @@
           styles.player.container,
           !preferences.theatre && (props.overlay ? styles.player.containerOverlay : styles.player.containerStandalone),
           preferences.theatre && (props.overlay ? styles.player.containerOverlayTheatre : styles.player.containerTheatre),
-          sm && preferences.showPlaylist && styles.player.containerWithSide,
         ]"
       >
         <!-- 视频播放器 -->
@@ -172,19 +171,23 @@
       </div>
 
       <!-- 桌面端：内联侧边播放列表（压缩画面宽度，不遮挡画面） -->
-      <aside
-        v-if="sm && preferences.showPlaylist"
-        :class="styles.playlistSide"
-        data-app-playlist-side
-        data-app-xplayer-shortcuts
-      >
-        <Playlist
-          :pick-code="params.pickCode.value"
-          :playlist="DataPlaylist"
-          @play="handleChangeVideo"
-          @close="handleClosePlaylist"
-        />
-      </aside>
+      <Transition name="app-playlist-side">
+        <aside
+          v-if="sm && preferences.showPlaylist"
+          :class="styles.playlistSide"
+          data-app-playlist-side
+          data-app-xplayer-shortcuts
+        >
+          <div :class="styles.playlistSideInner">
+            <Playlist
+              :pick-code="params.pickCode.value"
+              :playlist="DataPlaylist"
+              @play="handleChangeVideo"
+              @close="handleClosePlaylist"
+            />
+          </div>
+        </aside>
+      </Transition>
     </div>
 
     <!-- 页面下方内容 -->
@@ -302,24 +305,22 @@ const styles = clsx({
   // 播放器样式
   player: {
     container: [
-      'relative flex aspect-video w-full',
-      'transform-gpu items-center justify-center overflow-hidden',
-      'transition-all duration-200 ease-[var(--app-ease-in-out-cubic)] will-change-contents',
+      'relative flex aspect-video min-w-0 flex-1',
+      'items-center justify-center overflow-hidden',
     ],
     containerStandalone: 'max-w-[calc((100vh-3rem)*16/9)] rounded-lg',
-    containerOverlay: 'aspect-video w-full max-w-none rounded-none',
+    containerOverlay: 'aspect-video max-w-none rounded-none',
     containerTheatre: '[aspect-ratio:auto] h-screen max-w-none rounded-none',
-    containerOverlayTheatre: 'aspect-video w-full max-w-none rounded-none',
-    containerWithSide: 'w-auto max-w-none! min-w-0 flex-1',
+    containerOverlayTheatre: 'aspect-video max-w-none rounded-none',
     video: 'absolute m-auto h-full w-full overflow-hidden',
   },
-  // 侧边播放列表面板（桌面端）：min-h-0 + max-h-screen 移除 flex 隐式最小高度
-  // 并锁定面板高度不超过视口，长列表在面板内部滚动，不撑高页面、不把播放器推出画面
+  // 侧边播放列表面板（桌面端）：内层绝对定位锁定为父级拉伸高度，避免长列表撑高页面
+  // 并避免宽度过渡期间内部排版重排
   playlistSide: [
-    'relative hidden h-full max-h-screen min-h-0 w-[22rem] shrink-0 self-stretch overflow-hidden',
-    'border-base-content/10 bg-base-100 sm:flex sm:justify-end sm:border-l',
-    'transition-all duration-200 ease-[var(--app-ease-in-out-cubic)]',
+    'relative hidden max-h-screen min-h-0 w-[22rem] shrink-0 self-stretch overflow-hidden',
+    'border-base-content/10 bg-base-100 sm:block sm:border-l',
   ],
+  playlistSideInner: 'absolute inset-y-0 left-0 w-[22rem] overflow-hidden',
   // 控制样式
   controls: {
     btn: controlStyles.btn,
@@ -914,3 +915,27 @@ watch(
   },
 )
 </script>
+
+<style>
+.app-playlist-side-enter-active,
+.app-playlist-side-leave-active {
+  transition:
+    width 220ms var(--ui-ease-move),
+    opacity 180ms var(--ui-ease-standard),
+    border-color 220ms var(--ui-ease-move);
+}
+
+.app-playlist-side-enter-from,
+.app-playlist-side-leave-to {
+  width: 0;
+  opacity: 0;
+  border-left-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-playlist-side-enter-active,
+  .app-playlist-side-leave-active {
+    transition-duration: 0ms;
+  }
+}
+</style>

@@ -12,4 +12,6 @@ export const officialIcons = {
   settings: getOfflineIcon(I.SETTINGS),
   search: getOfflineIcon(I.SEARCH),
   rocket: getOfflineIcon(I.ROCKET_LAUNCH),
+  library: getOfflineIcon(I.LIBRARY),
+  libraryActive: getOfflineIcon(I.LIBRARY, true),
 }
