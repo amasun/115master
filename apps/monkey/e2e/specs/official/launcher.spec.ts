@@ -216,7 +216,7 @@ test.describe('新版官方页面兼容入口', () => {
     expect(errors).toEqual([])
   })
 
-  test('检测到原生 container-leftside 侧边栏时嵌入影视库菜单并隐藏重复入口', async ({ page }) => {
+  test('检测到原生 container-leftside 侧边栏时嵌入影视库菜单，工具栏展示超级搜索与 115 M 下拉菜单', async ({ page }) => {
     const errors = watch(page)
     await setupHarness(page, {
       mocks: (api) => {
@@ -229,14 +229,14 @@ test.describe('新版官方页面兼容入口', () => {
             body: `<!DOCTYPE html>
               <html>
                 <body style="margin:0;display:flex;height:100vh;">
-                  <aside class="w-[72px] bg-gray-50 shadow-sm h-full flex-shrink-0 container-leftside">
+                  <aside style="width:72px;height:100%;display:flex;flex-direction:column;" class="w-[72px] bg-gray-50 shadow-sm h-full flex-shrink-0 container-leftside">
                     <div class="flex flex-col h-full">
                       <div class="relative flex-1">
-                        <nav class="h-full p-2 flex flex-col justify-start gap-4">
-                          <a class="w-full h-16 flex flex-col items-center justify-center rounded-lg group flex-shrink-0 cursor-pointer bg-white text-blue-600" href="/storage/allfiles?cid=0&mode=wangpan">
+                        <nav style="display:flex;flex-direction:column;gap:16px;padding:8px;" class="h-full p-2 flex flex-col justify-start gap-4">
+                          <a style="height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;" class="w-full h-16 flex flex-col items-center justify-center rounded-lg group flex-shrink-0 cursor-pointer bg-white text-blue-600" href="/storage/allfiles?cid=0&mode=wangpan">
                             <span class="leading-tight text-sm font-bold">存储</span>
                           </a>
-                          <a class="w-full h-16 flex flex-col items-center justify-center rounded-lg group flex-shrink-0 cursor-pointer text-[#6F8396]" href="/life/mine/vip">
+                          <a style="height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;" class="w-full h-16 flex flex-col items-center justify-center rounded-lg group flex-shrink-0 cursor-pointer text-[#6F8396]" href="/life/mine/vip">
                             <span class="leading-tight text-xs">生活</span>
                           </a>
                           <div class="flex-1 mt-[-13px]"></div>
@@ -256,14 +256,36 @@ test.describe('新版官方页面兼容入口', () => {
 
     const nav = page.locator('aside.container-leftside nav')
     const sidebarLink = nav.locator('[data-115master-sidebar-library]')
-    const fallbackLauncher = page.locator('[data-115master-controls] [data-115master-launcher-link]')
+    const superSearchBtn = page.locator('[data-115master-controls] [data-115master-super-search-toggle]')
+    const menuTrigger = page.locator('[data-115master-controls] [data-115master-menu-trigger]')
+    const menuLauncher = page.locator('[data-115master-controls] [data-115master-launcher-link]')
 
     await expect(sidebarLink).toHaveCount(1)
     await expect(sidebarLink).toHaveAttribute('href', `${MASTER_URL}#/library`)
     await expect(sidebarLink).toContainText('影视库')
     await expect(sidebarLink.locator('svg')).toHaveCount(2)
     await expect(sidebarLink.locator('xpath=following-sibling::*[1]')).toHaveClass(/\bflex-1\b/)
-    await expect(fallbackLauncher).toBeHidden()
+
+    await expect(superSearchBtn).toBeVisible()
+    await expect(superSearchBtn).toContainText('超级搜索')
+    await expect(menuTrigger).toBeVisible()
+    await expect(menuTrigger).toContainText('115')
+    await expect(menuTrigger).toContainText('M')
+    await menuTrigger.click()
+    await expect(page).toHaveURL('https://115.com/?sidebar=1')
+    await expect(menuLauncher).toBeVisible()
+    await expect(menuLauncher).toContainText('影视库')
+
+    /** 首次访问显示一次性侧边栏引导提示，点击「知道了」后关闭且刷新不再出现 */
+    const hint = page.locator('[data-115master-sidebar-hint]')
+    await expect(hint).toBeVisible()
+    await expect(hint).toContainText('影视库已移至侧边栏')
+    await page.locator('[data-115master-sidebar-hint-dismiss]').click()
+    await expect(hint).toHaveCount(0)
+
+    await page.reload()
+    await expect(sidebarLink).toHaveCount(1)
+    await expect(hint).toHaveCount(0)
 
     /** 模拟 SPA 重绘移除侧边栏菜单后自动恢复 */
     await sidebarLink.evaluate(node => node.remove())

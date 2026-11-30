@@ -1,4 +1,5 @@
 import type { IconifyIcon } from 'iconify-icon'
+import { GM_getValue, GM_setValue } from '$'
 import { showPreferencesDialog } from '@/components/Preferences'
 import { registerSuperSearchShortcut, showSuperSearchDialog } from '@/components/SuperSearch'
 import { MASTER_BASE_URL } from '@/constants'
@@ -7,6 +8,8 @@ import { userSettings } from '@/utils/userSettings'
 import { officialIcons, SIDEBAR_LIBRARY_ICON_HOVER, SIDEBAR_LIBRARY_ICON_NORMAL } from './icons'
 import { NewOfficialFileListMod } from './newFileList'
 import 'iconify-icon'
+
+const SIDEBAR_LIBRARY_HINT_KEY = '115master:hint:sidebar-library:v1'
 
 /**
  * 新版官方页面适配器。
@@ -33,8 +36,11 @@ class OfficialPage {
   private toolbarRetryId: number | null = null
   private readonly frameLoadDisposers = new Map<HTMLIFrameElement, () => void>()
   private toolbarMount: HTMLElement | null = null
-  private launcherLink: HTMLAnchorElement | null = null
+  private menuDocClickDisposer: (() => void) | null = null
+  private menuKeydownDisposer: (() => void) | null = null
   private sidebarLibraryLink: HTMLAnchorElement | null = null
+  private sidebarHintHost: HTMLDivElement | null = null
+  private sidebarHintResizeDisposer: (() => void) | null = null
 
   constructor() {
     this.init()
@@ -77,7 +83,11 @@ class OfficialPage {
     this.host?.remove()
     this.host = null
     this.toolbarMount = null
-    this.launcherLink = null
+    this.menuDocClickDisposer?.()
+    this.menuDocClickDisposer = null
+    this.menuKeydownDisposer?.()
+    this.menuKeydownDisposer = null
+    this.dismissSidebarLibraryHint(false)
     this.sidebarLibraryLink?.remove()
     this.sidebarLibraryLink = null
     this.previewButton = null
@@ -147,7 +157,7 @@ class OfficialPage {
       :host([data-placement="toolbar"]) {
         display: inline-flex;
         position: relative;
-        z-index: auto;
+        z-index: 30;
         flex: 0 0 auto;
         align-items: center;
         vertical-align: middle;
@@ -201,43 +211,225 @@ class OfficialPage {
         color: #1468d8;
       }
 
-      .control:focus-visible {
+      .control:focus-visible,
+      .master-trigger:focus-visible {
         outline: 3px solid rgba(22, 119, 255, 0.24);
         outline-offset: 2px;
       }
 
-      .control.active {
-        border-color: #8bb9fb;
-        background: #eaf3ff;
+      .menu-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .master-trigger {
+        position: relative;
+        display: inline-flex;
+        height: 32px;
+        box-sizing: border-box;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 0 11px;
+        border: 1px solid #d4d9e1;
+        border-radius: 4px;
+        background: #000;
+        color: #fff;
+        font: 700 13.73px/1 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        letter-spacing: 0;
+        white-space: nowrap;
+        cursor: pointer;
+        user-select: none;
+        transition: border-color 120ms ease, opacity 120ms ease;
+      }
+
+      .master-trigger:hover,
+      .menu-wrap.open .master-trigger {
+        border-color: #9aa6b8;
+      }
+
+      .master-trigger::after {
+        content: "";
+        position: absolute;
+        right: 3px;
+        bottom: 3px;
+        width: 0;
+        height: 0;
+        border-style: solid;
+        border-width: 0 0 6px 6px;
+        border-color: transparent transparent rgba(255, 255, 255, 0.55) transparent;
+      }
+
+      .master-trigger-brand {
+        color: #fff;
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .master-trigger-badge {
+        display: inline-flex;
+        width: 20px;
+        height: 20px;
+        box-sizing: border-box;
+        align-items: center;
+        justify-content: center;
+        border-radius: 2.556px;
+        background: #f7971d;
+        color: #000;
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .menu-dropdown {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        padding-top: 6px;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transform: translateY(-4px);
+        transition: opacity 150ms ease, transform 150ms ease, visibility 150ms ease;
+        z-index: 2147483647;
+      }
+
+      :host([data-placement="floating"]) .menu-dropdown {
+        top: auto;
+        bottom: 100%;
+        left: auto;
+        right: 0;
+        padding-top: 0;
+        padding-bottom: 6px;
+        transform: translateY(4px);
+      }
+
+      .menu-wrap:hover .menu-dropdown,
+      .menu-wrap:focus-within .menu-dropdown,
+      .menu-wrap.open .menu-dropdown {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transform: translateY(0);
+      }
+
+      .menu-panel {
+        min-width: 184px;
+        padding: 6px;
+        border: 1px solid #e5e7eb;
+        border-radius: 10px;
+        background: #fff;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12), 0 0 1px rgba(15, 23, 42, 0.08);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .menu-item {
+        display: flex;
+        width: 100%;
+        box-sizing: border-box;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 7px 10px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: #1a2734;
+        font: 400 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        text-decoration: none;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color 120ms ease, color 120ms ease;
+      }
+
+      .menu-item:hover {
+        background: #f3f6fb;
         color: #1468d8;
       }
 
-      .control[hidden] {
-        display: none;
+      .menu-item:focus-visible {
+        outline: 2px solid rgba(39, 119, 248, 0.4);
+        outline-offset: -2px;
       }
 
-      .launcher {
-        color: #1468d8;
+      .menu-item-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .menu-divider {
+        height: 1px;
+        margin: 4px 6px;
+        background: #eef1f5;
+      }
+
+      .switch-track {
+        position: relative;
+        display: inline-flex;
+        width: 28px;
+        height: 16px;
+        flex: 0 0 28px;
+        align-items: center;
+        border-radius: 9999px;
+        background: #d1d5db;
+        transition: background-color 150ms ease;
+      }
+
+      .switch-thumb {
+        position: absolute;
+        left: 2px;
+        width: 12px;
+        height: 12px;
+        border-radius: 9999px;
+        background: #fff;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+        transition: transform 150ms ease;
+      }
+
+      .menu-item.active .switch-track {
+        background: #2777f8;
+      }
+
+      .menu-item.active .switch-thumb {
+        transform: translateX(12px);
+      }
+
+      .menu-item-arrow {
+        color: #9ca3af;
+        font-size: 12px;
       }
 
       iconify-icon {
-        width: 17px;
-        height: 17px;
-        flex: 0 0 17px;
-        font-size: 17px;
+        width: 16px;
+        height: 16px;
+        flex: 0 0 16px;
+        font-size: 16px;
       }
 
       @media (max-width: 760px) {
-        .control {
+        .super-search {
           width: 32px;
           padding: 0;
         }
 
-        .label {
+        .super-search .label {
           display: none;
         }
       }
     `
+
+    const createSwitch = () => {
+      const track = document.createElement('span')
+      track.className = 'switch-track'
+      track.setAttribute('aria-hidden', 'true')
+      const thumb = document.createElement('span')
+      thumb.className = 'switch-thumb'
+      track.append(thumb)
+      return track
+    }
 
     /** 2.1 只有新版存储页面创建功能控制开关，旧版顶层由 iframe 内真实开关负责。 */
     this.logger.info('开始判定当前页面预览入口', window.location.pathname)
@@ -252,13 +444,17 @@ class OfficialPage {
       // 1. 截图开关
       preview = document.createElement('button')
       preview.type = 'button'
-      preview.className = 'control preview'
+      preview.className = 'menu-item preview'
+      preview.setAttribute('role', 'menuitemcheckbox')
       preview.setAttribute('data-115master-preview-toggle', '')
       previewIcon = this.createIcon(officialIcons.eye)
+      const previewLeft = document.createElement('span')
+      previewLeft.className = 'menu-item-left'
       const previewLabel = document.createElement('span')
       previewLabel.className = 'label'
-      previewLabel.textContent = '截图'
-      preview.append(previewIcon, previewLabel)
+      previewLabel.textContent = '视频截图'
+      previewLeft.append(previewIcon, previewLabel)
+      preview.append(previewLeft, createSwitch())
       preview.addEventListener('click', () => {
         userSettings.value.enableFilelistPreview
           = !userSettings.value.enableFilelistPreview
@@ -267,13 +463,17 @@ class OfficialPage {
       // 2. 介绍开关
       avInfo = document.createElement('button')
       avInfo.type = 'button'
-      avInfo.className = 'control av-info'
+      avInfo.className = 'menu-item av-info'
+      avInfo.setAttribute('role', 'menuitemcheckbox')
       avInfo.setAttribute('data-115master-av-toggle', '')
       avInfoIcon = this.createIcon(officialIcons.documentText)
+      const avInfoLeft = document.createElement('span')
+      avInfoLeft.className = 'menu-item-left'
       const avInfoLabel = document.createElement('span')
       avInfoLabel.className = 'label'
-      avInfoLabel.textContent = '介绍'
-      avInfo.append(avInfoIcon, avInfoLabel)
+      avInfoLabel.textContent = '作品介绍'
+      avInfoLeft.append(avInfoIcon, avInfoLabel)
+      avInfo.append(avInfoLeft, createSwitch())
       avInfo.addEventListener('click', () => {
         userSettings.value.enableAvInfo = !userSettings.value.enableAvInfo
       })
@@ -281,20 +481,24 @@ class OfficialPage {
       // 3. 头像开关
       actressFaces = document.createElement('button')
       actressFaces.type = 'button'
-      actressFaces.className = 'control actress-faces'
+      actressFaces.className = 'menu-item actress-faces'
+      actressFaces.setAttribute('role', 'menuitemcheckbox')
       actressFaces.setAttribute('data-115master-actress-toggle', '')
       actressFacesIcon = this.createIcon(officialIcons.person)
+      const actressFacesLeft = document.createElement('span')
+      actressFacesLeft.className = 'menu-item-left'
       const actressFacesLabel = document.createElement('span')
       actressFacesLabel.className = 'label'
-      actressFacesLabel.textContent = '头像'
-      actressFaces.append(actressFacesIcon, actressFacesLabel)
+      actressFacesLabel.textContent = '演员头像'
+      actressFacesLeft.append(actressFacesIcon, actressFacesLabel)
+      actressFaces.append(actressFacesLeft, createSwitch())
       actressFaces.addEventListener('click', () => {
         userSettings.value.enableActressFaces = !userSettings.value.enableActressFaces
       })
     }
     this.logger.info('当前页面预览入口判定完成', supportsPreview)
 
-    /** 3.5 超级搜索按钮 */
+    /** 3.5 超级搜索按钮（独立置于工具栏外侧） */
     const superSearch = document.createElement('button')
     superSearch.type = 'button'
     superSearch.className = 'control super-search'
@@ -304,55 +508,125 @@ class OfficialPage {
     const superSearchIcon = this.createIcon(officialIcons.search)
     const superSearchLabel = document.createElement('span')
     superSearchLabel.className = 'label'
-    superSearchLabel.textContent = '搜索'
+    superSearchLabel.textContent = '超级搜索'
     superSearch.append(superSearchIcon, superSearchLabel)
     superSearch.addEventListener('click', () => {
       showSuperSearchDialog()
     })
 
-    /** 4. 设置按钮 */
-    const settings = document.createElement('button')
-    settings.type = 'button'
-    settings.className = 'control settings'
-    settings.setAttribute('data-115master-settings-toggle', '')
-    settings.title = '偏好设置'
-    settings.setAttribute('aria-label', '偏好设置')
-    const settingsIcon = this.createIcon(officialIcons.settings)
-    const settingsLabel = document.createElement('span')
-    settingsLabel.className = 'label'
-    settingsLabel.textContent = '设置'
-    settings.append(settingsIcon, settingsLabel)
-    settings.addEventListener('click', () => {
-      showPreferencesDialog()
+    /** 4. 115 M 聚合下拉触发器与白底原生下拉菜单 */
+    const menuWrap = document.createElement('div')
+    menuWrap.className = 'menu-wrap'
+
+    const menuTrigger = document.createElement('button')
+    menuTrigger.type = 'button'
+    menuTrigger.className = 'master-trigger'
+    menuTrigger.setAttribute('data-115master-menu-trigger', '')
+    menuTrigger.setAttribute('aria-haspopup', 'menu')
+    menuTrigger.setAttribute('aria-expanded', 'false')
+    menuTrigger.title = '115Master 功能菜单'
+    menuTrigger.setAttribute('aria-label', '115Master 功能菜单')
+    const triggerBrand = document.createElement('span')
+    triggerBrand.className = 'master-trigger-brand'
+    triggerBrand.textContent = '115'
+    const triggerBadge = document.createElement('span')
+    triggerBadge.className = 'master-trigger-badge'
+    triggerBadge.textContent = 'M'
+    menuTrigger.append(triggerBrand, triggerBadge)
+
+    const menuDropdown = document.createElement('div')
+    menuDropdown.className = 'menu-dropdown'
+    const menuPanel = document.createElement('div')
+    menuPanel.className = 'menu-panel'
+    menuPanel.setAttribute('role', 'menu')
+    menuPanel.setAttribute('data-115master-menu-panel', '')
+
+    const setMenuOpen = (open: boolean) => {
+      menuWrap.classList.toggle('open', open)
+      menuTrigger.setAttribute('aria-expanded', String(open))
+    }
+
+    menuTrigger.addEventListener('click', (event) => {
+      event.stopPropagation()
+      setMenuOpen(!menuWrap.classList.contains('open'))
     })
 
-    /** 2.2 创建 MASTER 影视库入口。 */
+    const onDocClick = (event: MouseEvent) => {
+      if (!menuWrap.classList.contains('open'))
+        return
+      if (event.composedPath().includes(menuWrap))
+        return
+      setMenuOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && menuWrap.classList.contains('open'))
+        setMenuOpen(false)
+    }
+    document.addEventListener('click', onDocClick)
+    document.addEventListener('keydown', onKeyDown)
+    this.menuDocClickDisposer = () => document.removeEventListener('click', onDocClick)
+    this.menuKeydownDisposer = () => document.removeEventListener('keydown', onKeyDown)
+
+    if (preview && avInfo && actressFaces) {
+      menuPanel.append(preview, avInfo, actressFaces)
+      const divider = document.createElement('div')
+      divider.className = 'menu-divider'
+      menuPanel.append(divider)
+    }
+
+    /** 2.2 影视库入口（置于 115 M 下拉菜单内） */
     const launcher = document.createElement('a')
-    launcher.className = 'control launcher'
+    launcher.className = 'menu-item launcher'
+    launcher.setAttribute('role', 'menuitem')
     launcher.href = `${MASTER_BASE_URL}/#/library`
     launcher.title = '打开 115Master 影视库'
     launcher.ariaLabel = '打开 115Master 影视库'
     launcher.target = '_self'
     launcher.setAttribute('data-115master-launcher-link', '')
+    const launcherLeft = document.createElement('span')
+    launcherLeft.className = 'menu-item-left'
     const launcherLabel = document.createElement('span')
     launcherLabel.className = 'label'
     launcherLabel.textContent = '影视库'
-    launcher.append(this.createIcon(officialIcons.rocket), launcherLabel)
+    launcherLeft.append(this.createIcon(officialIcons.rocket), launcherLabel)
+    const launcherArrow = document.createElement('span')
+    launcherArrow.className = 'menu-item-arrow'
+    launcherArrow.textContent = '›'
+    launcher.append(launcherLeft, launcherArrow)
+
+    /** 4.2 偏好设置按钮（置于 115 M 下拉菜单内） */
+    const settings = document.createElement('button')
+    settings.type = 'button'
+    settings.className = 'menu-item settings'
+    settings.setAttribute('role', 'menuitem')
+    settings.setAttribute('data-115master-settings-toggle', '')
+    settings.title = '偏好设置'
+    settings.setAttribute('aria-label', '偏好设置')
+    const settingsLeft = document.createElement('span')
+    settingsLeft.className = 'menu-item-left'
+    const settingsIcon = this.createIcon(officialIcons.settings)
+    const settingsLabel = document.createElement('span')
+    settingsLabel.className = 'label'
+    settingsLabel.textContent = '偏好设置'
+    settingsLeft.append(settingsIcon, settingsLabel)
+    const settingsArrow = document.createElement('span')
+    settingsArrow.className = 'menu-item-arrow'
+    settingsArrow.textContent = '›'
+    settings.append(settingsLeft, settingsArrow)
+    settings.addEventListener('click', () => {
+      setMenuOpen(false)
+      showPreferencesDialog()
+    })
+
+    menuPanel.append(launcher, settings)
+    menuDropdown.append(menuPanel)
+    menuWrap.append(menuTrigger, menuDropdown)
 
     const controls = document.createElement('div')
     controls.className = 'controls'
-    controls.append(superSearch)
-    if (preview)
-      controls.append(preview)
-    if (avInfo)
-      controls.append(avInfo)
-    if (actressFaces)
-      controls.append(actressFaces)
-    controls.append(settings)
-    controls.append(launcher)
+    controls.append(superSearch, menuWrap)
     root.append(style, controls)
     this.host = host
-    this.launcherLink = launcher
     this.previewButton = preview
     this.previewIcon = previewIcon
     this.avInfoButton = avInfo
@@ -430,17 +704,198 @@ class OfficialPage {
     link.ariaLabel = '打开 115Master 影视库'
     link.setAttribute('data-115master-sidebar-library', '')
     link.innerHTML = `${SIDEBAR_LIBRARY_ICON_NORMAL}${SIDEBAR_LIBRARY_ICON_HOVER}<span class="leading-tight text-xs">影视库</span>`
+    link.addEventListener('click', () => {
+      this.dismissSidebarLibraryHint(true)
+    })
     return link
   }
 
-  /** 将「影视库」菜单项嵌入 115 原生左侧边栏；未检测到侧边栏时恢复工具栏/浮动入口。 */
+  private hasSeenSidebarLibraryHint(): boolean {
+    try {
+      if (GM_getValue<boolean>(SIDEBAR_LIBRARY_HINT_KEY, false))
+        return true
+    }
+    catch {
+      // ignore GM_getValue error and fallback to localStorage
+    }
+    try {
+      return window.localStorage.getItem(SIDEBAR_LIBRARY_HINT_KEY) === '1'
+    }
+    catch {
+      return false
+    }
+  }
+
+  private markSidebarLibraryHintSeen(): void {
+    try {
+      GM_setValue(SIDEBAR_LIBRARY_HINT_KEY, true)
+    }
+    catch {
+      // ignore GM_setValue error and fallback to localStorage
+    }
+    try {
+      window.localStorage.setItem(SIDEBAR_LIBRARY_HINT_KEY, '1')
+    }
+    catch {
+      // ignore storage quota errors
+    }
+  }
+
+  private dismissSidebarLibraryHint(persist = true): void {
+    if (persist)
+      this.markSidebarLibraryHintSeen()
+    this.sidebarHintResizeDisposer?.()
+    this.sidebarHintResizeDisposer = null
+    this.sidebarHintHost?.remove()
+    this.sidebarHintHost = null
+  }
+
+  private positionSidebarLibraryHint(): void {
+    if (!this.sidebarHintHost)
+      return
+    const rect = this.sidebarLibraryLink?.getBoundingClientRect()
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
+      this.sidebarHintHost.hidden = true
+      return
+    }
+    this.sidebarHintHost.hidden = false
+    this.sidebarHintHost.style.left = `${Math.round(rect.right + 12)}px`
+    this.sidebarHintHost.style.top = `${Math.round(rect.top + rect.height / 2)}px`
+  }
+
+  private maybeShowSidebarLibraryHint(): void {
+    if (this.hasSeenSidebarLibraryHint() || !this.sidebarLibraryLink?.isConnected)
+      return
+
+    if (this.sidebarHintHost?.isConnected) {
+      this.positionSidebarLibraryHint()
+      return
+    }
+
+    const rect = this.sidebarLibraryLink.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0)
+      return
+
+    const host = document.createElement('div')
+    host.setAttribute('data-115master-sidebar-hint', '')
+    host.style.position = 'fixed'
+    host.style.zIndex = '2147483646'
+    host.style.transform = 'translateY(-50%)'
+
+    const shadow = host.attachShadow({ mode: 'open' })
+    const style = document.createElement('style')
+    style.textContent = `
+      :host {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      :host([hidden]) {
+        display: none;
+      }
+      .hint-card {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 12px 10px 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(59, 130, 246, 0.35);
+        background: rgba(17, 24, 39, 0.96);
+        color: #f8fafc;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.32);
+        backdrop-filter: blur(12px);
+        white-space: nowrap;
+      }
+      .hint-arrow {
+        position: absolute;
+        left: -6px;
+        top: 50%;
+        width: 10px;
+        height: 10px;
+        background: rgba(17, 24, 39, 0.96);
+        border-left: 1px solid rgba(59, 130, 246, 0.35);
+        border-bottom: 1px solid rgba(59, 130, 246, 0.35);
+        transform: translateY(-50%) rotate(45deg);
+      }
+      .hint-body {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .hint-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: #ffffff;
+        line-height: 1.3;
+      }
+      .hint-desc {
+        font-size: 12px;
+        color: #cbd5e1;
+        line-height: 1.3;
+      }
+      .hint-btn {
+        border: 0;
+        border-radius: 8px;
+        padding: 5px 10px;
+        background: #2563eb;
+        color: #ffffff;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 120ms ease;
+      }
+      .hint-btn:hover {
+        background: #1d4ed8;
+      }
+    `
+
+    const card = document.createElement('div')
+    card.className = 'hint-card'
+    card.setAttribute('role', 'status')
+
+    const arrow = document.createElement('div')
+    arrow.className = 'hint-arrow'
+
+    const body = document.createElement('div')
+    body.className = 'hint-body'
+
+    const title = document.createElement('div')
+    title.className = 'hint-title'
+    title.textContent = '影视库已移至侧边栏'
+
+    const desc = document.createElement('div')
+    desc.className = 'hint-desc'
+    desc.textContent = '点击左侧「影视库」图标即可随时进入'
+
+    body.append(title, desc)
+
+    const dismissBtn = document.createElement('button')
+    dismissBtn.type = 'button'
+    dismissBtn.className = 'hint-btn'
+    dismissBtn.textContent = '知道了'
+    dismissBtn.setAttribute('data-115master-sidebar-hint-dismiss', '')
+    dismissBtn.addEventListener('click', () => {
+      this.dismissSidebarLibraryHint(true)
+    })
+
+    card.append(arrow, body, dismissBtn)
+    shadow.append(style, card)
+
+    document.body.append(host)
+    this.sidebarHintHost = host
+    this.positionSidebarLibraryHint()
+
+    const onResize = () => this.positionSidebarLibraryHint()
+    window.addEventListener('resize', onResize)
+    this.sidebarHintResizeDisposer = () => window.removeEventListener('resize', onResize)
+  }
+
+  /** 将「影视库」菜单项嵌入 115 原生左侧边栏；同时保留 115 M 下拉菜单中的影视库入口。 */
   private attachSidebarLibrary(): void {
     const nav = document.querySelector<HTMLElement>('aside.container-leftside nav')
     if (!nav) {
+      this.dismissSidebarLibraryHint(false)
       if (this.sidebarLibraryLink?.isConnected)
         this.sidebarLibraryLink.remove()
-      if (this.launcherLink)
-        this.launcherLink.hidden = false
       return
     }
 
@@ -461,8 +916,7 @@ class OfficialPage {
       nav.append(this.sidebarLibraryLink)
     }
 
-    if (this.launcherLink)
-      this.launcherLink.hidden = true
+    this.maybeShowSidebarLibraryHint()
   }
 
   /** 同步预览开关的图标、状态和提示。 */
@@ -898,6 +1352,7 @@ class OfficialPage {
       this.toolbarRetryId = null
       this.toolbarRetryAttempts = 0
       this.toolbarMount = null
+      this.dismissSidebarLibraryHint(false)
       this.sidebarLibraryLink?.remove()
       this.host.remove()
       this.host.setAttribute('data-placement', 'legacy-hidden')
