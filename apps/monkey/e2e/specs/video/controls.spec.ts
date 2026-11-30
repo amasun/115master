@@ -1,5 +1,11 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { EPISODES, setupVideo, showControls, sider, videoUrl, watch } from './support'
+import { EPISODES, setupVideo, showControls, videoUrl, watch } from './support'
+
+/** 桌面端内联侧边播放列表面板（压缩画面宽度，无遮罩） */
+function playlistSide(page: Page) {
+  return page.locator('[data-app-playlist-side]')
+}
 
 /** 控制栏：控件存在性与交互、设置菜单、快捷键（不断言真实解码） */
 test.describe('控制栏', () => {
@@ -181,11 +187,11 @@ test.describe('控制栏', () => {
     await setupVideo(page)
     await page.goto(videoUrl(EPISODES[0].pc))
 
-    await expect(sider(page)).not.toHaveAttribute('open')
+    await expect(playlistSide(page)).toHaveCount(0)
     await page.keyboard.press('Backslash')
-    await expect(sider(page)).toHaveAttribute('open', '')
+    await expect(playlistSide(page)).toBeVisible()
     await page.keyboard.press('Backslash')
-    await expect(sider(page)).not.toHaveAttribute('open')
+    await expect(playlistSide(page)).toHaveCount(0)
     expect(errors).toEqual([])
   })
 
@@ -195,14 +201,14 @@ test.describe('控制栏', () => {
     await page.goto(videoUrl(EPISODES[0].pc))
 
     await page.locator('[data-app-playlist-trigger]').click()
-    await expect(sider(page)).toHaveAttribute('open', '')
+    await expect(playlistSide(page)).toBeVisible()
     await page.keyboard.press('f')
     await page.waitForFunction(() => !!document.fullscreenElement)
-    await expect(sider(page)).not.toHaveAttribute('open')
+    await expect(playlistSide(page)).toHaveCount(0)
 
     await page.keyboard.press('f')
     await page.waitForFunction(() => !document.fullscreenElement)
-    await expect(sider(page)).toHaveAttribute('open', '')
+    await expect(playlistSide(page)).toBeVisible()
     expect(errors).toEqual([])
   })
 })

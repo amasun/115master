@@ -1,9 +1,15 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { EPISODES, setupVideo, showControls, sider, videoUrl, watch } from './support'
 
+/** 桌面端内联侧边播放列表面板（压缩画面宽度，无遮罩） */
+function playlistSide(page: Page) {
+  return page.locator('[data-app-playlist-side]')
+}
+
 /** 播放列表：侧边栏渲染、点击切换、上一集/下一集 */
 test.describe('播放列表', () => {
-  test('小屏使用底部 Drawer，sm 起切换为右侧 Drawer', async ({ page }) => {
+  test('小屏使用底部 Drawer，sm 起切换为内联侧边面板', async ({ page }) => {
     const errors = watch(page)
     await setupVideo(page)
     await page.goto(videoUrl(EPISODES[0].pc))
@@ -52,27 +58,37 @@ test.describe('播放列表', () => {
 
     await expect.poll(async () => Math.round((await cover.boundingBox())?.width ?? 0)).toBe(160)
 
+    /**
+     * ≥sm：底部 Drawer 卸载，改为内联侧边面板；画面压缩而非被遮罩
+     */
+    const player = page.locator('[data-app-video-player]')
     for (const width of [640, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 })
-      await expect(drawer).toHaveAttribute('data-ui-drawer-placement', 'end')
-      await expect(handle).toHaveCount(0)
+      await expect(drawer).toHaveCount(0)
+      await expect(playlistSide(page)).toBeVisible()
+      /**
+       * 面板固定 22rem（352px）靠右，页面左右留白 px-8
+       */
       await expect.poll(async () => {
-        const box = await panel.boundingBox()
-        return box && {
-          height: Math.round(box.height),
-          right: Math.round(box.x + box.width),
-          width: Math.round(box.width),
+        const [playerBox, sideBox] = await Promise.all([
+          player.boundingBox(),
+          playlistSide(page).boundingBox(),
+        ])
+        if (!playerBox || !sideBox)
+          return null
+        return {
+          playerWidth: Math.round(playerBox.width),
+          sideWidth: Math.round(sideBox.width),
+          sideRight: Math.round(sideBox.x + sideBox.width),
         }
-      }).toEqual({ height: 900, right: width, width: 512 })
+      }).toEqual({ playerWidth: width - 64 - 352, sideWidth: 352, sideRight: width - 32 })
     }
 
-    await expect.poll(async () => Math.round((await cover.boundingBox())?.width ?? 0)).toBe(200)
-    await expect(drawer).toHaveCount(1)
-    await expect(drawer).toHaveAttribute('open', '')
+    await expect.poll(async () => Math.round((await page.locator('[data-app-playlist-side] .aspect-video').first().boundingBox())?.width ?? 0)).toBe(200)
     expect(errors).toEqual([])
   })
 
-  test('Drawer 覆盖播放器、渲染列表，并在 Escape 后恢复触发焦点', async ({ page }) => {
+  test('侧边面板渲染列表并压缩画面宽度，关闭后画面恢复', async ({ page }) => {
     const errors = watch(page)
     await setupVideo(page)
     await page.goto(videoUrl(EPISODES[0].pc))
@@ -84,39 +100,31 @@ test.describe('播放列表', () => {
     if (!before)
       throw new Error('播放器缺少可测量几何。')
 
-    await expect(sider(page)).not.toHaveAttribute('open')
+    await expect(playlistSide(page)).toHaveCount(0)
     await trigger.click()
-    await expect(sider(page)).toHaveAttribute('open', '')
-    // Drawer 独占模态 Surface，播放列表内容不得再嵌套玻璃面板。
-    await expect(sider(page).locator('.ui-glass-panel')).toHaveCount(1)
-    await expect(sider(page).locator('.ui-scrollbar.ui-scrollbar-md.overflow-y-auto')).toHaveCount(1)
-
-    const panel = sider(page).locator('[data-ui-drawer-panel]')
-    await expect.poll(async () => {
-      const box = await panel.boundingBox()
-      return box ? Math.round(box.x + box.width) : null
-    }).toBe(page.viewportSize()!.width)
+    const side = playlistSide(page)
+    await expect(side).toBeVisible()
+    // 非模态内联面板：无 Drawer 玻璃面板与遮罩
+    await expect(sider(page)).toHaveCount(0)
 
     const after = await player.boundingBox()
-    const box = await panel.boundingBox()
-
-    if (!after || !box)
-      throw new Error('播放列表 Drawer 缺少可测量几何。')
-    expect(after).toEqual(before)
-    expect(box.x).toBeLessThan(before.x + before.width)
+    if (!after)
+      throw new Error('播放列表侧边面板缺少可测量几何。')
+    // 画面被压缩让位给侧边面板，且保持可见（无蒙版覆盖）
+    expect(after.width).toBeLessThan(before.width)
+    expect(after.y).toBeGreaterThanOrEqual(0)
 
     // 3 集全部渲染，计数正确
-    await expect(sider(page).getByText('(3)')).toBeVisible()
+    await expect(side.getByText('(3)')).toBeVisible()
     for (const ep of EPISODES)
-      await expect(sider(page).getByText(ep.n)).toBeVisible()
+      await expect(side.getByText(ep.n)).toBeVisible()
     // 当前集标题高亮（text-primary）
-    await expect(sider(page).locator('.text-primary')).toHaveText(EPISODES[0].n)
-    // Drawer 打开期间保留触发器，跨过控制栏自动隐藏阈值后仍可恢复焦点
-    await page.waitForTimeout(1_100)
-    await expect(trigger).toBeAttached()
-    await page.keyboard.press('Escape')
-    await expect(sider(page)).not.toHaveAttribute('open')
-    await expect(trigger).toBeFocused()
+    await expect(side.locator('.text-primary')).toHaveText(EPISODES[0].n)
+
+    // 关闭面板后画面恢复原始几何
+    await side.getByRole('button', { name: '关闭播放列表' }).click()
+    await expect(side).toHaveCount(0)
+    await expect.poll(async () => Math.round((await player.boundingBox())?.width ?? 0)).toBe(Math.round(before.width))
     expect(errors).toEqual([])
   })
 
@@ -126,15 +134,15 @@ test.describe('播放列表', () => {
     await page.goto(videoUrl(EPISODES[0].pc))
 
     await page.locator('[data-app-playlist-trigger]').click()
-    await sider(page).getByText(EPISODES[1].n).click()
+    await playlistSide(page).getByText(EPISODES[1].n).click()
 
     // hash 路由切换 → 重新请求第 2 集的文件信息（文档标题随数据更新，不受控制栏自动隐藏影响）
     await expect(page).toHaveURL(new RegExp(`#/video/${EPISODES[1].pc}$`))
     await expect(page).toHaveTitle(EPISODES[1].n)
     expect(requested).toContain(EPISODES[1].pc)
     // 当前集高亮跟随切换
-    await expect(sider(page).locator('.text-primary')).toHaveText(EPISODES[1].n)
-    await expect(sider(page)).toHaveAttribute('open', '')
+    await expect(playlistSide(page).locator('.text-primary')).toHaveText(EPISODES[1].n)
+    await expect(playlistSide(page)).toBeVisible()
     expect(errors).toEqual([])
   })
 

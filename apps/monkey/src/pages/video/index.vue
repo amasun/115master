@@ -23,6 +23,7 @@
           styles.player.container,
           !preferences.theatre && (props.overlay ? styles.player.containerOverlay : styles.player.containerStandalone),
           preferences.theatre && (props.overlay ? styles.player.containerOverlayTheatre : styles.player.containerTheatre),
+          sm && preferences.showPlaylist && styles.player.containerWithSide,
         ]"
       >
         <!-- 视频播放器 -->
@@ -169,6 +170,21 @@
           </template>
         </XPlayer>
       </div>
+
+      <!-- 桌面端：内联侧边播放列表（压缩画面宽度，不遮挡画面） -->
+      <aside
+        v-if="sm && preferences.showPlaylist"
+        :class="styles.playlistSide"
+        data-app-playlist-side
+        data-app-xplayer-shortcuts
+      >
+        <Playlist
+          :pick-code="params.pickCode.value"
+          :playlist="DataPlaylist"
+          @play="handleChangeVideo"
+          @close="handleClosePlaylist"
+        />
+      </aside>
     </div>
 
     <!-- 页面下方内容 -->
@@ -177,10 +193,12 @@
       <MovieInfo :movie-infos="DataMovieInfo" />
     </div>
 
+    <!-- 移动端：底部抽屉播放列表 -->
     <Drawer
+      v-if="!sm"
       v-model:open="preferences.showPlaylist"
       label="播放列表"
-      :placement="placement"
+      placement="bottom"
       size="md"
       overlay-handle
       class="app-playlist-drawer"
@@ -292,8 +310,15 @@ const styles = clsx({
     containerOverlay: 'aspect-video w-full max-w-none rounded-none',
     containerTheatre: '[aspect-ratio:auto] h-screen max-w-none rounded-none',
     containerOverlayTheatre: 'aspect-video w-full max-w-none rounded-none',
+    containerWithSide: 'w-auto max-w-none! min-w-0 flex-1',
     video: 'absolute m-auto h-full w-full overflow-hidden',
   },
+  // 侧边播放列表面板（桌面端）
+  playlistSide: [
+    'relative hidden h-full w-[22rem] shrink-0 self-stretch overflow-hidden',
+    'border-base-content/10 bg-base-100 sm:flex sm:justify-end sm:border-l',
+    'transition-all duration-200 ease-[var(--app-ease-in-out-cubic)]',
+  ],
   // 控制样式
   controls: {
     btn: controlStyles.btn,
@@ -303,7 +328,6 @@ const styles = clsx({
 
 /** 播放列表位置 */
 const sm = useBreakpoints(breakpointsTailwind).greaterOrEqual('sm')
-const placement = computed(() => sm.value ? 'end' : 'bottom')
 
 /** 日志 */
 const logger = appLogger.sub('Video')
