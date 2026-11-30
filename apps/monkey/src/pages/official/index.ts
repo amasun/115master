@@ -4,7 +4,7 @@ import { registerSuperSearchShortcut, showSuperSearchDialog } from '@/components
 import { MASTER_BASE_URL } from '@/constants'
 import { appLogger } from '@/utils/logger'
 import { userSettings } from '@/utils/userSettings'
-import { officialIcons } from './icons'
+import { officialIcons, SIDEBAR_LIBRARY_ICON_HOVER, SIDEBAR_LIBRARY_ICON_NORMAL } from './icons'
 import { NewOfficialFileListMod } from './newFileList'
 import 'iconify-icon'
 
@@ -429,24 +429,7 @@ class OfficialPage {
     link.title = '打开 115Master 影视库'
     link.ariaLabel = '打开 115Master 影视库'
     link.setAttribute('data-115master-sidebar-library', '')
-
-    const defaultIcon = this.createIcon(officialIcons.library)
-    defaultIcon.inline = false
-    defaultIcon.setAttribute('width', '100%')
-    defaultIcon.setAttribute('height', '100%')
-    defaultIcon.className = 'w-6 h-6 min-[3008px]:w-10 min-[3008px]:h-10 mb-1 block group-hover:hidden'
-
-    const hoverIcon = this.createIcon(officialIcons.libraryActive)
-    hoverIcon.inline = false
-    hoverIcon.setAttribute('width', '100%')
-    hoverIcon.setAttribute('height', '100%')
-    hoverIcon.className = 'w-6 h-6 min-[3008px]:w-10 min-[3008px]:h-10 mb-1 opacity-100 hidden group-hover:block'
-
-    const label = document.createElement('span')
-    label.className = 'leading-tight text-xs'
-    label.textContent = '影视库'
-
-    link.append(defaultIcon, hoverIcon, label)
+    link.innerHTML = `${SIDEBAR_LIBRARY_ICON_NORMAL}${SIDEBAR_LIBRARY_ICON_HOVER}<span class="leading-tight text-xs">影视库</span>`
     return link
   }
 

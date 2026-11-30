@@ -2,7 +2,7 @@
   <div :class="styles.playlist.container">
     <div data-app-playlist-header :class="styles.playlist.header.root">
       <div :class="styles.playlist.header.title">
-        <Icon :name="I.PLAYLIST" class="size-10" />
+        <Icon :name="I.PLAYLIST" class="size-5" />
         播放列表
         <span
           v-if="playlist.state?.data?.length && playlist.state?.data?.length > 0"

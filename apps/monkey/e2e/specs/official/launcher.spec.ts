@@ -261,7 +261,7 @@ test.describe('新版官方页面兼容入口', () => {
     await expect(sidebarLink).toHaveCount(1)
     await expect(sidebarLink).toHaveAttribute('href', `${MASTER_URL}#/library`)
     await expect(sidebarLink).toContainText('影视库')
-    await expect(sidebarLink.locator('iconify-icon')).toHaveCount(2)
+    await expect(sidebarLink.locator('svg')).toHaveCount(2)
     await expect(sidebarLink.locator('xpath=following-sibling::*[1]')).toHaveClass(/\bflex-1\b/)
     await expect(fallbackLauncher).toBeHidden()
 
