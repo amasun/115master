@@ -39,6 +39,12 @@ export function usePlayerCoreState() {
   const isSuspended = shallowRef(false)
   /** 是否为黑屏 */
   const isBlackFrame = shallowRef(false)
+  /**
+   * 加载统计
+   * @description Native/Hls 内核使用 { bandwidth }（bytes/s）；
+   * AvPlayer 内核返回其完整 Stats（含 bandwidth），由各内核覆盖
+   */
+  const stats = shallowRef<{ bandwidth: number } | undefined>()
 
   return {
     currentTime,
@@ -56,6 +62,7 @@ export function usePlayerCoreState() {
     videoHeight,
     isSuspended,
     isBlackFrame,
+    stats,
     reset: () => {
       currentTime.value = 0
       duration.value = 0

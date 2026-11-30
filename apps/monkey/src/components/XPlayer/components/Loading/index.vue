@@ -1,11 +1,11 @@
 <template>
   <div :class="styles.container">
-    <!-- 网速指示（如有）位于进度条上方 -->
+    <!-- 网速指示（如有）：AvPlayer / Hls 内核均提供 bandwidth 统计 -->
     <div
-      v-if="playerCore?.type === PlayerCoreType.AvPlayer && (playerCore.stats?.bandwidth ?? 0) > 0"
+      v-if="(playerCore?.stats?.bandwidth ?? 0) > 0"
       :class="styles.speed"
     >
-      {{ Math.round((playerCore.stats?.bandwidth ?? 0) / 1024 / 1024 * 100) / 100 }} Mbps/s
+      {{ Math.round((playerCore?.stats?.bandwidth ?? 0) / 1024 / 1024 * 100) / 100 }} Mbps/s
     </div>
 
     <!-- 底部线性进度条：循环滚动，最小化对画面的遮挡 -->
@@ -16,7 +16,6 @@
 </template>
 
 <script setup lang="ts">
-import { PlayerCoreType } from '@/components/XPlayer/hooks/playerCore/types'
 import { usePlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
 import { clsx } from '@/utils/clsx'
 

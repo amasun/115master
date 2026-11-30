@@ -28,6 +28,12 @@ const DEFAULT_CONFIG: Partial<HlsConfig> = {
 export function useHlsPlayerCore(ctx: PlayerContext) {
   const hlsRef = shallowRef<Hls | null>(null)
 
+  /**
+   * 加载统计（与 AvPlayer 的 stats.bandwidth 对齐）
+   * hls.js 的 bandwidthEstimate 单位为 bits/s，换算为 bytes/s
+   */
+  const stats = shallowRef<{ bandwidth: number } | undefined>(undefined)
+
   /** 继承原生驱动 */
   const videoNative = useNativePlayerCore(ctx)
 
@@ -37,6 +43,16 @@ export function useHlsPlayerCore(ctx: PlayerContext) {
       throw new Error('Hls is not initialized')
     }
     return hlsRef.value
+  }
+
+  /** 绑定带宽统计事件 */
+  function bindBandwidthStats(hls: Hls) {
+    hls.on(Hls.Events.FRAG_LOADED, () => {
+      const bitsPerSecond = hls.bandwidthEstimate || 0
+      if (bitsPerSecond > 0) {
+        stats.value = { bandwidth: bitsPerSecond / 8 }
+      }
+    })
   }
 
   /** 方法 */
@@ -52,10 +68,12 @@ export function useHlsPlayerCore(ctx: PlayerContext) {
         ...ctx.rootProps.hlsConfig,
         ...config,
       })
+      bindBandwidthStats(getHlsRef())
     },
     load: (url: string, lastTime?: number) => {
       const videoElement = videoNative.getRenderElement() as HTMLVideoElement
       const hls = getHlsRef()
+      stats.value = undefined
       hls.loadSource(url)
       hls.attachMedia(videoElement)
       videoElement.muted = videoNative.muted.value
@@ -68,6 +86,7 @@ export function useHlsPlayerCore(ctx: PlayerContext) {
         hlsRef.value.destroy()
         hlsRef.value = null
       }
+      stats.value = undefined
       return videoNative.destroy()
     },
   }
@@ -76,5 +95,6 @@ export function useHlsPlayerCore(ctx: PlayerContext) {
     ...videoNative,
     ...methods,
     type: PlayerCoreType.Hls as const,
+    stats,
   }
 }
