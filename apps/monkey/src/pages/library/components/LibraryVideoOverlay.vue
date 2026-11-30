@@ -10,6 +10,7 @@
     >
       <div
         class="library-video-overlay-shell flex w-full flex-col gap-2.5"
+        :class="{ 'library-video-overlay-shell--playlist': preferences.showPlaylist }"
         @click.stop
       >
         <div
@@ -69,11 +70,14 @@
 import { useEventListener } from '@vueuse/core'
 import { computed, defineAsyncComponent, onUnmounted, watch } from 'vue'
 import { I, Icon } from '@/icons'
+import { usePreferences } from '@/pages/video/data/usePreferences'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 
 const VideoPage = defineAsyncComponent(() => import('@/pages/video/index.vue'))
 
 const store = useMediaLibraryStore()
+/** 与视频页共享同一份偏好存储，联动播放列表开合状态 */
+const preferences = usePreferences()
 let previousBodyOverflow: string | null = null
 
 const activeEntry = computed(() => {
@@ -157,5 +161,11 @@ onUnmounted(() => {
 
 .library-video-overlay-shell {
   max-width: var(--overlay-player-w);
+  transition: max-width 0.2s var(--app-ease-in-out-cubic, ease-in-out);
+}
+
+/* 播放列表打开时外壳加宽一个面板宽度（22rem），播放器尺寸保持不变 */
+.library-video-overlay-shell--playlist {
+  max-width: min(calc(100vw - var(--overlay-px)), calc(var(--overlay-player-w) + 22rem));
 }
 </style>
