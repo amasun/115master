@@ -316,7 +316,7 @@ const styles = clsx({
   // 侧边播放列表面板（桌面端）：min-h-0 + max-h-screen 移除 flex 隐式最小高度
   // 并锁定面板高度不超过视口，长列表在面板内部滚动，不撑高页面、不把播放器推出画面
   playlistSide: [
-    'relative hidden h-full min-h-0 max-h-screen w-[22rem] shrink-0 self-stretch overflow-hidden',
+    'relative hidden h-full max-h-screen min-h-0 w-[22rem] shrink-0 self-stretch overflow-hidden',
     'border-base-content/10 bg-base-100 sm:flex sm:justify-end sm:border-l',
     'transition-all duration-200 ease-[var(--app-ease-in-out-cubic)]',
   ],
