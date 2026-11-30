@@ -10,6 +10,7 @@ function parseArgs(argv) {
   let allowDirty = false
   let noRebase = false
   let release = false
+  let withBuild = false
   let autoCommit = false
   let commitMessage = ''
   let onlyBranch = ''
@@ -25,6 +26,9 @@ function parseArgs(argv) {
     }
     else if (arg === '--release') {
       release = true
+    }
+    else if (arg === '--build') {
+      withBuild = true
     }
     else if (arg === '--commit' || arg === '-c') {
       autoCommit = true
@@ -51,7 +55,7 @@ function parseArgs(argv) {
   }
 
   const isForcePush = pushArgs.some(arg => arg === '-f' || arg === '--force' || arg.startsWith('--force-with-lease'))
-  return { allowDirty, noRebase, release, autoCommit, commitMessage, onlyBranch, pushArgs, isForcePush }
+  return { allowDirty, noRebase, release, withBuild, autoCommit, commitMessage, onlyBranch, pushArgs, isForcePush }
 }
 
 function defaultCommitMessage() {
@@ -128,24 +132,27 @@ function main() {
 
   const head = run('git', ['rev-parse', '--short', 'HEAD']).stdout.trim()
 
-  const build = run('pnpm', ['build'])
-  if (build.status !== 0)
-    fail('userscript 构建失败，已中止推送', build)
+  let artifacts = []
+  if (opts.withBuild) {
+    const build = run('pnpm', ['build'])
+    if (build.status !== 0)
+      fail('userscript 构建失败，已中止推送', build)
 
-  const artifacts = [
-    'apps/monkey/dist/115master-fusion.user.js',
-    'apps/monkey/dist/115master-fusion.meta.js',
-  ].map((file) => {
-    try {
-      const stat = statSync(resolve(root, file))
-      if (stat.size <= 0)
-        fail(`构建产物为空：${file}`)
-      return { file, size: stat.size }
-    }
-    catch {
-      return fail(`缺少构建产物：${file}`)
-    }
-  })
+    artifacts = [
+      'apps/monkey/dist/115master-fusion.user.js',
+      'apps/monkey/dist/115master-fusion.meta.js',
+    ].map((file) => {
+      try {
+        const stat = statSync(resolve(root, file))
+        if (stat.size <= 0)
+          fail(`构建产物为空：${file}`)
+        return { file, size: stat.size }
+      }
+      catch {
+        return fail(`缺少构建产物：${file}`)
+      }
+    })
+  }
 
   const gitPushArgs = upstream.status === 0
     ? ['push', ...opts.pushArgs]
@@ -156,7 +163,7 @@ function main() {
 
   const pkg = JSON.parse(readFileSync(resolve(root, 'apps/monkey/package.json'), 'utf8'))
   const summary = [
-    `✅ 推送与 userscript 构建完成`,
+    opts.withBuild ? '✅ 推送与 userscript 构建完成' : '✅ 推送完成（由 GitHub Actions 自动构建）',
     `   branch : ${branch} (${head})`,
     ...(committedMessage ? [`   commit : ${committedMessage}`] : []),
     `   version: v${pkg.version}`,
