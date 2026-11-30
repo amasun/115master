@@ -361,6 +361,8 @@ export function installVideoMocks(api: MockApi, options: VideoMockOptions = {}) 
 export interface SetupOptions extends VideoMockOptions {
   /** 初始 GM 值（透传 setupHarness） */
   gmValues?: Record<string, unknown>
+  /** 追加/覆盖 mock（在默认视频 mock 之后执行，可覆盖播放列表等响应） */
+  mocks?: (api: MockApi) => void
 }
 
 /** 一键装配视频页 harness */
@@ -370,6 +372,7 @@ export async function setupVideo(page: Page, options: SetupOptions = {}) {
     gmValues: options.gmValues,
     mocks: (api) => {
       requested = installVideoMocks(api, options).requested
+      options.mocks?.(api)
     },
   })
   return { requested }

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
+import { FILES_RE, json } from '../../support'
 import { EPISODES, setupVideo, showControls, sider, videoUrl, watch } from './support'
 
 /** 桌面端内联侧边播放列表面板（压缩画面宽度，无遮罩） */
@@ -67,7 +68,8 @@ test.describe('播放列表', () => {
       await expect(drawer).toHaveCount(0)
       await expect(playlistSide(page)).toBeVisible()
       /**
-       * 面板固定 22rem（352px）靠右，页面左右留白 px-8
+       * 面板固定 22rem（352px）靠右，页面左右留白 px-8；
+       * 面板高度不超过视口（长列表内部滚动），播放器完整位于画面内
        */
       await expect.poll(async () => {
         const [playerBox, sideBox] = await Promise.all([
@@ -75,13 +77,15 @@ test.describe('播放列表', () => {
           playlistSide(page).boundingBox(),
         ])
         if (!playerBox || !sideBox)
-          return null
-        return {
-          playerWidth: Math.round(playerBox.width),
-          sideWidth: Math.round(sideBox.width),
-          sideRight: Math.round(sideBox.x + sideBox.width),
-        }
-      }).toEqual({ playerWidth: width - 64 - 352, sideWidth: 352, sideRight: width - 32 })
+          return false
+        // 覆盖打开过渡动画的中间态，等待几何稳定
+        return Math.round(playerBox.width) === width - 64 - 352
+          && Math.round(sideBox.width) === 352
+          && Math.round(sideBox.x + sideBox.width) === width - 32
+          && Math.round(sideBox.height) <= 900
+          && Math.round(playerBox.y) >= 0
+          && Math.round(playerBox.y + playerBox.height) <= 900
+      }).toBe(true)
     }
 
     await expect.poll(async () => Math.round((await page.locator('[data-app-playlist-side] .aspect-video').first().boundingBox())?.width ?? 0)).toBe(200)
@@ -170,6 +174,74 @@ test.describe('播放列表', () => {
     // 第 3 集：下一集禁用
     await expect(next).toBeDisabled()
     await expect(prev).toBeEnabled()
+    expect(errors).toEqual([])
+  })
+
+  test('超长播放列表不撑高页面，播放器保持画面内且面板内部滚动', async ({ page }) => {
+    const errors = watch(page)
+    /** 生成 60 集，远超面板可视高度 */
+    const longEpisodes = Array.from({ length: 60 }, (_, i) => ({
+      ...EPISODES[i % EPISODES.length],
+      pc: `e2elong${String(i).padStart(4, '0')}`,
+      n: `第${String(i + 1).padStart(2, '0')}集.mp4`,
+      fid: `92000000000000${String(i).padStart(4, '0')}`,
+    }))
+    await setupVideo(page, {
+      mocks: api => api.override(FILES_RE, ({ route, url }) => {
+        if (url.searchParams.get('type') !== '4')
+          return undefined
+        return json(route, {
+          state: true,
+          count: longEpisodes.length,
+          file_count: longEpisodes.length,
+          folder_count: 0,
+          is_asc: 1,
+          order: 'file_name',
+          fc_mix: 0,
+          offset: 0,
+          cur: 1,
+          data: longEpisodes.map((ep, i) => ({
+            m: 0,
+            n: ep.n,
+            ns: ep.n,
+            pc: ep.pc,
+            s: 1500000000 + i * 1000000,
+            t: 1753000000,
+            tu: 1753000000,
+            play_long: 3661,
+            current_time: 0,
+            sha: ep.fid.padStart(40, '0'),
+            iv: 1,
+            fc: 1,
+            ico: 'mp4',
+            pid: '2001',
+            vdi: 4,
+            is_top: 0,
+          })),
+          path: [],
+        })
+      }),
+    })
+    await page.goto(videoUrl(longEpisodes[0].pc))
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    await page.locator('[data-app-playlist-trigger]').click()
+    const side = playlistSide(page)
+    await expect(side).toBeVisible()
+
+    const player = page.locator('[data-app-video-player]')
+    await expect.poll(async () => {
+      const [playerBox, sideBox] = await Promise.all([
+        player.boundingBox(),
+        side.boundingBox(),
+      ])
+      if (!playerBox || !sideBox)
+        return false
+      // 播放器完整可见，面板被视口上限约束（内部滚动），页面不被列表撑高
+      return Math.round(playerBox.y) >= 0
+        && Math.round(playerBox.y + playerBox.height) <= 900
+        && Math.round(sideBox.height) <= 900
+    }).toBe(true)
     expect(errors).toEqual([])
   })
 })
