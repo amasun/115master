@@ -1,7 +1,7 @@
 import type { ActressImageInfo, ActressImageMap } from '@/types/actress'
 import { GM_notification } from '$'
 import { CDN_BASE_URL } from '@/constants'
-import { ActressNameMatcher, normalizeActressName } from './actressNameMatcher'
+import { ActressNameMatcher, getCanonicalActorAliases, normalizeActressName } from './actressNameMatcher'
 import { actressFaceCache } from './cache/actressFaceCache'
 import { appLogger } from './logger'
 
@@ -134,14 +134,17 @@ export class ActressFaceDB {
     const matchedKeys = new Set<string>()
 
     names.map(item => item.trim()).filter(Boolean).forEach((raw) => {
-      const normalized = normalizeActressName(raw)
-      if (normalized)
-        normalizedTargets.add(normalized)
-      if (this.imageMap.has(raw))
-        matchedKeys.add(raw)
-      const matched = this.getMatcher().matchName(raw)
-      if (matched)
-        matchedKeys.add(matched)
+      const candidates = [raw, ...getCanonicalActorAliases(raw)]
+      candidates.forEach((candidate) => {
+        const normalized = normalizeActressName(candidate)
+        if (normalized)
+          normalizedTargets.add(normalized)
+        if (this.imageMap.has(candidate))
+          matchedKeys.add(candidate)
+        const matched = this.getMatcher().matchName(candidate)
+        if (matched)
+          matchedKeys.add(matched)
+      })
     })
 
     this.imageMap.forEach((_files, key) => {

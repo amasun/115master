@@ -111,8 +111,9 @@ describe('actressNameMatcher', () => {
 
     it('matches primary or parenthetical alias in ActressNameMatcher and deduplicates actors', () => {
       const aliasMatcher = new ActressNameMatcher(['森沢かな', '飯岡かなこ'])
-      expect(aliasMatcher.matchName('森泽佳奈 (飯岡かなこ)')).toBe('飯岡かなこ')
+      expect(aliasMatcher.matchName('森泽佳奈 (飯岡かなこ)')).toBe('森沢かな')
       expect(aliasMatcher.matchName('森泽佳奈 (饭冈佳奈子) (森沢かな（飯岡かなこ）)')).toBe('森沢かな')
+      expect(new ActressNameMatcher(['飯岡かなこ']).matchName('森泽佳奈 (飯岡かなこ)')).toBe('飯岡かなこ')
 
       const deduped = dedupeMediaActors([
         { name: '森泽佳奈 (饭冈佳奈子) (森沢かな（飯岡かなこ）)', url: '/star/1' },
@@ -123,6 +124,44 @@ describe('actressNameMatcher', () => {
         { name: '森泽佳奈', url: '/star/1', avatarUrl: 'https://example.com/a.jpg', avatarReferer: undefined, sex: undefined },
         { name: '横山大辅', sex: 0 },
       ])
+    })
+
+    it('merges all canonical former names of 森泽佳奈 and matches avatars across them', () => {
+      const formerNames = [
+        '森泽佳奈',
+        '森沢かな',
+        '饭冈佳奈子',
+        '飯岡かなこ',
+        '饭冈加奈子',
+        '藤原辽子',
+        '藤原遼子',
+        '饭岛恭子',
+        '飯島恭子',
+        '富美子',
+        '浅仓彩菜',
+        '浅倉彩菜',
+        '冲田梨乃',
+        '沖田梨乃',
+      ]
+      for (const name of formerNames)
+        expect(cleanActorName(name)).toBe('森泽佳奈')
+
+      const deduped = dedupeMediaActors([
+        { name: '饭冈佳奈子', url: '/star/1' },
+        { name: '藤原遼子' },
+        { name: '饭岛恭子' },
+        { name: '富美子' },
+        { name: '浅倉彩菜' },
+        { name: '冲田梨乃', avatarUrl: 'https://example.com/kana.jpg' },
+      ])
+      expect(deduped).toEqual([
+        { name: '森泽佳奈', url: '/star/1', avatarUrl: 'https://example.com/kana.jpg', avatarReferer: undefined, sex: undefined },
+      ])
+
+      const kanaMatcher = new ActressNameMatcher(['森沢かな'])
+      expect(kanaMatcher.matchName('森泽佳奈')).toBe('森沢かな')
+      expect(kanaMatcher.matchName('冲田梨乃')).toBe('森沢かな')
+      expect(kanaMatcher.matchName('富美子')).toBe('森沢かな')
     })
   })
 })

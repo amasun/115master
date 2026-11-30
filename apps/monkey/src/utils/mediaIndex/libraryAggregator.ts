@@ -14,6 +14,7 @@ import type {
 } from './types'
 import type { MarkerDoc } from '@/utils/markers/types'
 import type { ActorWorksCacheEntry } from '@/utils/superSearch'
+import { CANONICAL_ACTOR_ALIAS_GROUPS } from '@/utils/actorAliases'
 import { cleanActorName, extractActorNameVariants, normalizeActressName } from '@/utils/actressNameMatcher'
 import { normalizeAvNumber } from '@/utils/jav/jav'
 import { isEpisodicSeriesFilename, parseCinemaTitle } from './cinemaTitleParser'
@@ -606,6 +607,21 @@ export function buildLibraryIndex(
   const aliasToCanonical = new Map<string, string>()
   const preferredNames = new Map<string, string>()
   const knownAliases = new Map<string, Set<string>>()
+
+  CANONICAL_ACTOR_ALIAS_GROUPS.forEach((group) => {
+    const canonicalKey = normalizeNameKey(group.canonical)
+    if (!canonicalKey)
+      return
+    preferredNames.set(canonicalKey, group.canonical)
+    aliasToCanonical.set(canonicalKey, canonicalKey)
+    const allNames = [group.canonical, ...group.aliases]
+    allNames.forEach((name) => {
+      addSetValue(knownAliases, canonicalKey, name)
+      const norm = normalizeNameKey(name)
+      if (norm && !aliasToCanonical.has(norm))
+        aliasToCanonical.set(norm, canonicalKey)
+    })
+  })
 
   actorWorks.forEach((item) => {
     const cleanedKeyInput = cleanActorName(item.actorKey || item.name)

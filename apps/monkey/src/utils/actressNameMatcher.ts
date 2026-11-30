@@ -1,4 +1,5 @@
 import { Converter } from 'opencc-js/t2cn'
+import { CANONICAL_ACTOR_ALIAS_GROUPS } from './actorAliases'
 
 /** 日文新字体 / 繁体 → 简体 */
 const toSimplified = Converter({ from: 'jp', to: 'cn' })
@@ -98,6 +99,41 @@ export function normalizeActressName(name: string): string {
   return toSimplified(name.normalize('NFKC')).toLowerCase().trim()
 }
 
+const ALIAS_TO_CANONICAL_NAME = new Map<string, string>()
+const CANONICAL_TO_ALL_NAMES = new Map<string, readonly string[]>()
+
+for (const group of CANONICAL_ACTOR_ALIAS_GROUPS) {
+  const canonicalKey = normalizeActressName(group.canonical)
+  if (!canonicalKey)
+    continue
+  const allNames = [group.canonical, ...group.aliases]
+  CANONICAL_TO_ALL_NAMES.set(canonicalKey, allNames)
+  for (const name of allNames) {
+    const key = normalizeActressName(name)
+    if (key && !ALIAS_TO_CANONICAL_NAME.has(key))
+      ALIAS_TO_CANONICAL_NAME.set(key, group.canonical)
+  }
+}
+
+/** 将演员名（含曾用名/艺名）映射为统一规范艺名；未命中特殊映射表时原样返回 */
+export function resolveCanonicalActorName(name: string): string {
+  const key = normalizeActressName(name)
+  if (!key)
+    return name
+  return ALIAS_TO_CANONICAL_NAME.get(key) ?? name
+}
+
+/** 获取演员所属特殊映射组的全部规范名与曾用名（用于头像匹配与检索扩展） */
+export function getCanonicalActorAliases(name: string): readonly string[] {
+  const key = normalizeActressName(name)
+  if (!key)
+    return []
+  const canonical = ALIAS_TO_CANONICAL_NAME.get(key)
+  if (!canonical)
+    return []
+  return CANONICAL_TO_ALL_NAMES.get(normalizeActressName(canonical)) ?? []
+}
+
 /**
  * 从含括号别名/曾用名的演员字符串中提取去重后的候选名字列表（主名优先，保留顺序）
  * 例如：`森泽佳奈 (饭冈佳奈子) (森沢かな（飯岡かなこ）)` -> `['森泽佳奈', '饭冈佳奈子', '森沢かな', '飯岡かなこ']`
@@ -144,8 +180,9 @@ export function cleanActorName(raw: string): string {
   const { outer } = splitBalancedParentheses(stripped)
   const primary = stripActorBadgeSuffixes(outer)
   if (primary)
-    return primary
-  return extractActorNameVariants(stripped)[0] ?? ''
+    return resolveCanonicalActorName(primary)
+  const fallback = extractActorNameVariants(stripped)[0] ?? ''
+  return fallback ? resolveCanonicalActorName(fallback) : ''
 }
 
 /**
@@ -295,19 +332,31 @@ export class ActressNameMatcher {
       return rawExact
     }
 
-    /** 2. 拆分主名与括号别名依次精确匹配，再做渐进式缩位降级 */
+    /** 2. 拆分主名与括号别名并扩展特殊映射组别名，依次精确匹配与缩位降级 */
     const variants = extractActorNameVariants(name)
-    const variantKeys = variants
-      .map(variant => normalizeActressName(variant))
-      .filter(Boolean)
+    const expandedVariants: string[] = []
+    const seenVariantKeys = new Set<string>()
+    const pushVariant = (candidate: string) => {
+      const key = normalizeActressName(candidate)
+      if (!key || seenVariantKeys.has(key))
+        return
+      seenVariantKeys.add(key)
+      expandedVariants.push(key)
+    }
 
-    for (const key of variantKeys) {
+    for (const variant of variants) {
+      pushVariant(variant)
+      for (const alias of getCanonicalActorAliases(variant))
+        pushVariant(alias)
+    }
+
+    for (const key of expandedVariants) {
       const exact = this.index.get(key)
       if (exact)
         return exact
     }
 
-    for (const key of variantKeys) {
+    for (const key of expandedVariants) {
       // 演员名过长（如标题等长文本）或过短不做缩位降级，避免误匹配
       if (key.length > 5 || key.length < MIN_FUZZY_LENGTH)
         continue
