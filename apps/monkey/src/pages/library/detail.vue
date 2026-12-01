@@ -868,6 +868,9 @@
             </a>
           </div>
         </section>
+
+        <!-- 多源站外热评聚合 -->
+        <MediaCommentsSection :entry="entry" />
       </div>
     </template>
 
@@ -931,6 +934,7 @@ import {
   scoreEntryFilesForDedupe,
 } from '@/utils/mediaIndex'
 import { userSettings, useUserSetting } from '@/utils/userSettings'
+import MediaCommentsSection from './components/MediaCommentsSection.vue'
 import 'photoswipe/style.css'
 
 const route = useRoute('library-detail')

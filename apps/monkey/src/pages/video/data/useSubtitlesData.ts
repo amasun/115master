@@ -125,12 +125,15 @@ export function useDataSubtitles() {
     )
   }
 
-  /** 通过迅雷获取字幕 */
-  const getFromThunder = async (filename: string): Promise<Subtitle[]> => {
-    if (!filename) {
+  /** 通过迅雷获取字幕（文件名未命中时自动回退标准番号检索） */
+  const getFromThunder = async (filename: string, keyword?: string): Promise<Subtitle[]> => {
+    if (!filename && !keyword) {
       return []
     }
-    const res = await thunder.fetchSubtitle(filename)
+    let res = filename ? await thunder.fetchSubtitle(filename) : []
+    if (res.length === 0 && keyword && keyword !== filename) {
+      res = await thunder.fetchSubtitle(keyword)
+    }
     const subtitles = res.map(subtitle => ({
       id: subtitle.id,
       label: string.removeFileExtension(subtitle.title),
@@ -192,7 +195,7 @@ export function useDataSubtitles() {
       /** 并行获取所有来源的字幕 */
       const results = await Promise.allSettled([
         getFromSubtitlecat(keyword),
-        getFromThunder(filename),
+        getFromThunder(filename, keyword),
         getFromAvSubtitles(keyword),
         getFromAiyi(keyword),
         getFrom115(pickcode),

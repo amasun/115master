@@ -1,0 +1,43 @@
+/* 影院播放器共享外壳与卡片样式（独立播放页 & 影视库浮窗共用） */
+
+.video-cinema-shell {
+  --cinema-px: 1rem;
+  --cinema-player-w: min(calc(100vw - var(--cinema-px)), 1440px, calc(82dvh * 16 / 9));
+  --cinema-player-h: calc(var(--cinema-player-w) * 9 / 16);
+  max-width: var(--cinema-player-w);
+  transition: max-width 220ms var(--ui-ease-move);
+}
+
+@media (min-width: 640px) {
+  .video-cinema-shell {
+    --cinema-px: 2.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .video-cinema-shell {
+    transition-duration: 0ms;
+  }
+}
+
+/* 播放列表打开时外壳加宽一个面板宽度（22rem），播放器画面宽度保持不变 */
+.video-cinema-shell--playlist {
+  max-width: min(calc(100vw - var(--cinema-px)), calc(var(--cinema-player-w) + 22rem));
+}
+
+.video-cinema-shell--expanded {
+  max-width: none;
+}
+
+.video-cinema-card {
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 1rem;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+}
+
+.video-cinema-card--expanded {
+  border-width: 0;
+  border-radius: 0;
+  box-shadow: none;
+}

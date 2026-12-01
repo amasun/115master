@@ -90,6 +90,24 @@ export {
   sanitizeManualAvBindings,
 } from './manualMatchStore'
 export {
+  fetchMediaComments,
+  mediaCommentsCache,
+  mergeAndSortComments,
+  parseDoubanCommentsHtml,
+  parseFanzaReviewsHtml,
+  parseJavDbReviewsHtml,
+  parseJavLibraryCommentsHtml,
+  parseMgStageReviewsHtml,
+  parseTmdbReviewsJson,
+} from './mediaComments'
+export type {
+  MediaCommentItem,
+  MediaCommentsBundle,
+  MediaCommentSortBy,
+  MediaCommentSource,
+  MediaCommentSourceStatus,
+} from './mediaComments'
+export {
   collectLocalAvatarCandidates,
   collectLocalCoverCandidates,
   compressCustomAvatar,
@@ -123,7 +141,9 @@ export type {
 } from './safeDelete'
 export {
   getCoverCandidates,
+  invalidatePosterThumbMemoryCache,
   javInfoToUnifiedMeta,
+  loadCachedPosterThumbUrl,
   loadCustomFullCoverUrl,
   loadPosterThumbUrl,
   readAllCachedJavMeta,

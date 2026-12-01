@@ -238,6 +238,53 @@ export async function scrapeJavMeta(avNumber: string): Promise<UnifiedMediaMeta 
   return result.status === 'ok' ? result.meta : null
 }
 
+const THUMB_URL_LRU_LIMIT = 300
+const thumbUrlMemoryLru = new Map<string, string>()
+
+function getCachedThumbResource(mediaKey: string): PosterThumbResource | null {
+  const url = thumbUrlMemoryLru.get(mediaKey)
+  if (!url)
+    return null
+  thumbUrlMemoryLru.delete(mediaKey)
+  thumbUrlMemoryLru.set(mediaKey, url)
+  return {
+    url,
+    dispose: () => {},
+  }
+}
+
+function setCachedThumbResource(mediaKey: string, blob: Blob): PosterThumbResource {
+  const existing = thumbUrlMemoryLru.get(mediaKey)
+  if (existing) {
+    URL.revokeObjectURL(existing)
+    thumbUrlMemoryLru.delete(mediaKey)
+  }
+  const url = URL.createObjectURL(blob)
+  thumbUrlMemoryLru.set(mediaKey, url)
+  while (thumbUrlMemoryLru.size > THUMB_URL_LRU_LIMIT) {
+    const oldestKey = thumbUrlMemoryLru.keys().next().value
+    if (oldestKey === undefined)
+      break
+    const oldestUrl = thumbUrlMemoryLru.get(oldestKey)
+    thumbUrlMemoryLru.delete(oldestKey)
+    if (oldestUrl)
+      URL.revokeObjectURL(oldestUrl)
+  }
+  return {
+    url,
+    dispose: () => {},
+  }
+}
+
+/** 失效指定作品的缩略图内存 LRU 缓存（如更新或重置自定义封面后） */
+export function invalidatePosterThumbMemoryCache(mediaKey: string) {
+  const url = thumbUrlMemoryLru.get(mediaKey)
+  if (!url)
+    return
+  thumbUrlMemoryLru.delete(mediaKey)
+  URL.revokeObjectURL(url)
+}
+
 function createBlobResource(blob: Blob): PosterThumbResource {
   const url = URL.createObjectURL(blob)
   return {
@@ -284,6 +331,42 @@ export async function loadPosterThumbUrl(
   return fetchAndPersistPosterThumb(mediaKey, candidates, signal)
 }
 
+/** 带内存 LRU 缓存的海报墙缩略图加载（供列表卡片复用，避免切栏目时重复读取 IndexedDB 与重建 Blob URL） */
+export async function loadCachedPosterThumbUrl(
+  mediaKey: string,
+  candidates: MediaCoverCandidate[],
+  signal: AbortSignal,
+): Promise<PosterThumbResource | null> {
+  if (signal.aborted)
+    throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
+
+  const memCached = getCachedThumbResource(mediaKey)
+  if (memCached)
+    return memCached
+
+  const custom = await getCustomCover(mediaKey)
+  if (signal.aborted)
+    throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
+  if (custom?.thumbBlob instanceof Blob && custom.thumbBlob.size > 0)
+    return setCachedThumbResource(mediaKey, custom.thumbBlob)
+
+  const cached = await posterThumbCache.get(mediaKey)
+  if (signal.aborted)
+    throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
+  if (cached?.value instanceof Blob && cached.value.size > 0)
+    return setCachedThumbResource(mediaKey, cached.value)
+
+  const fetched = await fetchAndPersistPosterThumb(mediaKey, candidates, signal)
+  if (fetched && !thumbUrlMemoryLru.has(mediaKey)) {
+    const persisted = await posterThumbCache.get(mediaKey)
+    if (persisted?.value instanceof Blob && persisted.value.size > 0) {
+      fetched.dispose()
+      return setCachedThumbResource(mediaKey, persisted.value)
+    }
+  }
+  return fetched
+}
+
 /** 校验并将原始封面压缩为影视库永久缩略图后写入 posterThumbCache；不合法时返回 null */
 export async function persistPosterThumb(mediaKey: string, original: Blob): Promise<Blob | null> {
   if (original.size < MIN_THUMB_BYTES)
@@ -299,6 +382,7 @@ export async function persistPosterThumb(mediaKey: string, original: Blob): Prom
   }).catch(() => original)
 
   await posterThumbCache.set(mediaKey, compressed)
+  invalidatePosterThumbMemoryCache(mediaKey)
   return compressed
 }
 

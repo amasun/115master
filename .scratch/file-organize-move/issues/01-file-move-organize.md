@@ -1,6 +1,6 @@
 # 文件移动整理功能
 
-Status: needs-triage
+Status: resolved
 Type: task
 
 ## 需求描述（原始记录，待细化）

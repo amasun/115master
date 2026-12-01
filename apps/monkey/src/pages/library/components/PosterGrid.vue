@@ -79,50 +79,111 @@
 
     <!-- 分页海报网格 -->
     <div v-else ref="trackRef" class="flex w-full flex-col gap-6">
-      <section
-        v-for="section in sections"
-        :key="`${store.wallPage}:${section.key}`"
-        class="flex w-full flex-col gap-3"
+      <!-- 多选整理工具条 -->
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <template v-if="selectionMode">
+          <span class="text-xs text-[#A1A1AA] tabular-nums">
+            已选 {{ selectedMediaKeys.size }} 部（{{ selectedFiles.length }} 个文件）
+          </span>
+          <Button
+            variant="ghost"
+            size="xs"
+            class="rounded-full"
+            @click="selectCurrentPage"
+          >
+            全选当前页
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            class="rounded-full"
+            :disabled="selectedMediaKeys.size === 0"
+            @click="clearSelection"
+          >
+            取消全选
+          </Button>
+          <Button
+            variant="soft"
+            size="xs"
+            class="rounded-full"
+            @click="exitSelectionMode"
+          >
+            退出多选
+          </Button>
+        </template>
+        <Button
+          v-else
+          variant="ghost"
+          size="xs"
+          class="gap-1.5 rounded-full"
+          @click="selectionMode = true"
+        >
+          <Icon :name="I.SELECT_ALL" class="text-sm" />
+          <span>多选</span>
+        </Button>
+      </div>
+
+      <div
+        ref="virtualContainerRef"
+        class="relative w-full"
+        :style="{ height: `${rowVirtualizer.getTotalSize()}px` }"
       >
         <div
-          v-if="section.title"
-          class="flex h-10 items-center gap-3"
-        >
-          <div class="flex shrink-0 items-center gap-2.5">
-            <span
-              v-if="section.badge"
-              class="rounded-md border border-[#8B5CF6]/25 bg-[#8B5CF6]/15 px-2 py-0.5 text-[11px] font-medium text-[#C4B5FD]"
-            >
-              {{ section.badge }}
-            </span>
-            <span class="text-lg font-bold tracking-tight text-[#F4F4F5]">
-              {{ section.title }}
-            </span>
-            <span
-              v-if="section.count !== undefined"
-              class="text-xs text-[#71717A] tabular-nums"
-            >
-              {{ section.count }} 部
-            </span>
-          </div>
-          <div class="h-px flex-1 bg-white/[0.06]" />
-        </div>
-
-        <div
-          class="grid w-full"
+          v-for="vRow in virtualItems"
+          :key="String(vRow.key)"
+          :ref="(el) => measureRow(el as Element | null)"
+          :data-index="vRow.index"
+          class="absolute top-0 left-0 w-full"
           :style="{
-            gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-            gap: `${gap}px`,
+            transform: `translateY(${vRow.start - rowVirtualizer.options.scrollMargin}px)`,
           }"
         >
-          <PosterCard
-            v-for="entry in section.entries"
-            :key="entry.mediaKey"
-            :entry="entry"
-            :aspect-mode="effectiveAspectMode"
-          />
+          <div
+            v-if="virtualRows[vRow.index]?.type === 'header'"
+            class="flex h-10 items-center gap-3 pb-2"
+          >
+            <div class="flex shrink-0 items-center gap-2.5">
+              <span
+                v-if="virtualRows[vRow.index]?.badge"
+                class="rounded-md border border-[#8B5CF6]/25 bg-[#8B5CF6]/15 px-2 py-0.5 text-[11px] font-medium text-[#C4B5FD]"
+              >
+                {{ virtualRows[vRow.index]?.badge }}
+              </span>
+              <span class="text-lg font-bold tracking-tight text-[#F4F4F5]">
+                {{ virtualRows[vRow.index]?.title }}
+              </span>
+              <span
+                v-if="virtualRows[vRow.index]?.count !== undefined"
+                class="text-xs text-[#71717A] tabular-nums"
+              >
+                {{ virtualRows[vRow.index]?.count }} 部
+              </span>
+            </div>
+            <div class="h-px flex-1 bg-white/[0.06]" />
+          </div>
+
+          <div
+            v-else-if="virtualRows[vRow.index]?.type === 'cards'"
+            class="grid w-full"
+            :style="{
+              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              gap: `${gap}px`,
+              paddingBottom: `${gap}px`,
+            }"
+          >
+            <PosterCard
+              v-for="entry in virtualRows[vRow.index]?.entries ?? []"
+              :key="entry.mediaKey"
+              :entry="entry"
+              :aspect-mode="effectiveAspectMode"
+              :selectable="selectionMode"
+              :selected="selectedMediaKeys.has(entry.mediaKey)"
+              @toggle-select="toggleSelect(entry.mediaKey)"
+              @open-context-menu="openCardContextMenu"
+            />
+          </div>
         </div>
-      </section>
+      </div>
 
       <!-- 底部分页切换与每页数量控制 -->
       <div
@@ -183,16 +244,80 @@
         </div>
       </div>
     </div>
+
+    <!-- 底部悬浮批量整理操作栏 -->
+    <div
+      v-if="selectionMode && selectedFiles.length > 0"
+      class="ui-z-elevated pointer-events-none fixed right-0 bottom-16 left-[calc(var(--sider-width)+var(--rail2-width,0px))] flex justify-center px-4"
+    >
+      <div class="ui-glass-panel pointer-events-auto flex flex-wrap items-center gap-2 rounded-full px-4 py-2 shadow-xl">
+        <span class="px-1 text-xs text-[#F4F4F5] tabular-nums">
+          已选 <strong>{{ selectedMediaKeys.size }}</strong> 部 · {{ selectedFiles.length }} 个文件
+        </span>
+        <Button
+          size="xs"
+          color="primary"
+          class="gap-1 rounded-full"
+          @click="handleBatchMove"
+        >
+          <Icon :name="I.MOVE" class="text-xs" />
+          <span>批量移动</span>
+        </Button>
+        <Button
+          size="xs"
+          variant="soft"
+          class="gap-1 rounded-full"
+          @click="handleBatchTag"
+        >
+          <Icon :name="I.TAG" class="text-xs" />
+          <span>批量打标签</span>
+        </Button>
+        <Button
+          size="xs"
+          variant="soft"
+          class="gap-1 rounded-full"
+          @click="handleBatchStar"
+        >
+          <Icon :name="I.STAR" class="text-xs" />
+          <span>批量星标</span>
+        </Button>
+        <Button
+          size="xs"
+          color="error"
+          variant="soft"
+          class="gap-1 rounded-full"
+          @click="handleBatchDelete"
+        >
+          <Icon :name="I.DELETE" class="text-xs" />
+          <span>批量删除</span>
+        </Button>
+      </div>
+    </div>
+    <!-- 共享作品右键菜单 -->
+    <ActionMenu
+      aria-label="作品操作"
+      :groups="cardMenuGroups"
+      :open="cardMenuOpen"
+      :position="cardMenuPosition"
+      @update:open="cardMenuOpen = $event"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import type { PaginationLabels } from '@115master/ui'
-import { Button, Empty, Pagination, Progress, StatusFeedback } from '@115master/ui'
+import type { ActionMenuGroup, PaginationLabels } from '@115master/ui'
+import type { LibraryEntry } from '@/utils/mediaIndex'
+import { ActionMenu, Button, Empty, Pagination, Progress, StatusFeedback } from '@115master/ui'
+import { useWindowVirtualizer } from '@tanstack/vue-virtual'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, h, nextTick, onActivated, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAppDialog } from '@/app/dialog'
+import { useToast } from '@/components'
 import { I, Icon } from '@/icons'
+import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
+import { actionIcon } from '@/utils/action'
 import { errorFeedback } from '@/utils/errorFeedback'
 import PosterCard from './PosterCard.vue'
 import {
@@ -201,13 +326,29 @@ import {
   WALL_PAGE_SIZE_OPTIONS,
 } from './wallPagination'
 
+const router = useRouter()
 const store = useMediaLibraryStore()
+const dialog = useAppDialog()
+const toast = useToast()
+const fileActions = useLibraryFileActions()
 const trackRef = ref<HTMLElement>()
+const virtualContainerRef = ref<HTMLElement>()
 const containerWidth = shallowRef(960)
+const virtualScrollMargin = shallowRef(0)
+const selectionMode = shallowRef(false)
+const selectedMediaKeys = reactive(new Set<string>())
+const cardMenuOpen = shallowRef(false)
+const cardMenuPosition = shallowRef({ x: 0, y: 0 })
+const activeMenuEntry = shallowRef<LibraryEntry | null>(null)
 
 const entries = computed(() => store.filteredEntries)
 const pagedEntries = computed(() =>
   sliceWallPage(entries.value, store.wallPage, store.wallPageSize),
+)
+const selectedFiles = computed(() =>
+  entries.value
+    .filter(entry => selectedMediaKeys.has(entry.mediaKey))
+    .flatMap(entry => entry.files),
 )
 
 const paginationLabels: PaginationLabels = {
@@ -256,10 +397,169 @@ const sections = computed(() =>
   }),
 )
 
+interface VirtualWallRow {
+  type: 'header' | 'cards'
+  key: string
+  title?: string
+  count?: number
+  badge?: string
+  entries?: LibraryEntry[]
+}
+
+const virtualRows = computed<VirtualWallRow[]>(() => {
+  const colCount = Math.max(1, columns.value)
+  const rows: VirtualWallRow[] = []
+
+  for (const section of sections.value) {
+    if (section.title) {
+      rows.push({
+        type: 'header',
+        key: `${store.wallPage}:hdr:${section.key}`,
+        title: section.title,
+        count: section.count,
+        badge: section.badge,
+      })
+    }
+    for (let i = 0; i < section.entries.length; i += colCount) {
+      const slice = section.entries.slice(i, i + colCount)
+      rows.push({
+        type: 'cards',
+        key: `${store.wallPage}:row:${section.key}:${slice[0]?.mediaKey ?? i}`,
+        entries: slice,
+      })
+    }
+  }
+  return rows
+})
+
+const estimatedCardRowHeight = computed(() => {
+  const colCount = Math.max(1, columns.value)
+  const totalGap = gap.value * Math.max(0, colCount - 1)
+  const cardWidth = Math.max(120, (containerWidth.value - totalGap) / colCount)
+  const innerWidth = Math.max(100, cardWidth - 16)
+  const coverHeight = effectiveAspectMode.value === 'portrait'
+    ? innerWidth * 1.5
+    : innerWidth * (2 / 3)
+  return Math.round(coverHeight + 132 + gap.value)
+})
+
+const rowVirtualizer = useWindowVirtualizer(computed(() => ({
+  count: virtualRows.value.length,
+  estimateSize: index => virtualRows.value[index]?.type === 'header' ? 48 : estimatedCardRowHeight.value,
+  overscan: 3,
+  scrollMargin: virtualScrollMargin.value,
+  getItemKey: index => virtualRows.value[index]?.key ?? index,
+})))
+
+const virtualItems = computed(() => rowVirtualizer.value.getVirtualItems())
+
+function measureRow(el: Element | null) {
+  if (el)
+    rowVirtualizer.value.measureElement(el)
+}
+
 function updateMetrics() {
   if (!trackRef.value)
     return
   containerWidth.value = trackRef.value.clientWidth || window.innerWidth
+  if (virtualContainerRef.value) {
+    const rect = virtualContainerRef.value.getBoundingClientRect()
+    virtualScrollMargin.value = Math.max(0, Math.round(rect.top + window.scrollY))
+  }
+}
+
+async function editCardMediaNote(entry: LibraryEntry) {
+  const currentNote = store.getMediaNote(entry.mediaKey)
+  const displayTitle = currentNote || entry.meta?.title || entry.externalId || entry.files[0]?.name || ''
+  const draft = ref(currentNote)
+  const syncToDrive = ref(true)
+  const confirmed = await dialog.confirm({
+    title: '编辑片名备注',
+    confirmText: '保存',
+    cancelText: '取消',
+    content: () => h('div', { class: 'flex flex-col gap-2.5 py-1 text-sm' }, [
+      h('p', { class: 'text-base-content/75 line-clamp-2 text-xs' }, displayTitle),
+      h('input', {
+        type: 'text',
+        class: 'input input-sm input-bordered w-full rounded-xl',
+        placeholder: '输入片名备注，留空即清除',
+        value: draft.value,
+        autofocus: true,
+        onInput: (event: Event) => {
+          draft.value = (event.target as HTMLInputElement).value
+        },
+      }),
+      h('label', { class: 'flex cursor-pointer items-center gap-2 text-xs text-base-content/75' }, [
+        h('input', {
+          type: 'checkbox',
+          class: 'checkbox checkbox-xs border-white/25 checked:border-zinc-200 checked:bg-zinc-200 checked:text-zinc-950',
+          checked: syncToDrive.value,
+          onChange: (event: Event) => {
+            syncToDrive.value = (event.target as HTMLInputElement).checked
+          },
+        }),
+        h('span', '同时写入 115 文件原生备注（自动保留打点数据）'),
+      ]),
+    ]),
+  })
+  if (!confirmed)
+    return
+  const res = await store.setMediaNote(entry.mediaKey, draft.value, {
+    syncToDriveFileIds: syncToDrive.value ? entry.files.map(file => file.fid) : [],
+  })
+  if (res.truncated)
+    toast.warning('本地备注已保存，但超出 115 文件备注长度上限未能同步远端')
+  else if (res.failedCount > 0)
+    toast.warning('本地备注已保存，部分文件同步 115 备注失败')
+  else if (syncToDrive.value && res.syncedCount > 0)
+    toast.success('已保存片名备注并同步至 115 文件备注')
+  else
+    toast.success(draft.value.trim() ? '已保存片名备注' : '已清除片名备注')
+}
+
+const baseCardMenuGroups = fileActions.buildFileMenuGroups(
+  () => activeMenuEntry.value?.files[0],
+  {
+    onPlay: () => {
+      const pickCode = activeMenuEntry.value?.files[0]?.pickCode
+      if (pickCode)
+        store.openPlayerOverlay(pickCode)
+    },
+    onOpenDetail: () => {
+      const mediaKey = activeMenuEntry.value?.mediaKey
+      if (mediaKey)
+        void router.push({ name: 'library-detail', params: { mediaKey } })
+    },
+    onChangeCover: () => {
+      const mediaKey = activeMenuEntry.value?.mediaKey
+      if (mediaKey)
+        store.openCoverPicker(mediaKey)
+    },
+  },
+)
+
+const cardMenuGroups = computed<ActionMenuGroup[]>(() => {
+  const entry = activeMenuEntry.value
+  const currentNote = entry ? store.getMediaNote(entry.mediaKey) : ''
+  const [first, ...rest] = baseCardMenuGroups
+  const noteItem = {
+    id: 'edit-media-note',
+    label: currentNote ? '编辑片名备注' : '添加片名备注',
+    leading: actionIcon(I.DOCUMENT),
+    onSelect: () => {
+      if (entry)
+        void editCardMediaNote(entry)
+    },
+  }
+  return first ? [[...first, noteItem], ...rest] : [[noteItem], ...rest]
+})
+
+function openCardContextMenu(event: MouseEvent, entry: LibraryEntry) {
+  if (!entry.files[0])
+    return
+  activeMenuEntry.value = entry
+  cardMenuPosition.value = { x: event.clientX, y: event.clientY }
+  cardMenuOpen.value = true
 }
 
 function scrollToTop() {
@@ -287,6 +587,53 @@ function handleMobilePageChange(event: Event) {
   handlePageChange(value)
 }
 
+function toggleSelect(mediaKey: string) {
+  if (selectedMediaKeys.has(mediaKey))
+    selectedMediaKeys.delete(mediaKey)
+  else
+    selectedMediaKeys.add(mediaKey)
+}
+
+function selectCurrentPage() {
+  for (const entry of pagedEntries.value)
+    selectedMediaKeys.add(entry.mediaKey)
+}
+
+function clearSelection() {
+  selectedMediaKeys.clear()
+}
+
+function exitSelectionMode() {
+  selectionMode.value = false
+  selectedMediaKeys.clear()
+}
+
+async function handleBatchMove() {
+  const moved = await fileActions.moveFilesBatch(selectedFiles.value)
+  if (moved)
+    exitSelectionMode()
+}
+
+async function handleBatchTag() {
+  await fileActions.tagFilesBatch(selectedFiles.value)
+}
+
+async function handleBatchStar() {
+  const starred = await fileActions.starFilesBatch(selectedFiles.value, true)
+  if (starred)
+    exitSelectionMode()
+}
+
+async function handleBatchDelete() {
+  const deleted = await fileActions.deleteFilesBatch(selectedFiles.value)
+  if (deleted)
+    exitSelectionMode()
+}
+
+watch(() => store.filter.view, () => {
+  exitSelectionMode()
+})
+
 let activePageKeys = new Set<string>()
 
 watch(
@@ -302,8 +649,19 @@ watch(
   { immediate: true },
 )
 
+watch(
+  () => virtualRows.value.length,
+  () => {
+    void nextTick().then(updateMetrics)
+  },
+)
+
 onMounted(() => {
   updateMetrics()
+})
+
+onActivated(() => {
+  void nextTick().then(updateMetrics)
 })
 
 onUnmounted(() => {

@@ -124,4 +124,35 @@ describe('rankSubtitlesByRelevance', () => {
 
     expect(ranked.map(subtitle => subtitle.id)).toContain('built-in')
   })
+
+  it('同番号同条件优先简体与双语中文，其次繁体中文', () => {
+    const subtitles = [
+      createSubtitle('cht', 'SSIS-001.繁中', undefined, { srclang: 'zh-TW', source: 'Thunder' }),
+      createSubtitle('chs', 'SSIS-001.简体双语', undefined, { srclang: 'zh-CN', source: 'Thunder' }),
+    ]
+
+    const ranked = rankSubtitlesByRelevance(subtitles, 'SSIS-001.mp4', 'SSIS-001')
+    expect(ranked.map(subtitle => subtitle.id)).toEqual(['chs', 'cht'])
+  })
+
+  it('同语言与来源时优先 ASS/SSA 格式高于 SRT', () => {
+    const subtitles = [
+      createSubtitle('srt', 'SSIS-002.简体', undefined, { format: 'srt', source: 'Thunder' }),
+      createSubtitle('ass', 'SSIS-002.简体', undefined, { format: 'ass', source: 'Thunder' }),
+    ]
+
+    const ranked = rankSubtitlesByRelevance(subtitles, 'SSIS-002.mp4', 'SSIS-002')
+    expect(ranked.map(subtitle => subtitle.id)).toEqual(['ass', 'srt'])
+  })
+
+  it('来源可信度分级并去除跨来源重复字幕', () => {
+    const subtitles = [
+      createSubtitle('cat', 'SSIS-003.zh', undefined, { source: 'Subtitle Cat' }),
+      createSubtitle('thunder', 'SSIS-003.zh', undefined, { source: 'Thunder' }),
+      createSubtitle('avsub', 'SSIS-003.zh', undefined, { source: 'AVSubtitles' }),
+    ]
+
+    const ranked = rankSubtitlesByRelevance(subtitles, 'SSIS-003.mp4', 'SSIS-003')
+    expect(ranked.map(subtitle => subtitle.id)).toEqual(['avsub'])
+  })
 })

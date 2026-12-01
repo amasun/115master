@@ -51,6 +51,7 @@ import {
   DEFAULT_LIBRARY_AD_MATCH_MODE,
   DEFAULT_LIBRARY_AD_MAX_DURATION_SEC,
   DEFAULT_LIBRARY_AD_MAX_SIZE_MB,
+  invalidatePosterThumbMemoryCache,
   isAdLibraryEntry,
   loadVideoIndexSnapshot,
   MANUAL_AV_BINDINGS_STORAGE_KEY,
@@ -1344,6 +1345,25 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     await persistVideosSnapshot()
   }
 
+  async function applyMovedFiles(moves: Array<{ fid: string, targetCid: string }>) {
+    if (moves.length === 0)
+      return
+    const moveMap = new Map(moves.map(item => [item.fid, item.targetCid]))
+    let changed = false
+    const next = videos.value.map((video) => {
+      const targetCid = moveMap.get(video.fid)
+      if (!targetCid || video.cid === targetCid)
+        return video
+      changed = true
+      return { ...video, cid: targetCid }
+    })
+    if (!changed)
+      return
+    videos.value = next
+    rebuildEntries()
+    await persistVideosSnapshot()
+  }
+
   async function applyFilesDelete(fids: string[]) {
     if (fids.length === 0)
       return
@@ -1659,6 +1679,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     const nextKeys = new Set(customCoverKeys.value)
     nextKeys.add(mediaKey)
     customCoverKeys.value = nextKeys
+    invalidatePosterThumbMemoryCache(mediaKey)
     bumpCustomCoverVersion(mediaKey)
   }
 
@@ -1667,6 +1688,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     const nextKeys = new Set(customCoverKeys.value)
     nextKeys.delete(mediaKey)
     customCoverKeys.value = nextKeys
+    invalidatePosterThumbMemoryCache(mediaKey)
     bumpCustomCoverVersion(mediaKey)
   }
 
@@ -1869,6 +1891,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     applyFileLabels,
     applyFileRename,
     applyFileMove,
+    applyMovedFiles,
     applyFileDelete,
     applyFilesDelete,
     isActorHidden,

@@ -113,6 +113,90 @@ export function useLibraryFileActions() {
     return true
   }
 
+  async function moveFilesBatch(files: LibraryFileItem[]): Promise<boolean> {
+    if (files.length === 0)
+      return false
+    const defaultCid = files[0]?.cid || '0'
+    const res = await moveAction.moveBatch(defaultCid, files.map(toDriveFileItem))
+    if (!res.success || !res.pid)
+      return false
+    await store.applyMovedFiles(files.map(file => ({ fid: file.fid, targetCid: res.pid })))
+    toast.success(`已移动 ${files.length} 个文件到目标目录`)
+    return true
+  }
+
+  async function tagFilesBatch(files: LibraryFileItem[]): Promise<void> {
+    if (files.length === 0)
+      return
+    await tagAction.tagBatch(files.map(toDriveFileItem), {
+      onApplied: async (applied) => {
+        for (const change of applied) {
+          const labels: IndexedVideoLabel[] = change.labelIds.map((id) => {
+            const found = tagStore.tags.find(tag => tag.id === id)
+            return {
+              id,
+              name: found?.name ?? id,
+              ...(found?.color ? { color: found.color } : {}),
+            }
+          })
+          await store.applyFileLabels(change.fileId, labels)
+        }
+        toast.success(`已为 ${applied.length} 个文件更新标签`)
+      },
+    })
+  }
+
+  async function starFilesBatch(files: LibraryFileItem[], nextStar = true): Promise<boolean> {
+    if (files.length === 0)
+      return false
+    const ok = await fileAction.starBatch(files.map(toDriveFileItem))
+    if (!ok)
+      return false
+    for (const file of files)
+      await store.applyFileStar(file.fid, nextStar)
+    toast.success(nextStar ? `已星标 ${files.length} 个文件` : `已取消 ${files.length} 个星标`)
+    return true
+  }
+
+  async function deleteFilesBatch(files: LibraryFileItem[]): Promise<boolean> {
+    if (files.length === 0)
+      return false
+    const deleteEmptyParent = ref(false)
+    const confirmed = await dialog.confirm({
+      title: '批量删除文件',
+      confirmText: `移入回收站 (${files.length})`,
+      cancelText: '取消',
+      content: () => h('div', { class: 'flex flex-col gap-2 py-1 text-sm' }, [
+        h('p', `确定将选中的 ${files.length} 个文件移入 115 回收站吗？`),
+        h('label', { class: 'flex cursor-pointer items-center gap-2 text-xs text-base-content/75' }, [
+          h('input', {
+            type: 'checkbox',
+            class: 'checkbox checkbox-xs border-white/25 checked:border-zinc-200 checked:bg-zinc-200 checked:text-zinc-950',
+            checked: deleteEmptyParent.value,
+            onChange: (event: Event) => {
+              deleteEmptyParent.value = (event.target as HTMLInputElement).checked
+            },
+          }),
+          h('span', '同时安全删除空/独立父目录'),
+        ]),
+      ]),
+    })
+    if (!confirmed)
+      return false
+
+    const result = await safeDeleteFiles(files, {
+      deleteEmptyParent: deleteEmptyParent.value,
+      allIndexedVideos: store.videos,
+    })
+    if (result.deletedFileIds.length > 0)
+      await store.applyFilesDelete(result.deletedFileIds)
+    if (result.failedFileIds.length > 0)
+      toast.warning(`已删除 ${result.deletedFileIds.length} 个，失败 ${result.failedFileIds.length} 个`)
+    else
+      toast.success(`已将 ${result.deletedFileIds.length} 个文件移入回收站`)
+    return result.deletedFileIds.length > 0
+  }
+
   async function deleteFile(file: LibraryFileItem, hooks?: LibraryFileActionHooks): Promise<boolean> {
     const deleteEmptyParent = ref(false)
     const confirmed = await dialog.confirm({
@@ -299,6 +383,10 @@ export function useLibraryFileActions() {
     generateEd2k,
     renameFile,
     moveFile,
+    moveFilesBatch,
+    tagFilesBatch,
+    starFilesBatch,
+    deleteFilesBatch,
     deleteFile,
     openNativeFolder,
     buildFileMenuGroups,

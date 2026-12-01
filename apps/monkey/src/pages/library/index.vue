@@ -27,7 +27,11 @@
           @toggle-filters="handleToggleFilters"
         />
         <FilterBar v-if="isWall" :visible="showFilters" />
-        <RouterView />
+        <RouterView v-slot="{ Component }">
+          <KeepAlive :include="['LibraryWall', 'LibraryActors']">
+            <component :is="Component" />
+          </KeepAlive>
+        </RouterView>
       </Main>
     </Layout>
     <MediaImagePickerDialog />

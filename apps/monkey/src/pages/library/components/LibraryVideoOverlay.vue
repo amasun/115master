@@ -18,11 +18,11 @@
       @click="store.closePlayerOverlay()"
     >
       <div
-        class="library-video-overlay-shell flex w-full flex-col"
+        class="video-cinema-shell flex w-full flex-col"
         :class="[
           isExpanded
-            ? 'library-video-overlay-shell--expanded gap-0'
-            : ['gap-2.5', { 'library-video-overlay-shell--playlist': preferences.showPlaylist }],
+            ? 'video-cinema-shell--expanded gap-0'
+            : ['gap-2.5', { 'video-cinema-shell--playlist': preferences.showPlaylist }],
           isFullscreen && 'h-full',
         ]"
         @click.stop
@@ -67,11 +67,9 @@
         </div>
 
         <div
-          class="library-video-overlay-card bg-base-100 relative w-full overflow-hidden"
+          class="video-cinema-card bg-base-100 relative w-full"
           :class="[
-            isExpanded
-              ? 'rounded-none border-0 shadow-none'
-              : 'rounded-2xl border border-white/10 shadow-2xl',
+            isExpanded && 'video-cinema-card--expanded',
             isFullscreen && 'h-full',
           ]"
         >
@@ -94,6 +92,7 @@ import { computed, defineAsyncComponent, onUnmounted, shallowRef, watch } from '
 import { I, Icon } from '@/icons'
 import { usePreferences } from '@/pages/video/data/usePreferences'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
+import '@/pages/video/styles/cinemaStage.css'
 
 const VideoPage = defineAsyncComponent(() => import('@/pages/video/index.vue'))
 
@@ -208,27 +207,7 @@ onUnmounted(() => {
   }
 }
 
-.library-video-overlay-shell {
-  max-width: var(--overlay-player-w);
-  transition: max-width 220ms var(--ui-ease-move);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .library-video-overlay-shell {
-    transition-duration: 0ms;
-  }
-}
-
-/* 播放列表打开时外壳加宽一个面板宽度（22rem），播放器尺寸保持不变 */
-.library-video-overlay-shell--playlist {
-  max-width: min(calc(100vw - var(--overlay-px)), calc(var(--overlay-player-w) + 22rem));
-}
-
 .library-video-overlay--expanded {
   padding: 0;
-}
-
-.library-video-overlay-shell--expanded {
-  max-width: none;
 }
 </style>

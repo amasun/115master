@@ -13,24 +13,35 @@
 
 <script setup lang="ts">
 import { useTitle } from '@vueuse/core'
-import { nextTick, onMounted } from 'vue'
+import { nextTick, onActivated, onMounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import ActorProfileRail from './components/ActorProfileRail.vue'
 import PosterGrid from './components/PosterGrid.vue'
 
+defineOptions({ name: 'LibraryWall' })
+
 useTitle('影视库 · 115Master Fusion')
 
 const store = useMediaLibraryStore()
 
-onMounted(async () => {
-  await store.init()
+function restoreScroll() {
   if (store.scrollTop > 0) {
-    await nextTick()
-    requestAnimationFrame(() => {
-      window.scrollTo({ top: store.scrollTop, behavior: 'auto' })
+    void nextTick().then(() => {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: store.scrollTop, behavior: 'auto' })
+      })
     })
   }
+}
+
+onMounted(async () => {
+  await store.init()
+  restoreScroll()
+})
+
+onActivated(() => {
+  restoreScroll()
 })
 
 onBeforeRouteLeave(() => {

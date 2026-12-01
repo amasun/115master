@@ -1,6 +1,6 @@
 # 融合 SubtitleFinder 字幕匹配
 
-Status: needs-triage
+Status: resolved
 
 ## 背景
 

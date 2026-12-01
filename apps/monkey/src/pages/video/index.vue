@@ -1,6 +1,7 @@
 <template>
   <div
     data-video-page
+    data-theme="dark"
     :data-theatre="preferences.theatre"
     :data-fullscreen="isFullscreen"
     :class="[
@@ -19,177 +20,185 @@
       ]"
     >
       <div
-        data-app-video-player
-        data-video-player-shell
-        :class="[
-          styles.player.container,
-          !isViewportFill && (props.overlay ? styles.player.containerOverlay : styles.player.containerStandalone),
-          isViewportFill && (props.overlay ? styles.player.containerOverlayTheatre : styles.player.containerTheatre),
+        class="flex w-full items-stretch" :class="[
+          !props.overlay && 'video-cinema-shell video-cinema-card bg-black',
+          !props.overlay && !isViewportFill && sm && preferences.showPlaylist && 'video-cinema-shell--playlist',
+          !props.overlay && isViewportFill && 'video-cinema-shell--expanded video-cinema-card--expanded h-screen',
         ]"
       >
-        <!-- 视频播放器 -->
-        <XPlayer
-          ref="xplayerRef"
-          v-model:show-playlist="preferences.showPlaylist"
-          v-model:theatre="preferences.theatre"
-          v-model:volume="preferences.volume"
-          v-model:muted="preferences.muted"
-          v-model:playback-rate="preferences.playbackRate"
-          v-model:quality="preferences.quality"
-          v-model:auto-load-thumbnails="preferences.autoLoadThumbnails"
-          v-model:disabled-h-d-r="preferences.disabledHDR"
-          v-model:thumbnails-sampling-interval="
-            preferences.thumbnailsSamplingInterval
-          "
-          v-model:auto-play="preferences.autoPlay"
-          v-model:auto-load-subtitle="preferences.autoLoadSubtitle"
-          v-model:shortcuts-preference="preferences.shortcutsPreference"
-          v-model:long-press-playback-rate="preferences.longPressPlaybackRate"
-          v-model:seek-seconds="preferences.seekSeconds"
-          v-model:high-speed-seek-seconds="preferences.highSpeedSeekSeconds"
-          v-model:percentage-seek="preferences.percentageSeek"
-          :class="[styles.player.video]"
-          :style="{
-            aspectRatio,
-          }"
-          :sources="DataVideoSources.list"
-          :subtitles="DataSubtitles.state"
-          :last-time="DataHistory.lastTime.value"
-          :subtitles-loading="DataSubtitles.isLoading"
-          :subtitles-ready="DataSubtitles.isReady"
-          :shortcuts-ext="extShortcuts"
-          :has-previous="hasPrevious"
-          :has-next="hasNext"
-          :on-thumbnail-request="onThumbnailRequest"
-          :on-subtitle-change="handleSubtitleChange"
-          :on-timeupdate="handleTimeupdate"
-          :on-seeking="handleSeek"
-          :on-seeked="handleSeek"
-          :on-canplay="handleStartAutoBuffer"
-          :on-ended="handleVideoEnded"
-          :markers="DataMarkers.markers.value"
-          :marker-storage-mode="DataMarkers.storageMode.value"
-          @play-previous="playPrevious"
-          @play-next="playNext"
-          @marker-add="DataMarkers.add"
-          @marker-update="DataMarkers.update"
-          @marker-remove="DataMarkers.remove"
+        <div
+          data-app-video-player
+          data-video-player-shell
+          :class="[
+            styles.player.container,
+            !isViewportFill && (props.overlay ? styles.player.containerOverlay : styles.player.containerStandalone),
+            isViewportFill && (props.overlay ? styles.player.containerOverlayTheatre : styles.player.containerTheatre),
+          ]"
         >
-          <template #headerLeft="{ ctx }">
-            <HeaderInfo
-              :file-info="DataFileInfo"
-              :playlist="DataPlaylist"
-              :ctx="ctx"
-            >
-              <FileActionMenu :actions="FileActions" :ctx="ctx" />
-            </HeaderInfo>
-          </template>
-          <template #headerRight="{ ctx }">
-            <div class="flex items-center gap-1.5">
-              <div v-if="isWindows && DataFileInfo.isReady" class="x-player-header-group">
-                <!-- Windows MPV 播放按钮 -->
-                <Button
-                  variant="ghost"
-                  shape="circle"
-                  :class="styles.controls.btn.root"
-                  :title="getActionNameTip(ctx, 'MPV 播放', 'playWithMPV')"
-                  @click="handleLocalPlay('mpv')"
-                >
-                  <Icon
-                    :name="I.WINDOW"
-                    :class="styles.controls.btn.icon"
-                  />
-                </Button>
-              </div>
-
-              <div v-if="isMac && DataFileInfo.isReady" class="x-player-header-group">
-                <!-- IINA 播放按钮 -->
-                <Button
-                  variant="ghost"
-                  shape="circle"
-                  :class="styles.controls.btn.root"
-                  :title="getActionNameTip(ctx, 'IINA 播放', 'playWithIINA')"
-                  @click="handleLocalPlay('iina')"
-                >
-                  <img
-                    :class="styles.controls.iinaIcon"
-                    :src="iinaIcon"
-                    alt="IINA"
+          <!-- 视频播放器 -->
+          <XPlayer
+            ref="xplayerRef"
+            v-model:show-playlist="preferences.showPlaylist"
+            v-model:theatre="preferences.theatre"
+            v-model:volume="preferences.volume"
+            v-model:muted="preferences.muted"
+            v-model:playback-rate="preferences.playbackRate"
+            v-model:quality="preferences.quality"
+            v-model:auto-load-thumbnails="preferences.autoLoadThumbnails"
+            v-model:disabled-h-d-r="preferences.disabledHDR"
+            v-model:thumbnails-sampling-interval="
+              preferences.thumbnailsSamplingInterval
+            "
+            v-model:auto-play="preferences.autoPlay"
+            v-model:auto-load-subtitle="preferences.autoLoadSubtitle"
+            v-model:shortcuts-preference="preferences.shortcutsPreference"
+            v-model:long-press-playback-rate="preferences.longPressPlaybackRate"
+            v-model:seek-seconds="preferences.seekSeconds"
+            v-model:high-speed-seek-seconds="preferences.highSpeedSeekSeconds"
+            v-model:percentage-seek="preferences.percentageSeek"
+            :class="[styles.player.video]"
+            :style="{
+              aspectRatio,
+            }"
+            :sources="DataVideoSources.list"
+            :subtitles="DataSubtitles.state"
+            :last-time="DataHistory.lastTime.value"
+            :subtitles-loading="DataSubtitles.isLoading"
+            :subtitles-ready="DataSubtitles.isReady"
+            :shortcuts-ext="extShortcuts"
+            :has-previous="hasPrevious"
+            :has-next="hasNext"
+            :on-thumbnail-request="onThumbnailRequest"
+            :on-subtitle-change="handleSubtitleChange"
+            :on-timeupdate="handleTimeupdate"
+            :on-seeking="handleSeek"
+            :on-seeked="handleSeek"
+            :on-canplay="handleStartAutoBuffer"
+            :on-ended="handleVideoEnded"
+            :markers="DataMarkers.markers.value"
+            :marker-storage-mode="DataMarkers.storageMode.value"
+            @play-previous="playPrevious"
+            @play-next="playNext"
+            @marker-add="DataMarkers.add"
+            @marker-update="DataMarkers.update"
+            @marker-remove="DataMarkers.remove"
+          >
+            <template #headerLeft="{ ctx }">
+              <HeaderInfo
+                :file-info="DataFileInfo"
+                :playlist="DataPlaylist"
+                :ctx="ctx"
+              >
+                <FileActionMenu :actions="FileActions" :ctx="ctx" />
+              </HeaderInfo>
+            </template>
+            <template #headerRight="{ ctx }">
+              <div class="flex items-center gap-1.5">
+                <div v-if="isWindows && DataFileInfo.isReady" class="x-player-header-group">
+                  <!-- Windows MPV 播放按钮 -->
+                  <Button
+                    variant="ghost"
+                    shape="circle"
+                    :class="styles.controls.btn.root"
+                    :title="getActionNameTip(ctx, 'MPV 播放', 'playWithMPV')"
+                    @click="handleLocalPlay('mpv')"
                   >
-                </Button>
-              </div>
+                    <Icon
+                      :name="I.WINDOW"
+                      :class="styles.controls.btn.icon"
+                    />
+                  </Button>
+                </div>
 
-              <div class="x-player-header-group">
-                <!-- 播放列表切换按钮 -->
-                <Button
-                  variant="ghost"
-                  shape="circle"
-                  :class="styles.controls.btn.root"
-                  aria-label="播放列表"
-                  data-app-playlist-trigger
-                  :title="getActionNameTip(ctx, '播放列表', 'toggleShowSider')"
-                  @click="togglePlaylist"
-                >
-                  <Icon
-                    :name="I.PLAYLIST"
-                    :class="styles.controls.btn.icon"
-                  />
-                </Button>
-              </div>
+                <div v-if="isMac && DataFileInfo.isReady" class="x-player-header-group">
+                  <!-- IINA 播放按钮 -->
+                  <Button
+                    variant="ghost"
+                    shape="circle"
+                    :class="styles.controls.btn.root"
+                    :title="getActionNameTip(ctx, 'IINA 播放', 'playWithIINA')"
+                    @click="handleLocalPlay('iina')"
+                  >
+                    <img
+                      :class="styles.controls.iinaIcon"
+                      :src="iinaIcon"
+                      alt="IINA"
+                    >
+                  </Button>
+                </div>
 
-              <div v-if="props.overlay" class="x-player-header-group">
-                <!-- 独立页打开 -->
-                <Button
-                  variant="ghost"
-                  shape="circle"
-                  :class="styles.controls.btn.root"
-                  aria-label="独立页打开"
-                  title="在独立播放页打开"
-                  @click="openStandalonePlayer"
-                >
-                  <Icon
-                    :name="I.EXPORT"
-                    :class="styles.controls.btn.icon"
-                  />
-                </Button>
-                <!-- 关闭浮窗播放器 -->
-                <Button
-                  variant="ghost"
-                  shape="circle"
-                  :class="styles.controls.btn.root"
-                  aria-label="关闭播放器"
-                  title="关闭并返回影院 (Esc)"
-                  @click="emit('close')"
-                >
-                  <Icon
-                    :name="I.CLOSE"
-                    :class="styles.controls.btn.icon"
-                  />
-                </Button>
+                <div class="x-player-header-group">
+                  <!-- 播放列表切换按钮 -->
+                  <Button
+                    variant="ghost"
+                    shape="circle"
+                    :class="styles.controls.btn.root"
+                    aria-label="播放列表"
+                    data-app-playlist-trigger
+                    :title="getActionNameTip(ctx, '播放列表', 'toggleShowSider')"
+                    @click="togglePlaylist"
+                  >
+                    <Icon
+                      :name="I.PLAYLIST"
+                      :class="styles.controls.btn.icon"
+                    />
+                  </Button>
+                </div>
+
+                <div v-if="props.overlay" class="x-player-header-group">
+                  <!-- 独立页打开 -->
+                  <Button
+                    variant="ghost"
+                    shape="circle"
+                    :class="styles.controls.btn.root"
+                    aria-label="独立页打开"
+                    title="在独立播放页打开"
+                    @click="openStandalonePlayer"
+                  >
+                    <Icon
+                      :name="I.EXPORT"
+                      :class="styles.controls.btn.icon"
+                    />
+                  </Button>
+                  <!-- 关闭浮窗播放器 -->
+                  <Button
+                    variant="ghost"
+                    shape="circle"
+                    :class="styles.controls.btn.root"
+                    aria-label="关闭播放器"
+                    title="关闭并返回影院 (Esc)"
+                    @click="emit('close')"
+                  >
+                    <Icon
+                      :name="I.CLOSE"
+                      :class="styles.controls.btn.icon"
+                    />
+                  </Button>
+                </div>
               </div>
+            </template>
+          </XPlayer>
+        </div>
+
+        <!-- 桌面端：内联侧边播放列表（压缩画面宽度，不遮挡画面） -->
+        <Transition name="app-playlist-side">
+          <aside
+            v-if="sm && preferences.showPlaylist"
+            :class="styles.playlistSide"
+            data-app-playlist-side
+            data-app-xplayer-shortcuts
+          >
+            <div :class="styles.playlistSideInner">
+              <Playlist
+                :pick-code="params.pickCode.value"
+                :playlist="DataPlaylist"
+                @play="handleChangeVideo"
+                @close="handleClosePlaylist"
+              />
             </div>
-          </template>
-        </XPlayer>
+          </aside>
+        </Transition>
       </div>
-
-      <!-- 桌面端：内联侧边播放列表（压缩画面宽度，不遮挡画面） -->
-      <Transition name="app-playlist-side">
-        <aside
-          v-if="sm && preferences.showPlaylist"
-          :class="styles.playlistSide"
-          data-app-playlist-side
-          data-app-xplayer-shortcuts
-        >
-          <div :class="styles.playlistSideInner">
-            <Playlist
-              :pick-code="params.pickCode.value"
-              :playlist="DataPlaylist"
-              @play="handleChangeVideo"
-              @close="handleClosePlaylist"
-            />
-          </div>
-        </aside>
-      </Transition>
     </div>
 
     <!-- 页面下方内容 -->
@@ -270,6 +279,7 @@ import { usePreferences } from './data/usePreferences'
 import { useDataSubtitles } from './data/useSubtitlesData'
 import { useDataThumbnails } from './data/useThumbnails'
 import { useDataVideoSources } from './data/useVideoSource'
+import './styles/cinemaStage.css'
 
 const props = defineProps<{
   pickCode?: string
@@ -287,7 +297,7 @@ const styles = clsx({
   container: {
     main: [
       'flex flex-col items-center',
-      'bg-base-100 text-base-content',
+      'text-base-content bg-black',
       'relative',
     ],
     mainStandalone: 'min-h-screen gap-5',
@@ -296,14 +306,14 @@ const styles = clsx({
     mainFullscreen: 'h-screen min-h-0 gap-0 overflow-hidden bg-black',
     pageMain: [
       'relative flex w-full items-center justify-center overflow-hidden',
-      'bg-base-100',
+      'bg-black',
     ],
-    pageMainStandalone: 'min-h-screen px-4 py-6 sm:px-8',
+    pageMainStandalone: 'min-h-screen bg-black px-2 py-5 sm:px-5 sm:py-6',
     pageMainOverlay: 'min-h-0 w-full bg-black p-0',
     pageMainTheatre: 'h-screen min-h-0 bg-black p-0!',
     pageMainOverlayTheatre: 'h-dvh min-h-0 w-full bg-black p-0!',
-    pageFlow: 'bg-base-100 flex w-full flex-col gap-8 px-6 py-8 xl:px-36',
-    pageFlowOverlay: 'bg-base-100 flex w-full flex-col gap-6 px-5 py-5 sm:px-8 sm:py-6',
+    pageFlow: 'flex w-full flex-col gap-8 bg-black px-6 py-8 xl:px-36',
+    pageFlowOverlay: 'flex w-full flex-col gap-6 bg-[#121215] px-5 py-5 sm:px-8 sm:py-6',
   },
   // 播放器样式
   player: {
@@ -311,7 +321,7 @@ const styles = clsx({
       'relative flex aspect-video min-w-0 flex-1',
       'items-center justify-center overflow-hidden',
     ],
-    containerStandalone: 'max-w-[calc((100vh-3rem)*16/9)] rounded-lg',
+    containerStandalone: 'aspect-video max-w-none rounded-none',
     containerOverlay: 'aspect-video max-w-none rounded-none',
     containerTheatre: '[aspect-ratio:auto] h-screen max-w-none rounded-none',
     containerOverlayTheatre: '[aspect-ratio:auto] h-dvh max-w-none rounded-none',
@@ -321,7 +331,7 @@ const styles = clsx({
   // 并避免宽度过渡期间内部排版重排
   playlistSide: [
     'relative hidden max-h-screen min-h-0 w-[22rem] shrink-0 self-stretch overflow-hidden',
-    'border-base-content/10 bg-base-100 sm:block sm:border-l',
+    'border-white/10 bg-[#121215] sm:block sm:border-l',
   ],
   playlistSideInner: 'absolute inset-y-0 left-0 w-[22rem] overflow-hidden',
   // 控制样式

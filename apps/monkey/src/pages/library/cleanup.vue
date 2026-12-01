@@ -35,6 +35,18 @@
             {{ allJunkItems.length }}
           </span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'organize'"
+          class="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition-colors"
+          :class="activeTab === 'organize'
+            ? 'bg-primary text-primary-content font-medium shadow-xs'
+            : 'text-base-content/70 hover:text-base-content'"
+          @click="activeTab = 'organize'"
+        >
+          <span>文件整理</span>
+        </button>
       </div>
 
       <p class="text-base-content/55 text-xs">
@@ -744,9 +756,78 @@
       </div>
     </section>
 
+    <!-- Tab 3: 文件整理使用方法说明 -->
+    <section v-if="activeTab === 'organize'" class="flex flex-col gap-4">
+      <div class="rounded-2xl border border-white/[0.06] bg-[#18181B] p-5">
+        <h2 class="text-base font-semibold text-[#F4F4F5]">
+          如何在影视库中批量整理与移动文件
+        </h2>
+        <p class="mt-1 text-xs leading-relaxed text-[#A1A1AA]">
+          文件整理依托各菜单的海报墙多选与筛选能力完成，可先精准筛选目标作品再统一执行批量移动、打标签、星标或删除。
+        </p>
+
+        <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div class="rounded-xl border border-white/[0.06] bg-[#121215] p-4">
+            <div class="text-xs font-semibold text-[#B6F508]">
+              1. 在其他菜单中筛选文件
+            </div>
+            <p class="mt-1.5 text-xs leading-relaxed text-[#A1A1AA]">
+              前往「番号影视」「院线影视」「演员」「星标收藏」「标签」或自建栏目，结合顶部搜索与筛选栏（年份、片商、题材、标签、刮削状态等）定位目标作品。
+            </p>
+          </div>
+
+          <div class="rounded-xl border border-white/[0.06] bg-[#121215] p-4">
+            <div class="text-xs font-semibold text-[#B6F508]">
+              2. 开启海报墙多选
+            </div>
+            <p class="mt-1.5 text-xs leading-relaxed text-[#A1A1AA]">
+              点击海报墙右上角的「多选」按钮进入多选模式，点击作品卡片勾选要处理的作品，也支持「全选当前页」或「取消全选」。
+            </p>
+          </div>
+
+          <div class="rounded-xl border border-white/[0.06] bg-[#121215] p-4">
+            <div class="text-xs font-semibold text-[#B6F508]">
+              3. 批量移动、删除或其他操作
+            </div>
+            <p class="mt-1.5 text-xs leading-relaxed text-[#A1A1AA]">
+              选中至少 1 部作品后，底部操作栏支持一键<strong>批量移动</strong>到指定网盘目录、<strong>批量打标签</strong>、<strong>批量星标</strong>或<strong>批量移入回收站</strong>，操作结果实时同步本地片库。
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            color="primary"
+            class="rounded-full"
+            @click="goToLibraryView('all')"
+          >
+            前往番号影视
+          </Button>
+          <Button
+            v-if="store.enableCinemaLibrary"
+            size="sm"
+            variant="soft"
+            class="rounded-full"
+            @click="goToLibraryView('cinema')"
+          >
+            前往院线影视
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="rounded-full"
+            @click="goToLibraryView('starred')"
+          >
+            前往星标收藏
+          </Button>
+        </div>
+      </div>
+    </section>
+
     <!-- 底部悬浮批量清理操作栏 -->
     <div
-      v-if="deleting || activeSelectedCount > 0"
+      v-if="deleting || (activeTab !== 'organize' && activeSelectedCount > 0)"
       class="ui-z-elevated pointer-events-none fixed right-0 bottom-16 left-[calc(var(--sider-width)+var(--rail2-width,0px))] flex justify-center px-4"
     >
       <div
@@ -880,7 +961,13 @@ const dialog = useAppDialog()
 const toast = useToast()
 const folderPaths = useFolderPathLabels()
 
-const activeTab = ref<'duplicates' | 'junk'>(route.query.tab === 'junk' ? 'junk' : 'duplicates')
+const activeTab = ref<'duplicates' | 'junk' | 'organize'>(
+  route.query.tab === 'junk'
+    ? 'junk'
+    : route.query.tab === 'organize'
+      ? 'organize'
+      : 'duplicates',
+)
 const dupFilterKind = ref<'all' | DuplicateKind>('all')
 const dupSortBy = ref<'reclaimable_desc' | 'size_desc' | 'size_asc' | 'duration_desc' | 'duration_asc' | 'count_desc'>('reclaimable_desc')
 const hideMultiPartGroups = ref(false)
@@ -1120,15 +1207,15 @@ function commitSizeDraft() {
 }
 
 watch(() => route.query.tab, (tab) => {
-  if (tab === 'junk' || tab === 'duplicates')
+  if (tab === 'junk' || tab === 'duplicates' || tab === 'organize')
     activeTab.value = tab
 })
 
 watch(activeTab, (tab) => {
   if (route.name !== 'library-cleanup')
     return
-  const currentTab = route.query.tab === 'junk' ? 'junk' : undefined
-  const targetTab = tab === 'junk' ? 'junk' : undefined
+  const currentTab = route.query.tab === 'junk' || route.query.tab === 'organize' ? route.query.tab : undefined
+  const targetTab = tab === 'junk' || tab === 'organize' ? tab : undefined
   if (currentTab === targetTab)
     return
   const nextQuery = { ...route.query }
@@ -1138,6 +1225,13 @@ watch(activeTab, (tab) => {
     delete nextQuery.tab
   void router.replace({ name: 'library-cleanup', query: nextQuery })
 })
+
+function goToLibraryView(view: 'all' | 'cinema' | 'starred') {
+  void router.push({
+    name: 'library',
+    query: view === 'all' ? undefined : { view },
+  })
+}
 
 function refreshAdVideosAsync() {
   if (adScanTimer)

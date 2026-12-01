@@ -136,100 +136,114 @@
       </Button>
     </div>
 
-    <!-- 演员头像图片墙 -->
+    <!-- 演员头像图片墙（行级虚拟滚动） -->
     <div
       v-else
-      class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+      ref="actorGridRef"
+      class="relative w-full"
+      :style="{ height: `${actorVirtualizer.getTotalSize()}px` }"
     >
-      <button
-        v-for="actor in sortedActors"
-        :key="actor.key"
-        type="button"
-        class="group bg-base-200/45 border-base-content/8 hover:border-primary/45 hover:bg-base-200/75 flex flex-col overflow-hidden rounded-2xl border text-left transition-all duration-200"
-        @click="openActorWorks(actor.name)"
-        @contextmenu.prevent="openActorMenu($event, actor)"
+      <div
+        v-for="vRow in actorVirtualItems"
+        :key="vRow.index"
+        :ref="(el) => measureActorRow(el as Element | null)"
+        :data-index="vRow.index"
+        class="absolute top-0 left-0 grid w-full gap-4 pb-4"
+        :style="{
+          gridTemplateColumns: `repeat(${actorColumns}, minmax(0, 1fr))`,
+          transform: `translateY(${vRow.start - actorVirtualizer.options.scrollMargin}px)`,
+        }"
       >
-        <div class="bg-base-300/60 relative aspect-[3/4] w-full shrink-0 overflow-hidden">
-          <img
-            v-if="getActorAvatar(actor) && !failedAvatars.has(actor.key)"
-            :src="getActorAvatar(actor)"
-            :alt="actor.name"
-            loading="lazy"
-            referrerpolicy="no-referrer"
-            class="size-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
-            @error="markAvatarFailed(actor.key)"
-          >
-          <div
-            v-else
-            class="from-base-content/10 via-base-300/80 to-base-content/5 text-base-content/45 flex size-full flex-col items-center justify-center gap-2 bg-gradient-to-br"
-          >
-            <span class="bg-base-content/10 text-base-content/75 flex size-16 items-center justify-center rounded-full text-2xl font-semibold">
-              {{ actor.name.slice(0, 1) }}
+        <button
+          v-for="actor in actorRows[vRow.index] ?? []"
+          :key="actor.key"
+          type="button"
+          class="group bg-base-200/45 border-base-content/8 hover:border-primary/45 hover:bg-base-200/75 flex flex-col overflow-hidden rounded-2xl border text-left transition-all duration-200"
+          @click="openActorWorks(actor.name)"
+          @contextmenu.prevent="openActorMenu($event, actor)"
+        >
+          <div class="bg-base-300/60 relative aspect-[3/4] w-full shrink-0 overflow-hidden">
+            <img
+              v-if="getActorAvatar(actor) && !failedAvatars.has(actor.key)"
+              :src="getActorAvatar(actor)"
+              :alt="actor.name"
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              class="size-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
+              @error="markAvatarFailed(actor.key)"
+            >
+            <div
+              v-else
+              class="from-base-content/10 via-base-300/80 to-base-content/5 text-base-content/45 flex size-full flex-col items-center justify-center gap-2 bg-gradient-to-br"
+            >
+              <span class="bg-base-content/10 text-base-content/75 flex size-16 items-center justify-center rounded-full text-2xl font-semibold">
+                {{ actor.name.slice(0, 1) }}
+              </span>
+            </div>
+
+            <!-- 右上角：收藏爱心按钮 -->
+            <button
+              type="button"
+              :title="store.isActorFavorite(actor.key) ? '取消收藏' : '收藏演员'"
+              :aria-label="store.isActorFavorite(actor.key) ? '取消收藏' : '收藏演员'"
+              :aria-pressed="store.isActorFavorite(actor.key)"
+              class="fav-icon-outline absolute top-2 right-2 z-10 inline-flex cursor-pointer items-center justify-center p-0.5 drop-shadow-sm transition-all hover:scale-110"
+              :class="store.isActorFavorite(actor.key)
+                ? 'text-rose-500 opacity-100'
+                : 'text-rose-400/80 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-rose-500'"
+              @click.stop="handleToggleFavorite(actor)"
+            >
+              <Icon :name="store.isActorFavorite(actor.key) ? I.HEART_FILL : I.HEART" size="custom" class="size-5" />
+            </button>
+
+            <!-- 左上角：有打点作品数 -->
+            <span
+              v-if="actor.markedCount > 0"
+              title="有打点的作品数"
+              class="lib-card-badge lib-card-badge-marker pointer-events-none absolute top-2 left-2"
+            >
+              <Icon :name="I.MARKER" :filled="true" size="custom" class="lib-card-badge-icon" />
+              <span>{{ actor.markedCount }}</span>
             </span>
+
+            <!-- 左下角：作品数 -->
+            <span class="lib-card-badge pointer-events-none absolute bottom-2 left-2">
+              {{ actor.count }} 部
+            </span>
+
+            <!-- 右下角：悬停更换头像 -->
+            <button
+              type="button"
+              title="更换头像"
+              aria-label="更换头像"
+              class="btn btn-circle btn-xs border-base-content/15 absolute right-2 bottom-2 border bg-black/70 text-white opacity-0 shadow-sm backdrop-blur-xs transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-black/90"
+              @click.stop="store.openAvatarPicker(actor)"
+            >
+              <Icon :name="I.RENAME" class="text-xs" />
+            </button>
           </div>
 
-          <!-- 右上角：收藏爱心按钮 -->
-          <button
-            type="button"
-            :title="store.isActorFavorite(actor.key) ? '取消收藏' : '收藏演员'"
-            :aria-label="store.isActorFavorite(actor.key) ? '取消收藏' : '收藏演员'"
-            :aria-pressed="store.isActorFavorite(actor.key)"
-            class="fav-icon-outline absolute top-2 right-2 z-10 inline-flex cursor-pointer items-center justify-center p-0.5 drop-shadow-sm transition-all hover:scale-110"
-            :class="store.isActorFavorite(actor.key)
-              ? 'text-rose-500 opacity-100'
-              : 'text-rose-400/80 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-rose-500'"
-            @click.stop="handleToggleFavorite(actor)"
-          >
-            <Icon :name="store.isActorFavorite(actor.key) ? I.HEART_FILL : I.HEART" size="custom" class="size-5" />
-          </button>
-
-          <!-- 左上角：有打点作品数 -->
-          <span
-            v-if="actor.markedCount > 0"
-            title="有打点的作品数"
-            class="lib-card-badge lib-card-badge-marker pointer-events-none absolute top-2 left-2"
-          >
-            <Icon :name="I.MARKER" :filled="true" size="custom" class="lib-card-badge-icon" />
-            <span>{{ actor.markedCount }}</span>
-          </span>
-
-          <!-- 左下角：作品数 -->
-          <span class="lib-card-badge pointer-events-none absolute bottom-2 left-2">
-            {{ actor.count }} 部
-          </span>
-
-          <!-- 右下角：悬停更换头像 -->
-          <button
-            type="button"
-            title="更换头像"
-            aria-label="更换头像"
-            class="btn btn-circle btn-xs border-base-content/15 absolute right-2 bottom-2 border bg-black/70 text-white opacity-0 shadow-sm backdrop-blur-xs transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-black/90"
-            @click.stop="store.openAvatarPicker(actor)"
-          >
-            <Icon :name="I.RENAME" class="text-xs" />
-          </button>
-        </div>
-
-        <div class="flex flex-col gap-1 p-3">
-          <h3
-            :title="actor.name"
-            class="text-base-content truncate text-sm leading-snug font-semibold"
-          >
-            {{ actor.name }}
-          </h3>
-          <p
-            v-if="store.getActorNote(actor.key)"
-            :title="store.getActorNote(actor.key)"
-            class="text-primary/85 truncate text-[11px] leading-tight"
-          >
-            {{ store.getActorNote(actor.key) }}
-          </p>
-          <div class="text-base-content/55 flex items-center justify-between gap-2 text-[11px] tabular-nums">
-            <span>{{ actor.count }} 部作品</span>
-            <span>{{ format.fileSize(actor.totalSize) }}</span>
+          <div class="flex flex-col gap-1 p-3">
+            <h3
+              :title="actor.name"
+              class="text-base-content truncate text-sm leading-snug font-semibold"
+            >
+              {{ actor.name }}
+            </h3>
+            <p
+              v-if="store.getActorNote(actor.key)"
+              :title="store.getActorNote(actor.key)"
+              class="text-primary/85 truncate text-[11px] leading-tight"
+            >
+              {{ store.getActorNote(actor.key) }}
+            </p>
+            <div class="text-base-content/55 flex items-center justify-between gap-2 text-[11px] tabular-nums">
+              <span>{{ actor.count }} 部作品</span>
+              <span>{{ format.fileSize(actor.totalSize) }}</span>
+            </div>
           </div>
-        </div>
-      </button>
+        </button>
+      </div>
     </div>
 
     <ActionMenu
@@ -247,8 +261,9 @@ import type { ActionMenuGroup } from '@115master/ui'
 import type { ActorFacetStat } from '@/utils/mediaIndex'
 import { ActionMenu, Button, Empty } from '@115master/ui'
 import { format } from '@115master/utils'
-import { useStorage, useTitle } from '@vueuse/core'
-import { computed, h, ref, shallowRef } from 'vue'
+import { useWindowVirtualizer } from '@tanstack/vue-virtual'
+import { useEventListener, useResizeObserver, useStorage, useTitle } from '@vueuse/core'
+import { computed, h, nextTick, onActivated, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
@@ -256,6 +271,8 @@ import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actionIcon } from '@/utils/action'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
+
+defineOptions({ name: 'LibraryActors' })
 
 useTitle('演员 · 影视库 · 115Master Fusion')
 
@@ -482,6 +499,81 @@ const sortedActors = computed(() => {
     return list.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
   return list.sort((a, b) => b.count - a.count || b.latestMtime - a.latestMtime || a.name.localeCompare(b.name, 'zh-CN'))
 })
+
+const actorGridRef = ref<HTMLElement>()
+const actorGridWidth = shallowRef(960)
+const actorScrollMargin = shallowRef(0)
+const viewportWidth = shallowRef(typeof window !== 'undefined' ? window.innerWidth : 1280)
+
+const actorColumns = computed(() => {
+  const w = viewportWidth.value
+  if (w >= 1280)
+    return 6
+  if (w >= 1024)
+    return 5
+  if (w >= 768)
+    return 4
+  if (w >= 640)
+    return 3
+  return 2
+})
+
+const actorRows = computed(() => {
+  const cols = actorColumns.value
+  const list = sortedActors.value
+  const rows: ActorFacetStat[][] = []
+  for (let i = 0; i < list.length; i += cols)
+    rows.push(list.slice(i, i + cols))
+  return rows
+})
+
+const estimatedActorRowHeight = computed(() => {
+  const cols = actorColumns.value
+  const cardWidth = Math.max(120, (actorGridWidth.value - 16 * (cols - 1)) / cols)
+  return Math.round(cardWidth * (4 / 3) + 84 + 16)
+})
+
+const actorVirtualizer = useWindowVirtualizer(computed(() => ({
+  count: actorRows.value.length,
+  estimateSize: () => estimatedActorRowHeight.value,
+  overscan: 3,
+  scrollMargin: actorScrollMargin.value,
+  getItemKey: index => actorRows.value[index]?.[0]?.key ?? index,
+})))
+
+const actorVirtualItems = computed(() => actorVirtualizer.value.getVirtualItems())
+
+function measureActorRow(el: Element | null) {
+  if (el)
+    actorVirtualizer.value.measureElement(el)
+}
+
+function updateActorGridMetrics() {
+  viewportWidth.value = window.innerWidth
+  if (!actorGridRef.value)
+    return
+  actorGridWidth.value = actorGridRef.value.clientWidth || window.innerWidth
+  const rect = actorGridRef.value.getBoundingClientRect()
+  actorScrollMargin.value = Math.max(0, Math.round(rect.top + window.scrollY))
+}
+
+watch(
+  () => actorRows.value.length,
+  () => {
+    void nextTick().then(updateActorGridMetrics)
+  },
+)
+
+onMounted(() => {
+  updateActorGridMetrics()
+})
+
+onActivated(() => {
+  void nextTick().then(updateActorGridMetrics)
+})
+
+useResizeObserver(actorGridRef, updateActorGridMetrics)
+useEventListener(window, 'resize', updateActorGridMetrics)
 
 function getActorAvatar(actor: ActorFacetStat): string {
   return store.getActorAvatarUrl(actor)

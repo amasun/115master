@@ -14,10 +14,106 @@ export type RankedSubtitle = Subtitle & {
 interface SubtitleRank {
   durationDeltaMs: number | null
   exactAvMatch: boolean
+  formatRank: number
   index: number
   identityRank: number
+  languageRank: number
   similarity: number
+  sourceTrustRank: number
   subtitle: Subtitle
+}
+
+/** 字幕语言优先级：简体/双语中文 > 繁体中文 > 通用中文 > 其他 */
+export function getSubtitleLanguageRank(subtitle: Pick<Subtitle, 'label' | 'srclang'>): number {
+  const lang = (subtitle.srclang ?? '').trim().toLowerCase()
+  const label = (subtitle.label ?? '').normalize('NFKC').toLowerCase()
+  const combined = `${lang} ${label}`
+
+  if (/zh[-_]?(?:cn|hans)|chs|简体|简中|简日|双语|中英|中文字幕/.test(combined))
+    return 4
+  if (/zh[-_]?(?:tw|hk|hant)|cht|繁体|繁體|繁中/.test(combined))
+    return 3
+  if (/^zh\b|\bzh\b|中文/.test(combined))
+    return 2
+  return 1
+}
+
+/** 字幕格式优先级：ASS/SSA > SRT/VTT > 其他 */
+export function getSubtitleFormatRank(format?: string | null): number {
+  const normalized = (format ?? '').trim().toLowerCase()
+  if (normalized === 'ass' || normalized === 'ssa')
+    return 3
+  if (normalized === 'srt' || normalized === 'vtt')
+    return 2
+  return 1
+}
+
+/** 字幕来源可信度：视频绑定 > AVSubtitles / 爱译网 > Thunder > 其他 */
+export function getSubtitleSourceTrustRank(
+  subtitle: Pick<Subtitle, 'source' | 'trustedForVideo'>,
+): number {
+  if (subtitle.trustedForVideo)
+    return 4
+  const source = (subtitle.source ?? '').trim().toLowerCase()
+  if (source === 'avsubtitles' || source === '爱译网')
+    return 3
+  if (source === 'thunder')
+    return 2
+  return 1
+}
+
+function normalizeSubtitleDedupeLabel(label?: string | null): string {
+  return (label ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s\-_.[\]()【】]+/g, '')
+}
+
+/** 按既定排序保留高优先级字幕，去除同 id 或同特征重复项 */
+export function dedupeRankedSubtitles<T extends Subtitle>(subtitles: T[]): T[] {
+  const result: T[] = []
+  const seenIds = new Set<string>()
+
+  for (const item of subtitles) {
+    if (item.id && seenIds.has(item.id))
+      continue
+
+    const normLabel = normalizeSubtitleDedupeLabel(item.label)
+    const normFormat = (item.format ?? '').trim().toLowerCase()
+    const langRank = getSubtitleLanguageRank(item)
+    const rawSize = item.raw?.size
+
+    const isDuplicate = result.some((existing) => {
+      if (normalizeSubtitleDedupeLabel(existing.label) !== normLabel)
+        return false
+      if ((existing.format ?? '').trim().toLowerCase() !== normFormat)
+        return false
+      if (getSubtitleLanguageRank(existing) !== langRank)
+        return false
+
+      const durA = existing.durationMs
+      const durB = item.durationMs
+      const durationClose
+        = (durA === undefined && durB === undefined)
+          || (durA !== undefined && durB !== undefined && Math.abs(durA - durB) <= 5000)
+      if (!durationClose)
+        return false
+
+      const existingSize = existing.raw?.size
+      if (rawSize !== undefined && existingSize !== undefined)
+        return rawSize === existingSize
+      return rawSize === undefined && existingSize === undefined
+    })
+
+    if (isDuplicate)
+      continue
+
+    if (item.id)
+      seenIds.add(item.id)
+    result.push(item)
+  }
+
+  return result
 }
 
 function normalizeAvIdentity(value?: string | null) {
@@ -83,13 +179,16 @@ export function rankSubtitlesByRelevance(
           ? Math.abs(videoDurationMs - Number(subtitleDurationMs))
           : null,
       exactAvMatch,
+      formatRank: getSubtitleFormatRank(subtitle.format),
       index,
       identityRank: conflict
         ? 0
         : subtitle.trustedForVideo || exactAvMatch
           ? 2
           : 1,
+      languageRank: getSubtitleLanguageRank(subtitle),
       similarity: computeSimilarity(subtitle.label, filename),
+      sourceTrustRank: getSubtitleSourceTrustRank(subtitle),
       subtitle,
     }
   }).filter(rank => rank.identityRank > 0)
@@ -113,10 +212,12 @@ export function rankSubtitlesByRelevance(
     subtitleCount: ranks.length,
   })
 
-  // 2.1 按番号、视频时长、相似度、来源质量和原始位置排序。
+  // 2.1 按番号命中、来源可信度、视频时长差、语言、格式、相似度、指纹/来源分和原始位置排序。
   ranks.sort((a, b) => {
     if (a.identityRank !== b.identityRank)
       return b.identityRank - a.identityRank
+    if (a.sourceTrustRank !== b.sourceTrustRank)
+      return b.sourceTrustRank - a.sourceTrustRank
     if (a.durationDeltaMs !== null && b.durationDeltaMs !== null) {
       if (a.durationDeltaMs !== b.durationDeltaMs)
         return a.durationDeltaMs - b.durationDeltaMs
@@ -124,6 +225,10 @@ export function rankSubtitlesByRelevance(
     else if (a.durationDeltaMs !== b.durationDeltaMs) {
       return a.durationDeltaMs === null ? 1 : -1
     }
+    if (a.languageRank !== b.languageRank)
+      return b.languageRank - a.languageRank
+    if (a.formatRank !== b.formatRank)
+      return b.formatRank - a.formatRank
     if (a.similarity !== b.similarity)
       return b.similarity - a.similarity
     if ((a.subtitle.fingerprintScore ?? 0) !== (b.subtitle.fingerprintScore ?? 0))
@@ -133,11 +238,13 @@ export function rankSubtitlesByRelevance(
     return a.index - b.index
   })
 
-  // 2.2 只把播放器需要的字幕字段和相似度传给后续流程。
-  const rankedSubtitles = ranks.map(({ similarity, subtitle }) => ({
-    ...subtitle,
-    similarity,
-  }))
+  // 2.2 去重后只把播放器需要的字幕字段和相似度传给后续流程。
+  const rankedSubtitles = dedupeRankedSubtitles(
+    ranks.map(({ similarity, subtitle }) => ({
+      ...subtitle,
+      similarity,
+    })),
+  )
   logger.info('播放器字幕排序完成', {
     firstSubtitle: rankedSubtitles[0]?.label ?? null,
     subtitleCount: rankedSubtitles.length,

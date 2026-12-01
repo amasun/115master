@@ -1,11 +1,14 @@
 <template>
   <article
     ref="cardRef"
-    class="group flex h-full cursor-pointer flex-col overflow-hidden rounded-xl bg-[#18181B] p-2 ring-1 ring-white/[0.04] transition-colors duration-200 hover:bg-[#27272A]"
+    class="group flex h-full cursor-pointer flex-col overflow-hidden rounded-xl bg-[#18181B] p-2 transition-colors duration-200 hover:bg-[#27272A]"
+    :class="selectable && selected
+      ? 'ring-2 ring-[#B6F508]'
+      : 'ring-1 ring-white/[0.04]'"
     tabindex="0"
-    @click="openDetail"
-    @contextmenu.prevent="openContextMenu"
-    @keydown.enter.prevent="openDetail"
+    @click="handleCardActivate"
+    @contextmenu.prevent="handleContextMenu"
+    @keydown.enter.prevent="handleCardActivate"
   >
     <!-- 封面区域 -->
     <div
@@ -47,8 +50,17 @@
         </span>
       </div>
 
-      <!-- 左上角：多版本/合集与打点角标 -->
+      <!-- 左上角：多选勾选框或合集/版本/打点角标 -->
       <div class="pointer-events-none absolute top-2 left-2 flex flex-wrap gap-1">
+        <span
+          v-if="selectable"
+          class="flex size-5 items-center justify-center rounded-md border text-xs font-bold shadow-sm transition-colors"
+          :class="selected
+            ? 'border-[#B6F508] bg-[#B6F508] text-[#121215]'
+            : 'border-white/40 bg-black/60 text-transparent'"
+        >
+          ✓
+        </span>
         <span
           v-if="isCollection"
           class="lib-card-badge lib-card-badge-info"
@@ -218,53 +230,40 @@
         </span>
       </div>
     </div>
-
-    <ActionMenu
-      v-if="primaryFile"
-      aria-label="作品操作"
-      :groups="menuGroups"
-      :open="menuOpen"
-      :position="menuPosition"
-      @update:open="menuOpen = $event"
-    />
   </article>
 </template>
 
 <script setup lang="ts">
-import type { ActionMenuGroup } from '@115master/ui'
 import type { LibraryEntry, PosterThumbResource } from '@/utils/mediaIndex'
-import { ActionMenu } from '@115master/ui'
 import { useIntersectionObserver } from '@vueuse/core'
-import { computed, h, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAppDialog } from '@/app/dialog'
-import { useToast } from '@/components'
 import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
-import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
-import { actionIcon } from '@/utils/action'
 import { dedupeMediaActors } from '@/utils/actressNameMatcher'
-import { dedupeEntryDisplayTags, getCoverCandidates, getUncensoredBadgeMeta, isSameFolderEpisodeGroup, loadPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
+import { dedupeEntryDisplayTags, getCoverCandidates, getUncensoredBadgeMeta, isSameFolderEpisodeGroup, loadCachedPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
 
 const props = defineProps<{
   entry: LibraryEntry
   aspectMode: 'landscape' | 'portrait'
+  selectable?: boolean
+  selected?: boolean
+}>()
+
+const emit = defineEmits<{
+  toggleSelect: []
+  openContextMenu: [event: MouseEvent, entry: LibraryEntry]
 }>()
 
 const router = useRouter()
 const store = useMediaLibraryStore()
-const dialog = useAppDialog()
-const toast = useToast()
-const fileActions = useLibraryFileActions()
 
 const cardRef = ref<HTMLElement>()
 const imgRef = ref<HTMLImageElement>()
 const hasEnteredViewport = shallowRef(typeof IntersectionObserver === 'undefined')
 const thumbUrl = shallowRef('')
 const isRightHalfPortrait = shallowRef(false)
-const menuOpen = shallowRef(false)
-const menuPosition = shallowRef({ x: 0, y: 0 })
 let activeController: AbortController | null = null
 let activeResource: PosterThumbResource | null = null
 
@@ -278,78 +277,10 @@ const displayTitle = computed(() =>
   || '未命名视频',
 )
 
-async function editMediaNote() {
-  const draft = ref(mediaNote.value)
-  const syncToDrive = ref(true)
-  const confirmed = await dialog.confirm({
-    title: '编辑片名备注',
-    confirmText: '保存',
-    cancelText: '取消',
-    content: () => h('div', { class: 'flex flex-col gap-2.5 py-1 text-sm' }, [
-      h('p', { class: 'text-base-content/75 line-clamp-2 text-xs' }, displayTitle.value),
-      h('input', {
-        type: 'text',
-        class: 'input input-sm input-bordered w-full rounded-xl',
-        placeholder: '输入片名备注，留空即清除',
-        value: draft.value,
-        autofocus: true,
-        onInput: (event: Event) => {
-          draft.value = (event.target as HTMLInputElement).value
-        },
-      }),
-      h('label', { class: 'flex cursor-pointer items-center gap-2 text-xs text-base-content/75' }, [
-        h('input', {
-          type: 'checkbox',
-          class: 'checkbox checkbox-xs border-white/25 checked:border-zinc-200 checked:bg-zinc-200 checked:text-zinc-950',
-          checked: syncToDrive.value,
-          onChange: (event: Event) => {
-            syncToDrive.value = (event.target as HTMLInputElement).checked
-          },
-        }),
-        h('span', '同时写入 115 文件原生备注（自动保留打点数据）'),
-      ]),
-    ]),
-  })
-  if (!confirmed)
-    return
-  const res = await store.setMediaNote(props.entry.mediaKey, draft.value, {
-    syncToDriveFileIds: syncToDrive.value ? props.entry.files.map(file => file.fid) : [],
-  })
-  if (res.truncated)
-    toast.warning('本地备注已保存，但超出 115 文件备注长度上限未能同步远端')
-  else if (res.failedCount > 0)
-    toast.warning('本地备注已保存，部分文件同步 115 备注失败')
-  else if (syncToDrive.value && res.syncedCount > 0)
-    toast.success('已保存片名备注并同步至 115 文件备注')
-  else
-    toast.success(draft.value.trim() ? '已保存片名备注' : '已清除片名备注')
-}
-
-const baseMenuGroups = fileActions.buildFileMenuGroups(
-  () => primaryFile.value,
-  {
-    onPlay: () => playPrimary(),
-    onOpenDetail: () => openDetail(),
-    onChangeCover: () => store.openCoverPicker(props.entry.mediaKey),
-  },
-)
-
-const menuGroups = computed<ActionMenuGroup[]>(() => {
-  const [first, ...rest] = baseMenuGroups
-  const noteItem = {
-    id: 'edit-media-note',
-    label: mediaNote.value ? '编辑片名备注' : '添加片名备注',
-    leading: actionIcon(I.DOCUMENT),
-    onSelect: () => void editMediaNote(),
-  }
-  return first ? [[...first, noteItem], ...rest] : [[noteItem], ...rest]
-})
-
-function openContextMenu(event: MouseEvent) {
+function handleContextMenu(event: MouseEvent) {
   if (!primaryFile.value)
     return
-  menuPosition.value = { x: event.clientX, y: event.clientY }
-  menuOpen.value = true
+  emit('openContextMenu', event, props.entry)
 }
 const isCollection = computed(() => props.entry.kind === 'collection')
 const uncensoredBadge = computed(() => getUncensoredBadgeMeta(props.entry.uncensoredKind))
@@ -440,7 +371,7 @@ async function refreshThumb() {
 
   const candidates = getCoverCandidates(props.entry.meta)
   try {
-    const resource = await loadPosterThumbUrl(props.entry.mediaKey, candidates, controller.signal)
+    const resource = await loadCachedPosterThumbUrl(props.entry.mediaKey, candidates, controller.signal)
     if (controller.signal.aborted || activeController !== controller) {
       resource?.dispose()
       return
@@ -496,6 +427,14 @@ onUnmounted(() => {
   store.cancelScrape(props.entry.mediaKey)
   cleanupResource()
 })
+
+function handleCardActivate() {
+  if (props.selectable) {
+    emit('toggleSelect')
+    return
+  }
+  openDetail()
+}
 
 function openDetail() {
   void router.push({
