@@ -1,6 +1,6 @@
 import type { PropType } from 'vue'
 import type { IconValue } from '@/icons'
-import type { IndexRootCategory } from '@/utils/userSettings'
+import type { IndexRootCategory, PlayerOpenMode } from '@/utils/userSettings'
 import { GM_info } from '$'
 import { format } from '@115master/utils'
 import { defineComponent, ref, shallowRef } from 'vue'
@@ -165,6 +165,7 @@ const PreferencesContent = defineComponent({
   setup(_, { emit }) {
     const mode = useDriveListMode()
     const previewCount = useUserSetting('filelistPreviewCount')
+    const playerOpenMode = useUserSetting('playerOpenMode')
     const compactAvInfo = useUserSetting('compactAvInfo')
     const playerMovieInfo = useUserSetting('enablePlayerMovieInfo')
     const syncMarkersToFileDesc = useUserSetting('syncMarkersToFileDesc')
@@ -461,6 +462,29 @@ const PreferencesContent = defineComponent({
                   onChange={event => previewCount.value = Number((event.target as HTMLSelectElement).value)}
                 >
                   {[4, 5, 6, 8].map(n => <option key={n} value={n}>{`${n} 张`}</option>)}
+                </select>
+              </label>
+
+              <label
+                class="hover:bg-base-content/[0.06] flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors"
+                for="player-open-mode"
+              >
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <Icon name={I.PLAY} size="sm" class="text-base-content shrink-0" />
+                  <div class="flex min-w-0 flex-col">
+                    <span class="text-base-content text-sm leading-5 font-medium">播放器打开方式</span>
+                    <span class="pref-text-subtle text-xs leading-4">选择在当前窗口浮窗播放或跳转到新页面播放</span>
+                  </div>
+                </div>
+                <select
+                  id="player-open-mode"
+                  aria-label="播放器打开方式"
+                  class="select select-bordered select-xs pref-input-2 w-28 shrink-0 rounded-md"
+                  value={playerOpenMode.value}
+                  onChange={event => playerOpenMode.value = (event.target as HTMLSelectElement).value as PlayerOpenMode}
+                >
+                  <option value="overlay">浮窗播放</option>
+                  <option value="newTab">新页面播放</option>
                 </select>
               </label>
 

@@ -7,6 +7,9 @@ import { appLogger } from './logger'
 /** 原生 115 目录跳转目标版本 */
 export type NativeFolderTarget = 'new' | 'legacy'
 
+/** 播放器打开方式（当前窗口浮窗 / 新页面） */
+export type PlayerOpenMode = 'overlay' | 'newTab'
+
 /** 索引与刮削目录归属分类 */
 export type IndexRootCategory = 'jav' | 'cinema'
 
@@ -51,6 +54,8 @@ export interface Settings {
   compactAvInfo: boolean
   /** 显示演员头像 */
   enableActressFaces: boolean
+  /** 播放器打开方式（浮窗播放 / 新页面播放） */
+  playerOpenMode: PlayerOpenMode
   /** 显示播放页影片详情 */
   enablePlayerMovieInfo: boolean
   /** 将播放打点同步到 115 原生文件备注 */
@@ -82,6 +87,7 @@ const DEFAULT_SETTINGS: Settings = {
   enableAvInfo: true,
   compactAvInfo: false,
   enableActressFaces: true,
+  playerOpenMode: 'overlay',
   enablePlayerMovieInfo: true,
   syncMarkersToFileDesc: true,
   enableFanzaSource: false,

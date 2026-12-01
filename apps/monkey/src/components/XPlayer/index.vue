@@ -3,7 +3,7 @@
     ref="rootRef"
     :class="[
       styles.root,
-      { [styles.fullscreen]: fullscreen.isFullscreen },
+      { [styles.fullscreen]: fullscreen.isFullscreen.value },
     ]"
   >
     <!-- SVG滤镜定义，使用v-html渲染 -->
@@ -139,7 +139,7 @@ defineSlots<{
 
 const styles = clsx({
   root: 'relative bg-black',
-  fullscreen: 'w-100vw h-100vh',
+  fullscreen: 'h-full w-full',
   container: 'relative h-full w-full overflow-hidden',
   videoPlayer: 'flex h-full w-full items-center justify-center',
   error:

@@ -2,10 +2,12 @@
   <div
     data-video-page
     :data-theatre="preferences.theatre"
+    :data-fullscreen="isFullscreen"
     :class="[
       styles.container.main,
       props.overlay ? styles.container.mainOverlay : styles.container.mainStandalone,
-      preferences.theatre && styles.container.mainTheatre,
+      isViewportFill && styles.container.mainTheatre,
+      isFullscreen && styles.container.mainFullscreen,
     ]"
   >
     <!-- 主内容区域 -->
@@ -13,7 +15,7 @@
       :class="[
         styles.container.pageMain,
         props.overlay ? styles.container.pageMainOverlay : styles.container.pageMainStandalone,
-        preferences.theatre && (props.overlay ? styles.container.pageMainOverlayTheatre : styles.container.pageMainTheatre),
+        isViewportFill && (props.overlay ? styles.container.pageMainOverlayTheatre : styles.container.pageMainTheatre),
       ]"
     >
       <div
@@ -21,8 +23,8 @@
         data-video-player-shell
         :class="[
           styles.player.container,
-          !preferences.theatre && (props.overlay ? styles.player.containerOverlay : styles.player.containerStandalone),
-          preferences.theatre && (props.overlay ? styles.player.containerOverlayTheatre : styles.player.containerTheatre),
+          !isViewportFill && (props.overlay ? styles.player.containerOverlay : styles.player.containerStandalone),
+          isViewportFill && (props.overlay ? styles.player.containerOverlayTheatre : styles.player.containerTheatre),
         ]"
       >
         <!-- 视频播放器 -->
@@ -191,7 +193,7 @@
     </div>
 
     <!-- 页面下方内容 -->
-    <div v-if="showMovieInfo" :class="props.overlay ? styles.container.pageFlowOverlay : styles.container.pageFlow">
+    <div v-if="showMovieInfo && !isFullscreen" :class="props.overlay ? styles.container.pageFlowOverlay : styles.container.pageFlow">
       <!-- 电影信息 -->
       <MovieInfo :movie-infos="DataMovieInfo" />
     </div>
@@ -231,7 +233,7 @@ import type XPlayerInstance from '@/components/XPlayer/index.vue'
 import type { Subtitle, ThumbnailRequest } from '@/components/XPlayer/types'
 import { Button, Drawer } from '@115master/ui'
 import { format } from '@115master/utils'
-import { breakpointsTailwind, useBreakpoints, useTitle } from '@vueuse/core'
+import { breakpointsTailwind, useBreakpoints, useEventListener, useTitle } from '@vueuse/core'
 import { cloneDeep } from 'lodash'
 import { computed, h, nextTick, onMounted, ref, shallowRef, toValue, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -291,6 +293,7 @@ const styles = clsx({
     mainStandalone: 'min-h-screen gap-5',
     mainOverlay: 'min-h-0 w-full gap-0',
     mainTheatre: 'w-full bg-black',
+    mainFullscreen: 'h-screen min-h-0 gap-0 overflow-hidden bg-black',
     pageMain: [
       'relative flex w-full items-center justify-center overflow-hidden',
       'bg-base-100',
@@ -298,7 +301,7 @@ const styles = clsx({
     pageMainStandalone: 'min-h-screen px-4 py-6 sm:px-8',
     pageMainOverlay: 'min-h-0 w-full bg-black p-0',
     pageMainTheatre: 'h-screen min-h-0 bg-black p-0!',
-    pageMainOverlayTheatre: 'min-h-0 w-full bg-black p-0!',
+    pageMainOverlayTheatre: 'h-dvh min-h-0 w-full bg-black p-0!',
     pageFlow: 'bg-base-100 flex w-full flex-col gap-8 px-6 py-8 xl:px-36',
     pageFlowOverlay: 'bg-base-100 flex w-full flex-col gap-6 px-5 py-5 sm:px-8 sm:py-6',
   },
@@ -311,7 +314,7 @@ const styles = clsx({
     containerStandalone: 'max-w-[calc((100vh-3rem)*16/9)] rounded-lg',
     containerOverlay: 'aspect-video max-w-none rounded-none',
     containerTheatre: '[aspect-ratio:auto] h-screen max-w-none rounded-none',
-    containerOverlayTheatre: 'aspect-video max-w-none rounded-none',
+    containerOverlayTheatre: '[aspect-ratio:auto] h-dvh max-w-none rounded-none',
     video: 'absolute m-auto h-full w-full overflow-hidden',
   },
   // 侧边播放列表面板（桌面端）：内层绝对定位锁定为父级拉伸高度，避免长列表撑高页面
@@ -337,6 +340,19 @@ const logger = appLogger.sub('Video')
 const xplayerRef = ref<InstanceType<typeof XPlayerInstance>>()
 /** 偏好设置 */
 const preferences = usePreferences()
+/** 浏览器全屏状态 */
+const isFullscreen = shallowRef(typeof document !== 'undefined' && Boolean(document.fullscreenElement))
+function updateFullscreenState() {
+  isFullscreen.value = Boolean(document.fullscreenElement)
+}
+if (typeof document !== 'undefined') {
+  useEventListener(document, 'fullscreenchange', updateFullscreenState)
+  useEventListener(document, 'webkitfullscreenchange', updateFullscreenState)
+  useEventListener(document, 'mozfullscreenchange', updateFullscreenState)
+  useEventListener(document, 'MSFullscreenChange', updateFullscreenState)
+}
+/** 是否铺满视口（全屏或剧院模式） */
+const isViewportFill = computed(() => isFullscreen.value || preferences.value.theatre)
 /** 播放页影片详情开关 */
 const showMovieInfo = useUserSetting('enablePlayerMovieInfo')
 /** 参数 */

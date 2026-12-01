@@ -78,6 +78,7 @@ import {
   syncDriveVideoIndex,
   UNGROUPED_COLLECTION_CIDS_STORAGE_KEY,
 } from '@/utils/mediaIndex'
+import { goToPlayer } from '@/utils/route'
 import { Scheduler, SchedulerError, TaskStatus } from '@/utils/scheduler'
 import { getAllCachedActorWorks } from '@/utils/superSearch'
 import {
@@ -87,6 +88,7 @@ import {
   normalizeCustomSections,
   normalizeIndexRootFolders,
   replaceIndexFoldersForCategory,
+  userSettings,
   useUserSetting,
 } from '@/utils/userSettings'
 
@@ -1579,9 +1581,17 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     imagePickerTarget.value = null
   }
 
-  function openPlayerOverlay(pickCode: string, startTime?: number) {
+  function openPlayerOverlay(
+    pickCode: string,
+    startTime?: number,
+    options?: { forceOverlay?: boolean },
+  ) {
     if (!pickCode)
       return
+    if (!options?.forceOverlay && userSettings.value.playerOpenMode === 'newTab') {
+      void goToPlayer({ pickCode }, true, startTime)
+      return
+    }
     playerOverlayPickCode.value = pickCode
     playerOverlayStartTime.value = typeof startTime === 'number' && Number.isFinite(startTime) && startTime > 0
       ? Math.floor(startTime)

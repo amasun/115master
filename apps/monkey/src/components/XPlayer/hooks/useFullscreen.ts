@@ -27,7 +27,9 @@ export function useFullscreen(ctx: PlayerContext) {
     try {
       // 请求全屏
       if (!document.fullscreenElement) {
-        window.scrollTo(0, 0)
+        if (document.body.style.overflow !== 'hidden') {
+          window.scrollTo(0, 0)
+        }
         await document.documentElement.requestFullscreen()
         prevShowPlaylist.value = showPlaylist.value
         if (showPlaylist.value) {

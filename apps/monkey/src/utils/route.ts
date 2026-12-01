@@ -11,11 +11,16 @@ const logger = appLogger.sub('Route')
  * 跳转播放器
  * @param playingVideoInfo 播放中的视频信息
  * @param isOpenInTab 是否在新的标签页中打开
+ * @param startTime 可选起始播放时间（秒）
  */
-export async function goToPlayer(playingVideoInfo: PlayingVideoInfo, isOpenInTab = false) {
+export async function goToPlayer(playingVideoInfo: PlayingVideoInfo, isOpenInTab = false, startTime?: number) {
   GM_setValue(GM_VALUE_KEY.PLAYING_VIDEO_INFO, playingVideoInfo)
 
-  const url = `https://${Share.CONSTANT.HOST_115.NORMAL}/web/lixian/master/#/video/${playingVideoInfo.pickCode}`
+  const startSec = typeof startTime === 'number' && Number.isFinite(startTime) && startTime > 0
+    ? Math.floor(startTime)
+    : undefined
+  const querySuffix = startSec ? `?t=${startSec}` : ''
+  const url = `https://${Share.CONSTANT.HOST_115.NORMAL}/web/lixian/master/#/video/${playingVideoInfo.pickCode}${querySuffix}`
   if (isOpenInTab) {
     GM_openInTab(url, {
       active: true,
@@ -41,6 +46,7 @@ export async function goToPlayer(playingVideoInfo: PlayingVideoInfo, isOpenInTab
     params: {
       pickCode: playingVideoInfo.pickCode,
     },
+    query: startSec ? { t: String(startSec) } : undefined,
   })
 
   logger.info('MASTER 播放路由加载完成', playingVideoInfo.pickCode)

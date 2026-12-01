@@ -2,19 +2,33 @@
   <Teleport to="body">
     <div
       v-if="store.playerOverlayPickCode"
+      ref="overlayRef"
       role="dialog"
       aria-modal="true"
       aria-label="浮窗播放器"
-      class="library-video-overlay ui-z-host fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/75 px-2 pb-6 backdrop-blur-sm sm:px-5 sm:pb-10"
+      :data-theatre="isTheatre"
+      :data-fullscreen="isFullscreen"
+      class="library-video-overlay ui-z-host fixed inset-0 flex items-start justify-center"
+      :class="[
+        isExpanded
+          ? 'library-video-overlay--expanded bg-black p-0'
+          : 'bg-black/75 px-2 pb-6 backdrop-blur-sm sm:px-5 sm:pb-10',
+        isFullscreen ? 'overflow-hidden' : 'overflow-y-auto',
+      ]"
       @click="store.closePlayerOverlay()"
     >
       <div
-        class="library-video-overlay-shell flex w-full flex-col gap-2.5"
-        :class="{ 'library-video-overlay-shell--playlist': preferences.showPlaylist }"
+        class="library-video-overlay-shell flex w-full flex-col"
+        :class="[
+          isExpanded
+            ? 'library-video-overlay-shell--expanded gap-0'
+            : ['gap-2.5', { 'library-video-overlay-shell--playlist': preferences.showPlaylist }],
+          isFullscreen && 'h-full',
+        ]"
         @click.stop
       >
         <div
-          v-if="overlayCode || overlayTitle"
+          v-if="!isExpanded && (overlayCode || overlayTitle)"
           class="flex items-start justify-between gap-3 px-1"
         >
           <div class="min-w-0 flex-1">
@@ -52,13 +66,21 @@
           </button>
         </div>
 
-        <div class="library-video-overlay-card bg-base-100 relative w-full overflow-hidden rounded-2xl border border-white/10 shadow-2xl">
+        <div
+          class="library-video-overlay-card bg-base-100 relative w-full overflow-hidden"
+          :class="[
+            isExpanded
+              ? 'rounded-none border-0 shadow-none'
+              : 'rounded-2xl border border-white/10 shadow-2xl',
+            isFullscreen && 'h-full',
+          ]"
+        >
           <VideoPage
             :pick-code="store.playerOverlayPickCode"
             :overlay="true"
             :start-time="store.playerOverlayStartTime ?? undefined"
             @close="store.closePlayerOverlay()"
-            @select-pick-code="code => store.openPlayerOverlay(code)"
+            @select-pick-code="code => store.openPlayerOverlay(code, undefined, { forceOverlay: true })"
           />
         </div>
       </div>
@@ -68,7 +90,7 @@
 
 <script setup lang="ts">
 import { useEventListener } from '@vueuse/core'
-import { computed, defineAsyncComponent, onUnmounted, watch } from 'vue'
+import { computed, defineAsyncComponent, onUnmounted, shallowRef, watch } from 'vue'
 import { I, Icon } from '@/icons'
 import { usePreferences } from '@/pages/video/data/usePreferences'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
@@ -76,9 +98,24 @@ import { useMediaLibraryStore } from '@/store/mediaLibrary'
 const VideoPage = defineAsyncComponent(() => import('@/pages/video/index.vue'))
 
 const store = useMediaLibraryStore()
-/** 与视频页共享同一份偏好存储，联动播放列表开合状态 */
+/** 与视频页共享同一份偏好存储，联动播放列表开合与剧院模式状态 */
 const preferences = usePreferences()
+const overlayRef = shallowRef<HTMLElement | null>(null)
+const isFullscreen = shallowRef(typeof document !== 'undefined' && Boolean(document.fullscreenElement))
+const isTheatre = computed(() => preferences.value.theatre)
+const isExpanded = computed(() => isFullscreen.value || isTheatre.value)
 let previousBodyOverflow: string | null = null
+
+function updateFullscreenState() {
+  isFullscreen.value = Boolean(document.fullscreenElement)
+}
+
+if (typeof document !== 'undefined') {
+  useEventListener(document, 'fullscreenchange', updateFullscreenState)
+  useEventListener(document, 'webkitfullscreenchange', updateFullscreenState)
+  useEventListener(document, 'mozfullscreenchange', updateFullscreenState)
+  useEventListener(document, 'MSFullscreenChange', updateFullscreenState)
+}
 
 const activeEntry = computed(() => {
   const pickCode = store.playerOverlayPickCode
@@ -127,10 +164,19 @@ watch(
       }
       return
     }
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {})
+    }
     restoreBodyOverflow()
   },
   { immediate: true },
 )
+
+watch(isExpanded, (expanded) => {
+  if (expanded && overlayRef.value) {
+    overlayRef.value.scrollTop = 0
+  }
+})
 
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (!store.playerOverlayPickCode || event.key !== 'Escape')
@@ -141,6 +187,9 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 })
 
 onUnmounted(() => {
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {})
+  }
   restoreBodyOverflow()
 })
 </script>
@@ -173,5 +222,13 @@ onUnmounted(() => {
 /* 播放列表打开时外壳加宽一个面板宽度（22rem），播放器尺寸保持不变 */
 .library-video-overlay-shell--playlist {
   max-width: min(calc(100vw - var(--overlay-px)), calc(var(--overlay-player-w) + 22rem));
+}
+
+.library-video-overlay--expanded {
+  padding: 0;
+}
+
+.library-video-overlay-shell--expanded {
+  max-width: none;
 }
 </style>

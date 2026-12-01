@@ -673,6 +673,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { openIndexFolderPicker } from '@/components/IndexFolderPicker'
 import { MASTER_BASE_URL } from '@/constants'
 import { I, Icon } from '@/icons'
+import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actressFaceDB } from '@/utils/actressFaceDB'
 import { drive115 } from '@/utils/drive115Instance'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
@@ -692,6 +693,7 @@ import {
   buildNativeFolderUrl,
   getConfiguredIndexRootCids,
   normalizeIndexRootFolders,
+  userSettings,
   useUserSetting,
 } from '@/utils/userSettings'
 
@@ -1316,13 +1318,32 @@ function isMasterApp(): boolean {
   return window.location.pathname.startsWith(new URL(MASTER_BASE_URL).pathname)
 }
 
+async function openVideoByPreference(pickCode: string) {
+  if (userSettings.value.playerOpenMode === 'newTab') {
+    await goToPlayer({ pickCode }, true)
+    return
+  }
+
+  if (isMasterApp() && window.location.hash.startsWith('#/library')) {
+    try {
+      useMediaLibraryStore().openPlayerOverlay(pickCode)
+      return
+    }
+    catch {
+      // 非 Pinia 挂载上下文中回退路由跳转
+    }
+  }
+
+  await goToPlayer({ pickCode }, !isMasterApp())
+}
+
 async function playVideo(video: IndexedVideo) {
-  await goToPlayer({ pickCode: video.pickCode }, !isMasterApp())
+  await openVideoByPreference(video.pickCode)
   emit('close')
 }
 
 async function playNativeItem(pickCode: string) {
-  await goToPlayer({ pickCode }, !isMasterApp())
+  await openVideoByPreference(pickCode)
   emit('close')
 }
 
