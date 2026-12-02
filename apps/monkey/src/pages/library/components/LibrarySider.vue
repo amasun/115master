@@ -7,8 +7,9 @@
         class="flex items-center gap-2 no-underline"
         @click="store.setTagRailOpen(false)"
       >
-        <LogoWordmark role="img" aria-label="115Master" class="h-7 w-auto text-[#F4F4F5]" />
-        <span class="rounded-md border border-[#B6F508]/20 bg-[#B6F508]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#B6F508]">影视库</span>
+        <LogoMark aria-hidden="true" class="size-7 shrink-0 text-[#F4F4F5]" />
+        <span class="text-[17px] leading-none font-bold tracking-tight text-[#F4F4F5]">115Master</span>
+        <span class="rounded bg-[#FF9000] px-1.5 py-0.5 text-[11px] leading-none font-bold text-[#000000]">影视库</span>
       </RouterLink>
     </div>
 
@@ -256,7 +257,7 @@ import type { CustomScrapeMode } from '@/utils/userSettings'
 import { ActionMenu, Button } from '@115master/ui'
 import { computed, h, shallowRef } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import LogoWordmark from '@/assets/logo-wordmark-inline.svg?component'
+import LogoMark from '@/assets/logo-mark.svg?component'
 import { useToast } from '@/components'
 import { useCloudDownloadAction } from '@/hooks/useDriveAction/useCloudDownloadAction'
 import { I, Icon } from '@/icons'

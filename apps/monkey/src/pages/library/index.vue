@@ -85,6 +85,8 @@ watch(
     if (name !== 'library') {
       if (store.tagRailOpen)
         store.setTagRailOpen(false)
+      if (store.wallSelectionMode)
+        store.setWallSelectionMode(false)
       return
     }
     const rawTags = Array.isArray(tags) ? tags[0] : tags

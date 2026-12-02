@@ -79,50 +79,6 @@
 
     <!-- 分页海报网格 -->
     <div v-else ref="trackRef" class="flex w-full flex-col gap-6">
-      <!-- 多选整理工具条 -->
-      <div class="flex flex-wrap items-center justify-end gap-2">
-        <template v-if="selectionMode">
-          <span class="text-xs text-[#A1A1AA] tabular-nums">
-            已选 {{ selectedMediaKeys.size }} 部（{{ selectedFiles.length }} 个文件）
-          </span>
-          <Button
-            variant="ghost"
-            size="xs"
-            class="rounded-full"
-            @click="selectCurrentPage"
-          >
-            全选当前页
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            class="rounded-full"
-            :disabled="selectedMediaKeys.size === 0"
-            @click="clearSelection"
-          >
-            取消全选
-          </Button>
-          <Button
-            variant="soft"
-            size="xs"
-            class="rounded-full"
-            @click="exitSelectionMode"
-          >
-            退出多选
-          </Button>
-        </template>
-        <Button
-          v-else
-          variant="ghost"
-          size="xs"
-          class="gap-1.5 rounded-full"
-          @click="selectionMode = true"
-        >
-          <Icon :name="I.SELECT_ALL" class="text-sm" />
-          <span>多选</span>
-        </Button>
-      </div>
-
       <div
         ref="virtualContainerRef"
         class="relative w-full"
@@ -176,7 +132,7 @@
               :key="entry.mediaKey"
               :entry="entry"
               :aspect-mode="effectiveAspectMode"
-              :selectable="selectionMode"
+              :selectable="store.wallSelectionMode"
               :selected="selectedMediaKeys.has(entry.mediaKey)"
               @toggle-select="toggleSelect(entry.mediaKey)"
               @open-context-menu="openCardContextMenu"
@@ -247,7 +203,7 @@
 
     <!-- 底部悬浮批量整理操作栏 -->
     <div
-      v-if="selectionMode && selectedFiles.length > 0"
+      v-if="store.wallSelectionMode"
       class="ui-z-elevated pointer-events-none fixed right-0 bottom-16 left-[calc(var(--sider-width)+var(--rail2-width,0px))] flex justify-center px-4"
     >
       <div class="ui-glass-panel pointer-events-auto flex flex-wrap items-center gap-2 rounded-full px-4 py-2 shadow-xl">
@@ -255,9 +211,28 @@
           已选 <strong>{{ selectedMediaKeys.size }}</strong> 部 · {{ selectedFiles.length }} 个文件
         </span>
         <Button
+          variant="ghost"
+          size="xs"
+          class="rounded-full"
+          @click="selectCurrentPage"
+        >
+          全选当前页
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          class="rounded-full"
+          :disabled="selectedMediaKeys.size === 0"
+          @click="clearSelection"
+        >
+          取消全选
+        </Button>
+        <span class="h-4 w-px bg-white/10" aria-hidden="true" />
+        <Button
           size="xs"
           color="primary"
           class="gap-1 rounded-full"
+          :disabled="selectedFiles.length === 0"
           @click="handleBatchMove"
         >
           <Icon :name="I.MOVE" class="text-xs" />
@@ -267,6 +242,7 @@
           size="xs"
           variant="soft"
           class="gap-1 rounded-full"
+          :disabled="selectedFiles.length === 0"
           @click="handleBatchTag"
         >
           <Icon :name="I.TAG" class="text-xs" />
@@ -276,6 +252,7 @@
           size="xs"
           variant="soft"
           class="gap-1 rounded-full"
+          :disabled="selectedFiles.length === 0"
           @click="handleBatchStar"
         >
           <Icon :name="I.STAR" class="text-xs" />
@@ -286,10 +263,19 @@
           color="error"
           variant="soft"
           class="gap-1 rounded-full"
+          :disabled="selectedFiles.length === 0"
           @click="handleBatchDelete"
         >
           <Icon :name="I.DELETE" class="text-xs" />
           <span>批量删除</span>
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          class="rounded-full"
+          @click="exitSelectionMode"
+        >
+          退出
         </Button>
       </div>
     </div>
@@ -335,7 +321,6 @@ const trackRef = ref<HTMLElement>()
 const virtualContainerRef = ref<HTMLElement>()
 const containerWidth = shallowRef(960)
 const virtualScrollMargin = shallowRef(0)
-const selectionMode = shallowRef(false)
 const selectedMediaKeys = reactive(new Set<string>())
 const cardMenuOpen = shallowRef(false)
 const cardMenuPosition = shallowRef({ x: 0, y: 0 })
@@ -604,7 +589,7 @@ function clearSelection() {
 }
 
 function exitSelectionMode() {
-  selectionMode.value = false
+  store.setWallSelectionMode(false)
   selectedMediaKeys.clear()
 }
 
@@ -629,6 +614,11 @@ async function handleBatchDelete() {
   if (deleted)
     exitSelectionMode()
 }
+
+watch(() => store.wallSelectionMode, (active) => {
+  if (!active)
+    selectedMediaKeys.clear()
+})
 
 watch(() => store.filter.view, () => {
   exitSelectionMode()

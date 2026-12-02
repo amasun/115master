@@ -20,10 +20,10 @@
 
         <div class="rounded-xl border border-white/[0.06] bg-[#121215] p-4">
           <div class="text-xs font-semibold text-[#B6F508]">
-            2. 开启海报墙多选
+            2. 开启批量操作
           </div>
           <p class="mt-1.5 text-xs leading-relaxed text-[#A1A1AA]">
-            点击海报墙右上角的「多选」按钮进入多选模式，点击作品卡片勾选要处理的作品，也支持「全选当前页」或「取消全选」。
+            点击顶部栏右侧的「批量操作」按钮进入批量操作模式，点击作品卡片勾选要处理的作品，底部操作栏支持「全选当前页」或「取消全选」。
           </p>
         </div>
 

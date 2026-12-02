@@ -149,6 +149,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   })
   const scrollTop = shallowRef(0)
   const tagRailOpen = ref(false)
+  const wallSelectionMode = shallowRef(false)
   const actorAvatars = shallowRef<Record<string, string>>({})
   const customCoverKeys = shallowRef<Set<string>>(new Set())
   const customCoverVersions = shallowRef<Record<string, number>>({})
@@ -483,9 +484,19 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     tagRailOpen.value = !tagRailOpen.value
   }
 
+  function setWallSelectionMode(active: boolean) {
+    wallSelectionMode.value = active
+  }
+
+  function toggleWallSelectionMode() {
+    wallSelectionMode.value = !wallSelectionMode.value
+  }
+
   function setView(view: LibraryView) {
     const prevView = filter.view
     filter.view = view
+    if (view !== prevView)
+      wallSelectionMode.value = false
     if (view === 'cinema' || prevView === 'cinema' || view.startsWith('section:')) {
       filter.actor = undefined
       filter.keyword = ''
@@ -759,6 +770,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     syncMediaNoteFromDrive,
     scrollTop,
     tagRailOpen,
+    wallSelectionMode,
     actorAvatars,
     customCoverKeys,
     customCoverVersions,
@@ -828,6 +840,8 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     selectUncensoredKind,
     setTagRailOpen,
     toggleTagRail,
+    setWallSelectionMode,
+    toggleWallSelectionMode,
     setView,
     resetSubFilters,
     resetFilters,

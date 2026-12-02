@@ -212,6 +212,25 @@
         </Button>
       </Tooltip>
 
+      <!-- 批量操作 -->
+      <Tooltip
+        v-if="!isActors && !isCleanup && !isDetail"
+        :content="store.wallSelectionMode ? '退出批量操作' : '批量操作'"
+      >
+        <Button
+          variant="glass-floating"
+          size="sm"
+          class="gap-1.5 rounded-full px-3 text-xs"
+          :class="store.wallSelectionMode ? 'bg-[#B6F508]/10 text-[#B6F508] ring-1 ring-[#B6F508]/50' : ''"
+          :disabled="!store.wallSelectionMode && store.filteredEntries.length === 0"
+          :aria-pressed="store.wallSelectionMode"
+          @click="store.toggleWallSelectionMode()"
+        >
+          <Icon :name="I.SELECT_ALL" class="text-sm" />
+          <span>{{ store.wallSelectionMode ? '退出批量' : '批量操作' }}</span>
+        </Button>
+      </Tooltip>
+
       <!-- 常驻目录 / 栏目配置入口 -->
       <Tooltip
         v-if="!isActors && !isCleanup && !isDetail && headerFolderAction"
