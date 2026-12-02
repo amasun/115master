@@ -146,11 +146,11 @@
       <div
         v-for="vRow in actorVirtualItems"
         :key="vRow.index"
-        :ref="(el) => measureActorRow(el as Element | null)"
         :data-index="vRow.index"
         class="absolute top-0 left-0 grid w-full gap-4 pb-4"
         :style="{
           gridTemplateColumns: `repeat(${actorColumns}, minmax(0, 1fr))`,
+          height: `${estimatedActorRowHeight}px`,
           transform: `translateY(${vRow.start - actorVirtualizer.options.scrollMargin}px)`,
         }"
       >
@@ -158,7 +158,7 @@
           v-for="actor in actorRows[vRow.index] ?? []"
           :key="actor.key"
           type="button"
-          class="group bg-base-200/45 border-base-content/8 hover:border-primary/45 hover:bg-base-200/75 flex flex-col overflow-hidden rounded-2xl border text-left transition-all duration-200"
+          class="group bg-base-200/45 border-base-content/8 hover:border-primary/45 hover:bg-base-200/75 flex h-full flex-col overflow-hidden rounded-2xl border text-left transition-all duration-200"
           @click="openActorWorks(actor.name)"
           @contextmenu.prevent="openActorMenu($event, actor)"
         >
@@ -274,7 +274,7 @@ import { normalizeActressName } from '@/utils/actressNameMatcher'
 
 defineOptions({ name: 'LibraryActors' })
 
-useTitle('演员 · 影视库 · 115Master Fusion')
+const pageTitle = useTitle('演员 · 影视库 · 115Master Fusion')
 
 type ActorSortBy = 'count' | 'recent' | 'name'
 type ActorTab = 'female' | 'male' | 'favorite' | 'hidden'
@@ -530,23 +530,22 @@ const actorRows = computed(() => {
 const estimatedActorRowHeight = computed(() => {
   const cols = actorColumns.value
   const cardWidth = Math.max(120, (actorGridWidth.value - 16 * (cols - 1)) / cols)
-  return Math.round(cardWidth * (4 / 3) + 84 + 16)
+  return Math.round(cardWidth * (4 / 3) + 96 + 16)
 })
 
 const actorVirtualizer = useWindowVirtualizer(computed(() => ({
   count: actorRows.value.length,
   estimateSize: () => estimatedActorRowHeight.value,
-  overscan: 3,
+  overscan: 1,
   scrollMargin: actorScrollMargin.value,
-  getItemKey: index => actorRows.value[index]?.[0]?.key ?? index,
+  getItemKey: index => index,
 })))
 
 const actorVirtualItems = computed(() => actorVirtualizer.value.getVirtualItems())
 
-function measureActorRow(el: Element | null) {
-  if (el)
-    actorVirtualizer.value.measureElement(el)
-}
+watch(estimatedActorRowHeight, () => {
+  actorVirtualizer.value.measure()
+})
 
 function updateActorGridMetrics() {
   viewportWidth.value = window.innerWidth
@@ -569,6 +568,7 @@ onMounted(() => {
 })
 
 onActivated(() => {
+  pageTitle.value = '演员 · 影视库 · 115Master Fusion'
   void nextTick().then(updateActorGridMetrics)
 })
 

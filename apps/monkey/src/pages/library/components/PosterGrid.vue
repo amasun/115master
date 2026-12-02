@@ -131,7 +131,6 @@
         <div
           v-for="vRow in virtualItems"
           :key="String(vRow.key)"
-          :ref="(el) => measureRow(el as Element | null)"
           :data-index="vRow.index"
           class="absolute top-0 left-0 w-full"
           :style="{
@@ -168,6 +167,7 @@
             :style="{
               gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
               gap: `${gap}px`,
+              height: `${estimatedCardRowHeight}px`,
               paddingBottom: `${gap}px`,
             }"
           >
@@ -440,23 +440,23 @@ const estimatedCardRowHeight = computed(() => {
   const coverHeight = effectiveAspectMode.value === 'portrait'
     ? innerWidth * 1.5
     : innerWidth * (2 / 3)
-  return Math.round(coverHeight + 132 + gap.value)
+  const metaHeight = store.filter.view === 'cinema' ? 128 : 150
+  return Math.round(coverHeight + metaHeight + gap.value)
 })
 
 const rowVirtualizer = useWindowVirtualizer(computed(() => ({
   count: virtualRows.value.length,
   estimateSize: index => virtualRows.value[index]?.type === 'header' ? 48 : estimatedCardRowHeight.value,
-  overscan: 3,
+  overscan: 1,
   scrollMargin: virtualScrollMargin.value,
-  getItemKey: index => virtualRows.value[index]?.key ?? index,
+  getItemKey: index => `${virtualRows.value[index]?.type ?? 'row'}-${index}`,
 })))
 
 const virtualItems = computed(() => rowVirtualizer.value.getVirtualItems())
 
-function measureRow(el: Element | null) {
-  if (el)
-    rowVirtualizer.value.measureElement(el)
-}
+watch(estimatedCardRowHeight, () => {
+  rowVirtualizer.value.measure()
+})
 
 function updateMetrics() {
   if (!trackRef.value)

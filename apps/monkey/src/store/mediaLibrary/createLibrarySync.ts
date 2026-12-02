@@ -1,0 +1,445 @@
+import type { Ref, ShallowRef } from 'vue'
+import type { MarkerDoc } from '@/utils/markers/types'
+import type {
+  IndexedVideo,
+  IndexProgress,
+  LibraryEntry,
+  LibraryFilterState,
+  UnifiedMediaMeta,
+} from '@/utils/mediaIndex'
+import type { ActorWorksCacheEntry } from '@/utils/superSearch'
+import type { IndexRootCategory, IndexRootFolder, normalizeCustomSections as normalizeCustomSectionsFn } from '@/utils/userSettings'
+import { openCustomSectionDialog } from '@/components/CustomSectionDialog'
+import { openIndexFolderPicker } from '@/components/IndexFolderPicker'
+import { markerStore } from '@/utils/cache/markerStore'
+import {
+  loadVideoIndexSnapshot,
+  MANUAL_AV_BINDINGS_STORAGE_KEY,
+  NATIVE_DELETE_SYNC_STORAGE_KEY,
+  readActiveScrapeMissKeys,
+  readAllCachedCinemaMeta,
+  readAllCachedJavMeta,
+  readAllCustomMediaKeys,
+  requestPersistentStorage,
+  sanitizeManualAvBindings,
+  syncDriveVideoIndex,
+} from '@/utils/mediaIndex'
+import { getAllCachedActorWorks } from '@/utils/superSearch'
+import {
+  buildRootScanPlan,
+  getIndexFoldersByCategory,
+  normalizeCustomSections,
+  normalizeIndexRootFolders,
+  replaceIndexFoldersForCategory,
+} from '@/utils/userSettings'
+
+export interface LibrarySyncContext {
+  initialized: ShallowRef<boolean>
+  initializing: ShallowRef<boolean>
+  indexing: ShallowRef<boolean>
+  indexProgress: ShallowRef<IndexProgress>
+  indexError: ShallowRef<unknown>
+  lastIndexedAt: ShallowRef<number>
+  snapshotMeta: ShallowRef<{
+    rootCids: string[]
+    lastFullSyncAt: number
+    lastSyncAt: number
+  }>
+  videos: ShallowRef<IndexedVideo[]>
+  metaMap: ShallowRef<Map<string, UnifiedMediaMeta>>
+  actorWorks: ShallowRef<ActorWorksCacheEntry[]>
+  markerDocs: ShallowRef<Record<string, MarkerDoc>>
+  entries: ShallowRef<LibraryEntry[]>
+  filter: LibraryFilterState
+  indexRootFolders: Ref<IndexRootFolder[]>
+  enableCinemaLibrary: Ref<boolean>
+  customSections: Ref<ReturnType<typeof normalizeCustomSectionsFn>>
+  manualAvBindings: Ref<Record<string, string>>
+  missedScrapeKeys: ShallowRef<Set<string>>
+  customCoverKeys: ShallowRef<Set<string>>
+  customAvatarUrls: ShallowRef<Record<string, string>>
+  rebuildEntries: (options?: { preserveDuplicates?: boolean }) => void
+  enqueueScrape: (mediaKey: string) => void
+  logger: { error: (...args: unknown[]) => void }
+}
+
+export function createLibrarySync(ctx: LibrarySyncContext) {
+  let initPromise: Promise<void> | null = null
+  let syncController: AbortController | null = null
+  let offlineSyncTimer: ReturnType<typeof setTimeout> | null = null
+  let offlineSyncToken = 0
+  let nativeDeleteListenerInstalled = false
+
+  async function loadAllCachedMeta(): Promise<Map<string, UnifiedMediaMeta>> {
+    const [javMeta, cinemaMeta] = await Promise.all([
+      readAllCachedJavMeta(),
+      readAllCachedCinemaMeta(),
+    ])
+    const merged = new Map(javMeta)
+    cinemaMeta.forEach((meta, key) => {
+      merged.set(key, meta)
+    })
+    return merged
+  }
+
+  async function syncIndex(mode: 'full' | 'incremental' = 'incremental', overrideRootCids?: string[]) {
+    syncController?.abort()
+    const controller = new AbortController()
+    syncController = controller
+
+    const resolvedMode = ctx.videos.value.length > 0 ? mode : 'full'
+    const scanPlan = buildRootScanPlan({
+      indexRootFolders: ctx.indexRootFolders.value,
+      enableCinemaLibrary: ctx.enableCinemaLibrary.value,
+      customSections: ctx.customSections.value,
+    })
+    const targetRootCids = overrideRootCids ?? scanPlan.rootCids
+    ctx.indexing.value = true
+    ctx.indexError.value = null
+    ctx.indexProgress.value = {
+      pages: 0,
+      fetched: 0,
+      total: 0,
+      mode: resolvedMode,
+    }
+
+    try {
+      const [snapshot, cachedMeta, cachedActorWorks, markers] = await Promise.all([
+        syncDriveVideoIndex({
+          mode: resolvedMode,
+          ...(overrideRootCids ? { rootCids: targetRootCids } : { scanTargets: scanPlan.targets, rootConfigSignature: scanPlan.signature }),
+          signal: controller.signal,
+          onProgress: (progress) => {
+            ctx.indexProgress.value = progress
+          },
+        }),
+        loadAllCachedMeta(),
+        getAllCachedActorWorks(),
+        markerStore.getAllDocs(),
+      ])
+
+      if (controller.signal.aborted)
+        return
+
+      const mergedMeta = new Map(cachedMeta)
+      ctx.metaMap.value.forEach((meta, key) => {
+        if (!mergedMeta.has(key))
+          mergedMeta.set(key, meta)
+      })
+
+      ctx.videos.value = snapshot.items
+      ctx.lastIndexedAt.value = snapshot.lastSyncAt
+      ctx.snapshotMeta.value = {
+        rootCids: snapshot.rootCids,
+        lastFullSyncAt: snapshot.lastFullSyncAt,
+        lastSyncAt: snapshot.lastSyncAt,
+      }
+      ctx.metaMap.value = mergedMeta
+      ctx.actorWorks.value = cachedActorWorks
+      ctx.markerDocs.value = markers
+      ctx.rebuildEntries()
+    }
+    catch (error) {
+      if (controller.signal.aborted)
+        return
+      ctx.indexError.value = error
+      ctx.logger.error('同步网盘视频索引失败', error)
+    }
+    finally {
+      if (syncController === controller)
+        ctx.indexing.value = false
+    }
+  }
+
+  function scheduleOfflineIncrementalSync(options: {
+    initialDelayMs?: number
+    retryDelayMs?: number
+    onSynced?: (result: { addedCount: number, queuedScrapeCount: number }) => void
+  } = {}) {
+    if (offlineSyncTimer) {
+      clearTimeout(offlineSyncTimer)
+      offlineSyncTimer = null
+    }
+    const token = ++offlineSyncToken
+    const beforeKeys = new Set(ctx.entries.value.map(entry => entry.mediaKey))
+    const initialDelayMs = options.initialDelayMs ?? 3000
+    const retryDelayMs = options.retryDelayMs ?? 10_000
+
+    const runAttempt = async (allowRetry: boolean) => {
+      if (token !== offlineSyncToken)
+        return
+      await syncIndex('incremental')
+      if (token !== offlineSyncToken || ctx.indexError.value)
+        return
+
+      const added = ctx.entries.value.filter(entry => !beforeKeys.has(entry.mediaKey))
+      if (added.length > 0) {
+        let queuedScrapeCount = 0
+        for (const entry of added) {
+          if (entry.meta === null && (entry.kind === 'jav' || entry.kind === 'movie' || entry.kind === 'tv')) {
+            ctx.enqueueScrape(entry.mediaKey)
+            queuedScrapeCount += 1
+          }
+        }
+        options.onSynced?.({ addedCount: added.length, queuedScrapeCount })
+        return
+      }
+
+      if (allowRetry) {
+        offlineSyncTimer = setTimeout(() => {
+          offlineSyncTimer = null
+          void runAttempt(false)
+        }, retryDelayMs)
+      }
+    }
+
+    offlineSyncTimer = setTimeout(() => {
+      offlineSyncTimer = null
+      void runAttempt(true)
+    }, initialDelayMs)
+  }
+
+  async function refreshLocalContext() {
+    const [cachedMeta, cachedActorWorks, markers] = await Promise.all([
+      loadAllCachedMeta(),
+      getAllCachedActorWorks(),
+      markerStore.getAllDocs(),
+    ])
+    const mergedMeta = new Map(cachedMeta)
+    ctx.metaMap.value.forEach((meta, key) => {
+      if (!mergedMeta.has(key))
+        mergedMeta.set(key, meta)
+    })
+    ctx.metaMap.value = mergedMeta
+    ctx.actorWorks.value = cachedActorWorks
+    ctx.markerDocs.value = markers
+    if (ctx.videos.value.length > 0)
+      ctx.rebuildEntries()
+  }
+
+  async function configureIndexRootFolders(options: { resyncIfChanged?: boolean } = {}) {
+    const prevPlan = buildRootScanPlan({
+      indexRootFolders: ctx.indexRootFolders.value,
+      enableCinemaLibrary: ctx.enableCinemaLibrary.value,
+      customSections: ctx.customSections.value,
+    })
+    const picked = await openIndexFolderPicker({
+      initialFolders: ctx.indexRootFolders.value,
+    })
+    if (picked === null)
+      return false
+    ctx.indexRootFolders.value = picked
+    const nextPlan = buildRootScanPlan({
+      indexRootFolders: picked,
+      enableCinemaLibrary: ctx.enableCinemaLibrary.value,
+      customSections: ctx.customSections.value,
+    })
+    if (prevPlan.signature !== nextPlan.signature && options.resyncIfChanged !== false)
+      await syncIndex('full')
+    return true
+  }
+
+  async function configureCategoryFolders(
+    category: IndexRootCategory,
+    options: { resyncIfChanged?: boolean } = {},
+  ) {
+    const prevPlan = buildRootScanPlan({
+      indexRootFolders: ctx.indexRootFolders.value,
+      enableCinemaLibrary: ctx.enableCinemaLibrary.value,
+      customSections: ctx.customSections.value,
+    })
+    const initialCategoryFolders = getIndexFoldersByCategory(ctx.indexRootFolders.value, category)
+    const picked = await openIndexFolderPicker({
+      title: category === 'cinema' ? '选择院线影视目录（可多选）' : '选择 AV / 番号影视目录（可多选）',
+      description: category === 'cinema'
+        ? '选中的目录将归类为「院线影视」，使用 TMDB / 豆瓣刮削电影与剧集。'
+        : '选中的目录将作为「番号影视」AV 扫描范围；不选时默认扫描全盘。',
+      initialFolders: initialCategoryFolders,
+      fixedCategory: category,
+    })
+    if (picked === null)
+      return false
+    const merged = replaceIndexFoldersForCategory(ctx.indexRootFolders.value, category, picked)
+    ctx.indexRootFolders.value = merged
+    const nextPlan = buildRootScanPlan({
+      indexRootFolders: merged,
+      enableCinemaLibrary: ctx.enableCinemaLibrary.value,
+      customSections: ctx.customSections.value,
+    })
+    if (prevPlan.signature !== nextPlan.signature && options.resyncIfChanged !== false)
+      await syncIndex('full')
+    return true
+  }
+
+  async function createCustomSection() {
+    const created = await openCustomSectionDialog()
+    if (!created)
+      return null
+    ctx.customSections.value = [...normalizeCustomSections(ctx.customSections.value), created]
+    await syncIndex('full')
+    ctx.filter.view = `section:${created.id}`
+    return created
+  }
+
+  async function editCustomSection(sectionId: string) {
+    const current = normalizeCustomSections(ctx.customSections.value).find(sec => sec.id === sectionId)
+    if (!current)
+      return false
+    const prevPlan = buildRootScanPlan({
+      indexRootFolders: ctx.indexRootFolders.value,
+      enableCinemaLibrary: ctx.enableCinemaLibrary.value,
+      customSections: ctx.customSections.value,
+    })
+    const updated = await openCustomSectionDialog({ initialSection: current })
+    if (!updated)
+      return false
+    const nextList = normalizeCustomSections(ctx.customSections.value).map(sec =>
+      sec.id === sectionId ? updated : sec,
+    )
+    ctx.customSections.value = nextList
+    const nextPlan = buildRootScanPlan({
+      indexRootFolders: ctx.indexRootFolders.value,
+      enableCinemaLibrary: ctx.enableCinemaLibrary.value,
+      customSections: nextList,
+    })
+    if (prevPlan.signature !== nextPlan.signature)
+      await syncIndex('full')
+    return true
+  }
+
+  async function deleteCustomSection(sectionId: string) {
+    const nextList = normalizeCustomSections(ctx.customSections.value).filter(sec => sec.id !== sectionId)
+    ctx.customSections.value = nextList
+    if (ctx.filter.view === `section:${sectionId}`)
+      ctx.filter.view = 'all'
+    await syncIndex('full')
+  }
+
+  async function reloadFromCache() {
+    const [snapshot, cachedMeta, cachedActorWorks, markers] = await Promise.all([
+      loadVideoIndexSnapshot(true),
+      loadAllCachedMeta(),
+      getAllCachedActorWorks(),
+      markerStore.getAllDocs(),
+    ])
+    if (snapshot) {
+      ctx.videos.value = snapshot.items
+      ctx.lastIndexedAt.value = snapshot.lastSyncAt
+      ctx.snapshotMeta.value = {
+        rootCids: snapshot.rootCids,
+        lastFullSyncAt: snapshot.lastFullSyncAt,
+        lastSyncAt: snapshot.lastSyncAt,
+      }
+    }
+    ctx.metaMap.value = cachedMeta
+    ctx.actorWorks.value = cachedActorWorks
+    ctx.markerDocs.value = markers
+    if (typeof localStorage !== 'undefined') {
+      const rawBindings = localStorage.getItem(MANUAL_AV_BINDINGS_STORAGE_KEY)
+      if (rawBindings) {
+        try {
+          ctx.manualAvBindings.value = sanitizeManualAvBindings(JSON.parse(rawBindings))
+        }
+        catch {
+          // 忽略损坏的手动绑定数据
+        }
+      }
+    }
+    if (ctx.videos.value.length > 0)
+      ctx.rebuildEntries()
+  }
+
+  function ensureNativeDeleteSyncListener() {
+    if (nativeDeleteListenerInstalled || typeof window === 'undefined')
+      return
+    nativeDeleteListenerInstalled = true
+    window.addEventListener('storage', (event: StorageEvent) => {
+      if (event.key !== NATIVE_DELETE_SYNC_STORAGE_KEY || !ctx.initialized.value)
+        return
+      void reloadFromCache()
+    })
+  }
+
+  async function init() {
+    ensureNativeDeleteSyncListener()
+    if (ctx.initialized.value) {
+      void refreshLocalContext()
+      return
+    }
+    if (initPromise)
+      return initPromise
+
+    ctx.initializing.value = true
+    initPromise = (async () => {
+      try {
+        void requestPersistentStorage()
+        const [snapshot, cachedMeta, cachedActorWorks, markers, activeMissKeys, customMedia] = await Promise.all([
+          loadVideoIndexSnapshot(),
+          loadAllCachedMeta(),
+          getAllCachedActorWorks(),
+          markerStore.getAllDocs(),
+          readActiveScrapeMissKeys(),
+          readAllCustomMediaKeys(),
+        ])
+
+        ctx.metaMap.value = cachedMeta
+        ctx.actorWorks.value = cachedActorWorks
+        ctx.markerDocs.value = markers
+        ctx.missedScrapeKeys.value = activeMissKeys
+        ctx.customCoverKeys.value = customMedia.coverKeys
+
+        const nextAvatarUrls: Record<string, string> = {}
+        customMedia.avatars.forEach((record, key) => {
+          if (record.blob instanceof Blob && record.blob.size > 0)
+            nextAvatarUrls[key] = URL.createObjectURL(record.blob)
+        })
+        Object.values(ctx.customAvatarUrls.value).forEach(url => URL.revokeObjectURL(url))
+        ctx.customAvatarUrls.value = nextAvatarUrls
+
+        if (snapshot && snapshot.items.length > 0) {
+          ctx.videos.value = snapshot.items
+          ctx.lastIndexedAt.value = snapshot.lastSyncAt
+          ctx.snapshotMeta.value = {
+            rootCids: snapshot.rootCids,
+            lastFullSyncAt: snapshot.lastFullSyncAt,
+            lastSyncAt: snapshot.lastSyncAt,
+          }
+          ctx.rebuildEntries()
+        }
+        else {
+          if (normalizeIndexRootFolders(ctx.indexRootFolders.value).length === 0) {
+            const picked = await openIndexFolderPicker({
+              title: '选择初次索引与刮削目录',
+              description: '可多选一个或多个影视目录以加快索引并减少杂项误刮削；不选择直接确认（或取消）将默认扫描全盘。',
+              initialFolders: [],
+            })
+            if (picked !== null)
+              ctx.indexRootFolders.value = picked
+          }
+          await syncIndex('full')
+        }
+
+        ctx.initialized.value = true
+      }
+      finally {
+        ctx.initializing.value = false
+        initPromise = null
+      }
+    })()
+
+    return initPromise
+  }
+
+  return {
+    init,
+    syncIndex,
+    scheduleOfflineIncrementalSync,
+    refreshLocalContext,
+    configureIndexRootFolders,
+    configureCategoryFolders,
+    createCustomSection,
+    editCustomSection,
+    deleteCustomSection,
+    reloadFromCache,
+  }
+}

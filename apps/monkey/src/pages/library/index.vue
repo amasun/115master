@@ -26,9 +26,9 @@
           :show-filters="showFilters"
           @toggle-filters="handleToggleFilters"
         />
-        <FilterBar v-if="isWall" :visible="showFilters" />
+        <FilterBar v-show="isWall" :visible="showFilters" />
         <RouterView v-slot="{ Component }">
-          <KeepAlive :include="['LibraryWall', 'LibraryActors']">
+          <KeepAlive :include="['LibraryWall', 'LibraryActors', 'LibraryCleanup']">
             <component :is="Component" />
           </KeepAlive>
         </RouterView>

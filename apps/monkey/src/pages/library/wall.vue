@@ -21,7 +21,7 @@ import PosterGrid from './components/PosterGrid.vue'
 
 defineOptions({ name: 'LibraryWall' })
 
-useTitle('影视库 · 115Master Fusion')
+const pageTitle = useTitle('影视库 · 115Master Fusion')
 
 const store = useMediaLibraryStore()
 
@@ -41,6 +41,7 @@ onMounted(async () => {
 })
 
 onActivated(() => {
+  pageTitle.value = '影视库 · 115Master Fusion'
   restoreScroll()
 })
 

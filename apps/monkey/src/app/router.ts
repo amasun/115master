@@ -9,7 +9,7 @@ const logger = appLogger.sub('AppRouter')
 /** 兼容旧版播放页地址重定向（在 router 创建前执行） */
 /** e.g. /master/video/?pick_code=xxx → /master/#/video/xxx */
 function legacyRedirect() {
-  if (!window.location.pathname.includes('/master/video'))
+  if (typeof window === 'undefined' || !window.location.pathname.includes('/master/video'))
     return
   const pickCode = new URLSearchParams(window.location.search).get('pick_code')
   if (!pickCode)
@@ -30,6 +30,9 @@ function createMasterHistory(): RouterHistory {
    * 1) MASTER 页面创建 Web Hash History
    * 2) 其他页面使用无 URL 副作用的 Memory History
    */
+  if (typeof window === 'undefined')
+    return createMemoryHistory()
+
   logger.info('开始选择 MASTER 路由历史', window.location.pathname)
 
   const isMasterPage = window.location.pathname.startsWith(

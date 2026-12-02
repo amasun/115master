@@ -80,191 +80,37 @@
       </button>
     </div>
 
-    <!-- 索引状态栏 -->
-    <div class="bg-base-200/45 border-base-content/10 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs">
-      <div class="text-base-content/75 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <template v-if="syncing">
-          <span class="loading loading-spinner loading-xs text-primary" />
-          <span>
-            正在{{ progress?.mode === 'incremental' ? '增量更新' : '全量扫描' }}网盘视频…
-            已拉取 {{ progress?.fetched ?? 0 }}
-            <template v-if="progress && progress.total > 0"> / {{ progress.total }}</template>
-            （第 {{ progress?.pages ?? 0 }} 页）
-          </span>
-        </template>
-        <template v-else-if="snapshot">
-          <span>
-            已索引 <strong class="text-base-content tabular-nums">{{ snapshot.items.length }}</strong> 个视频
-          </span>
-          <span class="text-base-content/55">
-            识别番号 <strong class="text-base-content/80 tabular-nums">{{ avCount }}</strong> 部
-          </span>
-          <span class="text-base-content/55">
-            本地元数据 <strong class="text-base-content/80 tabular-nums">{{ javMap.size }}</strong> 部
-          </span>
-          <span v-if="totalFolderCount > 0" class="text-base-content/55">
-            目录 <strong class="text-base-content/80 tabular-nums">{{ indexedFolderCount }}/{{ totalFolderCount }}</strong>
-          </span>
-          <span v-if="folderSyncing" class="text-secondary flex items-center gap-1">
-            <span class="loading loading-spinner loading-xs" />
-            <span>
-              正在索引目录 {{ folderProgress?.resolved ?? indexedFolderCount }} / {{ folderProgress?.total ?? totalFolderCount }}
-            </span>
-          </span>
-          <span class="text-base-content/45">
-            更新于 {{ lastSyncLabel }}
-          </span>
-        </template>
-        <template v-else>
-          <span class="text-base-content/65">尚未建立本地网盘视频索引（仅扫描视频，自动忽略其他文件）</span>
-        </template>
-      </div>
-
-      <div class="flex items-center gap-1.5">
-        <template v-if="syncing">
-          <button
-            type="button"
-            class="btn btn-xs btn-outline btn-error rounded-lg"
-            @click="cancelSync"
-          >
-            取消
-          </button>
-        </template>
-        <template v-else>
-          <button
-            v-if="folderSyncing"
-            type="button"
-            class="btn btn-xs btn-outline btn-error rounded-lg"
-            @click="cancelFolderSync"
-          >
-            取消目录索引
-          </button>
-          <button
-            v-else-if="snapshot && indexedFolderCount < totalFolderCount"
-            type="button"
-            class="btn btn-xs btn-secondary btn-soft rounded-lg"
-            title="按安全节流速度解析父目录路径，支持按目录搜索与自动识别 OnlyFans / MyFans 目录，可随时取消并断点续传"
-            @click="startFolderSync"
-          >
-            <Icon :name="I.FOLDER_OPEN" class="text-xs" />
-            <span>索引目录</span>
-          </button>
-          <button
-            v-if="snapshot"
-            type="button"
-            class="btn btn-xs btn-ghost rounded-lg"
-            title="选择索引与刮削根目录（支持多选，不选默认全盘）"
-            @click="configureRootFolders"
-          >
-            <Icon :name="I.FOLDER_OPEN" class="text-xs" />
-            <span>{{ indexRootFolders.length > 0 ? `${indexRootFolders.length} 个目录` : '全盘' }}</span>
-          </button>
-          <button
-            type="button"
-            class="btn btn-xs btn-primary rounded-lg"
-            @click="startSync(snapshot ? 'incremental' : 'full')"
-          >
-            <Icon :name="I.RESTART" class="text-xs" />
-            <span>{{ snapshot ? '增量更新' : '建立索引' }}</span>
-          </button>
-          <button
-            v-if="snapshot"
-            type="button"
-            class="btn btn-xs btn-ghost rounded-lg"
-            title="全量重新扫描网盘视频索引"
-            @click="startSync('full')"
-          >
-            全量重建
-          </button>
-        </template>
-      </div>
-    </div>
-
-    <!-- 通道 A：在线演员反查状态条 -->
-    <div
-      v-if="snapshot && (actorLoading || actorEntry)"
-      class="bg-secondary/8 border-secondary/20 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
-    >
-      <div class="text-base-content/80 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <template v-if="actorLoading">
-          <span class="loading loading-spinner loading-xs text-secondary" />
-          <span v-if="actorProgress?.stage === 'searching'">
-            正在从 {{ actorProgress.source === 'javbus' ? 'JavBus' : 'JavDB' }} 搜索演员「{{ actorLookupQuery }}」…
-          </span>
-          <span v-else>
-            正在从 {{ actorProgress?.source === 'javdb' ? 'JavDB' : 'JavBus' }} 拉取「{{ actorLookupQuery }}」作品表（第 {{ actorProgress?.page ?? 1 }} / {{ actorProgress?.maxPages ?? 5 }} 页，已收集 {{ actorProgress?.collected ?? 0 }} 部）…
-          </span>
-        </template>
-        <template v-else-if="actorEntry">
-          <span class="badge badge-secondary badge-soft badge-xs font-medium">
-            {{ actorEntry.source === 'javbus' ? 'JavBus' : 'JavDB' }}
-          </span>
-          <span>
-            演员 <strong class="text-base-content">{{ actorEntry.name }}</strong> 已收录
-            <strong class="text-base-content tabular-nums">{{ actorEntry.avNumbers.length }}</strong> 部作品（{{ actorEntry.fetchedPages }} 页）
-          </span>
-          <span class="text-base-content/60">
-            · 网盘命中 <strong class="text-secondary tabular-nums">{{ actorReverseHitCount }}</strong> 部
-          </span>
-          <span v-if="actorFromCache" class="badge badge-ghost badge-xs text-[11px]">
-            7天缓存
-          </span>
-        </template>
-      </div>
-
-      <div class="flex items-center gap-1.5">
-        <template v-if="actorLoading">
-          <button
-            type="button"
-            class="btn btn-xs btn-outline btn-error rounded-lg"
-            @click="cancelActorLookup"
-          >
-            取消
-          </button>
-        </template>
-        <template v-else-if="actorEntry">
-          <button
-            v-if="actorEntry.hasMore && actorEntry.fetchedPages < HARD_MAX_PAGES"
-            type="button"
-            class="btn btn-xs btn-secondary btn-outline rounded-lg"
-            @click="loadMoreActorWorks"
-          >
-            加载更多
-          </button>
-          <button
-            type="button"
-            class="btn btn-xs btn-ghost rounded-lg"
-            title="跳过 7 天缓存重新抓取该演员作品"
-            @click="triggerActorLookup(actorEntry.name, true)"
-          >
-            刷新
-          </button>
-        </template>
-      </div>
-    </div>
-
-    <!-- 错误提示 -->
-    <div
-      v-if="errorMessage"
-      class="alert alert-error py-2 text-xs"
-    >
-      <span>{{ errorMessage }}</span>
-    </div>
-
-    <!-- 通道 A 警告提示（不遮挡本地通道 B/C 结果） -->
-    <div
-      v-if="actorError"
-      class="alert alert-warning flex items-center justify-between gap-2 py-2 text-xs"
-    >
-      <span>{{ actorError }}（下方仍显示本地缓存与文件名匹配结果）</span>
-      <button
-        type="button"
-        class="btn btn-ghost btn-xs"
-        @click="actorError = ''"
-      >
-        忽略
-      </button>
-    </div>
+    <SuperSearchStatusBar
+      :syncing="syncing"
+      :progress="progress"
+      :snapshot="snapshot"
+      :av-count="avCount"
+      :jav-count="javMap.size"
+      :total-folder-count="totalFolderCount"
+      :indexed-folder-count="indexedFolderCount"
+      :folder-syncing="folderSyncing"
+      :folder-progress="folderProgress"
+      :last-sync-label="lastSyncLabel"
+      :root-folder-count="indexRootFolders.length"
+      :actor-loading="actorLoading"
+      :actor-progress="actorProgress"
+      :actor-lookup-query="actorLookupQuery"
+      :actor-entry="actorEntry"
+      :actor-reverse-hit-count="actorReverseHitCount"
+      :actor-from-cache="actorFromCache"
+      :hard-max-pages="HARD_MAX_PAGES"
+      :error-message="errorMessage"
+      :actor-error="actorError"
+      @cancel-sync="cancelSync"
+      @cancel-folder-sync="cancelFolderSync"
+      @start-folder-sync="startFolderSync"
+      @configure-root-folders="configureRootFolders"
+      @start-sync="startSync"
+      @cancel-actor-lookup="cancelActorLookup"
+      @load-more-actor-works="loadMoreActorWorks"
+      @refresh-actor-lookup="triggerActorLookup($event, true)"
+      @dismiss-actor-error="actorError = ''"
+    />
 
     <!-- 结果区 -->
     <div class="min-h-[260px] flex-1 overflow-y-auto pr-1">
@@ -302,221 +148,29 @@
         </p>
       </div>
 
-      <!-- 手动切换为 115 原生搜索结果（替换超级搜索内容） -->
-      <div
-        v-else-if="nativeManualTriggered"
-        class="flex flex-col gap-2"
-      >
-        <div class="text-base-content/55 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px]">
-          <div class="flex items-center gap-2">
-            <span class="badge badge-info badge-soft badge-xs font-medium">115 原生搜索</span>
-            <span v-if="!nativeLoading && !nativeError" class="tabular-nums">
-              匹配 {{ nativeTotal }} 条{{ nativeResults.length < nativeTotal ? `（显示前 ${nativeResults.length} 条）` : '' }}
-            </span>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <button
-              v-if="results.length > 0"
-              type="button"
-              class="btn btn-xs btn-ghost rounded-lg"
-              @click="nativeManualTriggered = false"
-            >
-              返回超级搜索
-            </button>
-            <button
-              type="button"
-              class="btn btn-xs btn-ghost rounded-lg"
-              :disabled="nativeLoading"
-              @click="runNativeFallbackSearch(query, true)"
-            >
-              {{ nativeLoading ? '原生搜索中…' : '刷新' }}
-            </button>
-          </div>
-        </div>
-
-        <div v-if="nativeLoading" class="text-base-content/60 flex items-center gap-2 py-4 text-xs">
-          <span class="loading loading-spinner loading-xs text-info" />
-          <span>正在调用 115 原生搜索「{{ query.trim() }}」…</span>
-        </div>
-
-        <div v-else-if="nativeError" class="alert alert-warning py-2 text-xs">
-          <span>{{ nativeError }}</span>
-        </div>
-
-        <div v-else-if="nativeResults.length === 0" class="text-base-content/50 py-6 text-center text-xs">
-          115 原生搜索未找到匹配的文件或目录
-        </div>
-
-        <div v-else class="flex flex-col gap-1.5">
-          <div
-            v-for="item in nativeResults"
-            :key="`manual-${item.fc === 1 ? item.fid : item.cid}`"
-            class="bg-base-200/35 hover:bg-base-200/75 border-base-content/8 flex items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors"
-          >
-            <div class="min-w-0 flex-1 space-y-0.5">
-              <div class="flex items-center gap-1.5">
-                <span
-                  class="badge badge-xs shrink-0"
-                  :class="item.fc === 0 ? 'badge-warning badge-soft' : item.iv === 1 ? 'badge-primary badge-soft' : 'badge-ghost'"
-                >
-                  {{ item.fc === 0 ? '目录' : item.iv === 1 ? '视频' : '文件' }}
-                </span>
-                <span class="text-base-content truncate text-sm font-medium" :title="item.n">
-                  {{ item.n }}
-                </span>
-              </div>
-              <div class="text-base-content/55 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums">
-                <span v-if="item.fc === 1 && Number(item.s) > 0">{{ formatSize(Number(item.s)) }}</span>
-                <span v-if="item.fc === 1 && Number(item.play_long) > 0">{{ formatDuration(Number(item.play_long)) }}</span>
-                <span v-if="Number(item.tu || item.t) > 0">{{ format.dateTime(Number(item.tu || item.t)) }}</span>
-              </div>
-            </div>
-
-            <div class="flex shrink-0 items-center gap-1.5">
-              <button
-                v-if="item.fc === 1 && item.iv === 1 && item.pc"
-                type="button"
-                class="btn btn-xs btn-primary rounded-lg"
-                title="使用 MASTER 播放器播放"
-                @click="playNativeItem(item.pc)"
-              >
-                <Icon :name="I.PLAY" class="text-xs" />
-                <span>播放</span>
-              </button>
-              <button
-                type="button"
-                class="btn btn-xs btn-ghost w-40 justify-start rounded-lg sm:w-48"
-                :title="folderPaths.getNativeItemDisplay(item).tooltip"
-                @click="openFolderByCid(item.fc === 0 ? item.cid : item.pid)"
-              >
-                <Icon :name="I.FOLDER_OPEN" class="shrink-0 text-xs" />
-                <span class="min-w-0 truncate">{{ folderPaths.getNativeItemDisplay(item).label }}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 本地无匹配结果：展示空态与 115 原生搜索兜底 -->
-      <div
-        v-else-if="results.length === 0"
-        class="flex flex-col gap-3"
-      >
-        <div class="text-base-content/55 flex flex-col items-center justify-center gap-2 rounded-xl py-4 text-center text-xs">
-          <p class="text-base-content/80 text-sm font-medium">
-            {{ snapshot ? `本地索引未找到与「${query.trim()}」匹配的视频` : `尚未建立本地视频索引，已尝试 115 原生搜索「${query.trim()}」` }}
-          </p>
-          <p v-if="snapshot && !actorEntry && !actorLoading">
-            本地索引与已缓存元数据中暂无匹配；若搜索的是演员名，可点击下方按钮在线反查其作品表。
-          </p>
-          <p v-else-if="actorEntry">
-            已对照 {{ actorEntry.source === 'javbus' ? 'JavBus' : 'JavDB' }} 的 {{ actorEntry.avNumbers.length }} 部作品，当前本地网盘索引暂无命中。
-          </p>
-          <div class="flex flex-wrap items-center justify-center gap-2">
-            <button
-              v-if="snapshot && !actorLoading && !actorEntry"
-              type="button"
-              class="btn btn-xs btn-secondary rounded-lg"
-              @click="triggerActorLookup(query)"
-            >
-              在线反查「{{ query.trim() }}」
-            </button>
-            <button
-              v-if="actorEntry?.hasMore && actorEntry.fetchedPages < HARD_MAX_PAGES && !actorLoading"
-              type="button"
-              class="btn btn-xs btn-outline rounded-lg"
-              @click="loadMoreActorWorks"
-            >
-              继续加载更多作品
-            </button>
-            <button
-              type="button"
-              class="btn btn-xs btn-outline rounded-lg"
-              :disabled="nativeLoading"
-              @click="runNativeFallbackSearch(query, true)"
-            >
-              {{ nativeLoading ? '正在原生搜索…' : '刷新 115 原生搜索' }}
-            </button>
-          </div>
-        </div>
-
-        <!-- 115 原生搜索兜底结果 -->
-        <div
-          v-if="nativeLoading || nativeError || nativeSearchedQuery"
-          class="bg-base-200/30 border-base-content/10 flex flex-col gap-2 rounded-xl border p-3"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-2">
-              <span class="badge badge-info badge-soft badge-xs font-medium">115 原生搜索兜底</span>
-              <span v-if="!nativeLoading && !nativeError" class="text-base-content/60 text-[11px] tabular-nums">
-                匹配 {{ nativeTotal }} 条{{ nativeResults.length < nativeTotal ? `（显示前 ${nativeResults.length} 条）` : '' }}
-              </span>
-            </div>
-          </div>
-
-          <div v-if="nativeLoading" class="text-base-content/60 flex items-center gap-2 py-3 text-xs">
-            <span class="loading loading-spinner loading-xs text-info" />
-            <span>正在调用 115 原生搜索「{{ query.trim() }}」…</span>
-          </div>
-
-          <div v-else-if="nativeError" class="alert alert-warning py-2 text-xs">
-            <span>{{ nativeError }}</span>
-          </div>
-
-          <div v-else-if="nativeResults.length === 0" class="text-base-content/50 py-2 text-center text-xs">
-            115 原生搜索也未找到匹配的文件或目录
-          </div>
-
-          <div v-else class="flex flex-col gap-1.5">
-            <div
-              v-for="item in nativeResults"
-              :key="item.fc === 1 ? item.fid : item.cid"
-              class="bg-base-100/50 hover:bg-base-200/70 border-base-content/8 flex items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors"
-            >
-              <div class="min-w-0 flex-1 space-y-0.5">
-                <div class="flex items-center gap-1.5">
-                  <span
-                    class="badge badge-xs shrink-0"
-                    :class="item.fc === 0 ? 'badge-warning badge-soft' : item.iv === 1 ? 'badge-primary badge-soft' : 'badge-ghost'"
-                  >
-                    {{ item.fc === 0 ? '目录' : item.iv === 1 ? '视频' : '文件' }}
-                  </span>
-                  <span class="text-base-content truncate text-sm font-medium" :title="item.n">
-                    {{ item.n }}
-                  </span>
-                </div>
-                <div class="text-base-content/55 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums">
-                  <span v-if="item.fc === 1 && Number(item.s) > 0">{{ formatSize(Number(item.s)) }}</span>
-                  <span v-if="item.fc === 1 && Number(item.play_long) > 0">{{ formatDuration(Number(item.play_long)) }}</span>
-                  <span v-if="Number(item.tu || item.t) > 0">{{ format.dateTime(Number(item.tu || item.t)) }}</span>
-                </div>
-              </div>
-
-              <div class="flex shrink-0 items-center gap-1.5">
-                <button
-                  v-if="item.fc === 1 && item.iv === 1 && item.pc"
-                  type="button"
-                  class="btn btn-xs btn-primary rounded-lg"
-                  title="使用 MASTER 播放器播放"
-                  @click="playNativeItem(item.pc)"
-                >
-                  <Icon :name="I.PLAY" class="text-xs" />
-                  <span>播放</span>
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-xs btn-ghost w-40 justify-start rounded-lg sm:w-48"
-                  :title="folderPaths.getNativeItemDisplay(item).tooltip"
-                  @click="openFolderByCid(item.fc === 0 ? item.cid : item.pid)"
-                >
-                  <Icon :name="I.FOLDER_OPEN" class="shrink-0 text-xs" />
-                  <span class="min-w-0 truncate">{{ folderPaths.getNativeItemDisplay(item).label }}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <SuperSearchNativeResults
+        v-else-if="nativeManualTriggered || results.length === 0"
+        :mode="nativeManualTriggered ? 'manual' : 'fallback'"
+        :query="query"
+        :has-snapshot="Boolean(snapshot)"
+        :has-local-results="results.length > 0"
+        :actor-entry="actorEntry"
+        :actor-loading="actorLoading"
+        :hard-max-pages="HARD_MAX_PAGES"
+        :native-loading="nativeLoading"
+        :native-error="nativeError"
+        :native-searched-query="nativeSearchedQuery"
+        :native-results="nativeResults"
+        :native-total="nativeTotal"
+        :format-size="formatSize"
+        :format-duration="formatDuration"
+        @back-to-super-search="nativeManualTriggered = false"
+        @refresh-native-search="runNativeFallbackSearch(query, true)"
+        @play-native-item="playNativeItem"
+        @open-folder-by-cid="openFolderByCid"
+        @trigger-actor-lookup="triggerActorLookup($event)"
+        @load-more-actor-works="loadMoreActorWorks"
+      />
 
       <!-- 匹配结果列表 -->
       <div v-else class="flex flex-col gap-2">
@@ -696,6 +350,8 @@ import {
   userSettings,
   useUserSetting,
 } from '@/utils/userSettings'
+import SuperSearchNativeResults from './SuperSearchNativeResults.vue'
+import SuperSearchStatusBar from './SuperSearchStatusBar.vue'
 
 const emit = defineEmits<{
   close: []

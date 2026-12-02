@@ -436,4 +436,29 @@ describe('libraryAggregator auto collection', () => {
     })
     expect(cinemaSorted.map(e => e.meta?.title)).toEqual(['阿凡达', '沙丘'])
   })
+
+  it('invalidates query cache when excludeKeys sets have equal size but different contents', () => {
+    const videos = [
+      makeVideo({ fid: 'e1', cid: 'd1', name: 'SSIS-001.mp4', avNumber: 'SSIS-001', mtime: 100 }),
+      makeVideo({ fid: 'e2', cid: 'd1', name: 'SSIS-002.mp4', avNumber: 'SSIS-002', mtime: 200 }),
+      makeVideo({ fid: 'e3', cid: 'd1', name: 'SSIS-003.mp4', avNumber: 'SSIS-003', mtime: 300 }),
+    ]
+    const entries = aggregateLibraryEntries(videos, new Map(), {})
+    const index = buildLibraryIndex(entries)
+    const baseFilter = {
+      view: 'all' as const,
+      keyword: '',
+      scrapeStatus: 'all' as const,
+      onlyStarred: false,
+      onlyMarked: false,
+      sortBy: 'mtime' as const,
+      sortAsc: false,
+    }
+
+    const resA = index.query(baseFilter, { excludeKeys: new Set(['jav:SSIS001']) })
+    expect(resA.map(e => e.mediaKey)).toEqual(['jav:SSIS003', 'jav:SSIS002'])
+
+    const resB = index.query(baseFilter, { excludeKeys: new Set(['jav:SSIS003']) })
+    expect(resB.map(e => e.mediaKey)).toEqual(['jav:SSIS002', 'jav:SSIS001'])
+  })
 })

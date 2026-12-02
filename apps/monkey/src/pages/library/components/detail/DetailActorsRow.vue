@@ -1,0 +1,183 @@
+<template>
+  <section v-if="displayActors.length" class="flex flex-col gap-3">
+    <h2 class="text-base-content text-base font-semibold">
+      演员
+    </h2>
+    <div class="flex flex-wrap gap-3">
+      <div
+        v-for="actor in displayActors"
+        :key="actor.name"
+        class="group bg-base-200/60 hover:bg-base-200 inline-flex items-center gap-1 rounded-full border py-1.5 pr-2.5 pl-1.5 transition-colors"
+        :class="isActorHidden(actor.name) ? 'border-warning/35 opacity-65' : 'border-base-content/6'"
+        @contextmenu.prevent="openActorMenu($event, actor)"
+      >
+        <button
+          type="button"
+          class="flex items-center gap-2.5 text-left"
+          @click="emit('openActor', actor.name)"
+        >
+          <img
+            v-if="getActorAvatar(actor) && !failedActorAvatars.has(actor.name)"
+            :src="getActorAvatar(actor)"
+            :alt="actor.name"
+            referrerpolicy="no-referrer"
+            class="size-9 rounded-full object-cover object-top"
+            @error="markActorAvatarFailed(actor.name)"
+          >
+          <span
+            v-else
+            class="bg-base-content/10 text-base-content/65 flex size-9 items-center justify-center rounded-full text-xs font-semibold"
+          >
+            {{ actor.name.slice(0, 1) }}
+          </span>
+          <span class="inline-flex items-center gap-1 pr-1 text-sm font-medium">
+            <span>{{ actor.name }}</span>
+            <Icon
+              v-if="isActorFavorite(actor.name)"
+              :name="I.HEART_FILL"
+              class="text-error text-xs"
+              title="已收藏演员"
+            />
+          </span>
+        </button>
+      </div>
+    </div>
+
+    <ActionMenu
+      aria-label="演员操作"
+      :groups="actorMenuGroups"
+      :open="actorMenuOpen"
+      :position="actorMenuPosition"
+      @update:open="actorMenuOpen = $event"
+    />
+  </section>
+</template>
+
+<script setup lang="ts">
+import type { ActionMenuGroup } from '@115master/ui'
+import type { MediaActor } from '@/utils/mediaIndex'
+import { ActionMenu } from '@115master/ui'
+import { computed, h, ref, shallowRef, watch } from 'vue'
+import { useToast } from '@/components'
+import { I, Icon } from '@/icons'
+import { useMediaLibraryStore } from '@/store/mediaLibrary'
+import { dedupeMediaActors, normalizeActressName } from '@/utils/actressNameMatcher'
+
+const props = defineProps<{
+  actors: MediaActor[]
+  mediaKey: string
+}>()
+
+const emit = defineEmits<{
+  openActor: [name: string]
+}>()
+
+const store = useMediaLibraryStore()
+const toast = useToast()
+
+const failedActorAvatars = ref(new Set<string>())
+const actorMenuOpen = shallowRef(false)
+const actorMenuTarget = shallowRef<MediaActor | null>(null)
+const actorMenuPosition = shallowRef({ x: 0, y: 0 })
+
+const displayActors = computed(() => dedupeMediaActors(props.actors))
+
+watch(() => props.mediaKey, () => {
+  failedActorAvatars.value = new Set()
+})
+
+watch(() => store.customAvatarUrls, () => {
+  failedActorAvatars.value = new Set()
+})
+
+function getActorAvatar(actor: MediaActor): string {
+  return store.getActorAvatarUrl(actor)
+}
+
+function markActorAvatarFailed(name: string) {
+  failedActorAvatars.value = new Set([...failedActorAvatars.value, name])
+}
+
+function resolveActorKey(actorName: string): string {
+  const normalized = normalizeActressName(actorName) || actorName.trim().toLowerCase()
+  const stat = store.libraryIndex.actorStats.find(item =>
+    item.name === actorName
+    || item.key === normalized
+    || item.aliases.includes(actorName),
+  )
+  return stat?.key ?? normalized
+}
+
+function isActorFavorite(actorName: string): boolean {
+  return store.isActorFavorite(resolveActorKey(actorName))
+}
+
+function isActorHidden(actorName: string): boolean {
+  return store.isActorHidden(resolveActorKey(actorName))
+}
+
+function handleToggleActorFavorite(actorName: string) {
+  const favorited = store.toggleFavoriteActor(resolveActorKey(actorName))
+  toast.success(favorited ? `已收藏「${actorName}」` : `已取消收藏「${actorName}」`)
+}
+
+function handleToggleActorHidden(actorName: string) {
+  const key = resolveActorKey(actorName)
+  if (store.isActorHidden(key)) {
+    store.unhideActor(key)
+    toast.success(`已取消隐藏「${actorName}」`)
+    return
+  }
+  store.hideActor(key)
+  toast.success(`已隐藏「${actorName}」，可在演员页「隐藏」标签查看`)
+}
+
+function openActorMenu(event: MouseEvent, actor: MediaActor) {
+  actorMenuTarget.value = actor
+  actorMenuPosition.value = { x: event.clientX, y: event.clientY }
+  actorMenuOpen.value = true
+}
+
+function actorActionIcon(name: (typeof I)[keyof typeof I]) {
+  return () => h(Icon, { name, class: 'text-base' })
+}
+
+const actorMenuGroups = computed<ActionMenuGroup[]>(() => {
+  const target = actorMenuTarget.value
+  if (!target)
+    return []
+  const favorited = isActorFavorite(target.name)
+  const hidden = isActorHidden(target.name)
+
+  return [
+    [
+      {
+        id: 'open-actor-works',
+        label: '查看名下作品',
+        leading: actorActionIcon(I.LIBRARY),
+        onSelect: () => emit('openActor', target.name),
+      },
+      {
+        id: 'toggle-actor-favorite',
+        label: favorited ? '取消收藏' : '收藏演员',
+        leading: actorActionIcon(favorited ? I.HEART_FILL : I.HEART),
+        onSelect: () => handleToggleActorFavorite(target.name),
+      },
+      {
+        id: 'change-actor-avatar',
+        label: '更换头像',
+        leading: actorActionIcon(I.RENAME),
+        onSelect: () => store.openAvatarPicker({ name: target.name, avatarUrl: target.avatarUrl }),
+      },
+    ],
+    [
+      {
+        id: 'toggle-actor-hidden',
+        label: hidden ? '取消隐藏' : '隐藏演员',
+        leading: actorActionIcon(hidden ? I.VIEW : I.PREVIEW_OFF),
+        onSelect: () => handleToggleActorHidden(target.name),
+      },
+    ],
+  ]
+})
+</script>
