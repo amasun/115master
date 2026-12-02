@@ -236,7 +236,7 @@
 <script setup lang="ts">
 import type { LibraryEntry, MediaActor, PosterThumbResource } from '@/utils/mediaIndex'
 import { useIntersectionObserver } from '@vueuse/core'
-import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
@@ -454,6 +454,27 @@ watch(
   },
   { immediate: true },
 )
+
+onActivated(() => {
+  if (!hasEnteredViewport.value)
+    return
+  if (!thumbUrl.value)
+    void refreshThumb(false)
+  if (
+    props.entry.meta === null
+    && (props.entry.kind === 'jav' || props.entry.kind === 'movie' || props.entry.kind === 'tv')
+  ) {
+    store.enqueueScrape(props.entry.mediaKey)
+  }
+})
+
+onDeactivated(() => {
+  store.cancelScrape(props.entry.mediaKey)
+  if (activeController) {
+    activeController.abort()
+    activeController = null
+  }
+})
 
 onUnmounted(() => {
   stopObserving()

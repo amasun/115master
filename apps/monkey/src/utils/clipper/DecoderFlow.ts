@@ -63,6 +63,7 @@ export class DecoderFlow {
   private firstPts: number | undefined
   private reader: ChunkReader | undefined
   private error: Error | undefined
+  private wakeResolver: (() => void) | null = null
   constructor(
     options: DecoderFlowOptions,
   ) {
@@ -243,6 +244,7 @@ export class DecoderFlow {
       error: (error) => {
         this.error = new DecoderFlowError.DecoderRuntime(error)
         this._stop()
+        this._notifyWake()
       },
     })
     return videoDecoder
@@ -340,6 +342,7 @@ export class DecoderFlow {
         rawData,
       },
     )
+    this._notifyWake()
   }
 
   /**
@@ -352,6 +355,7 @@ export class DecoderFlow {
 
     if (!this.frame && matchedFrame) {
       this.frame = matchedFrame
+      this._notifyWake()
       return
     }
 
@@ -461,6 +465,33 @@ export class DecoderFlow {
    */
   private _stop(): void {
     this.isRunning = false
+    this._notifyWake()
+  }
+
+  private _notifyWake(): void {
+    const resolve = this.wakeResolver
+    if (resolve) {
+      this.wakeResolver = null
+      resolve()
+    }
+  }
+
+  private _waitWake(ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let settled = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const done = () => {
+        if (settled)
+          return
+        settled = true
+        clearTimeout(timer)
+        if (this.wakeResolver === done)
+          this.wakeResolver = null
+        resolve()
+      }
+      timer = setTimeout(done, ms)
+      this.wakeResolver = done
+    })
   }
 
   /**
@@ -469,34 +500,41 @@ export class DecoderFlow {
    */
   private async _processSampleQueue(): Promise<void> {
     if (this.sampleQueue.length === 0) {
-      await promise.promiseDelay(0)
+      await this._waitWake(16)
       return
     }
 
-    const sample = this.sampleQueue.shift()
-    if (sample && this.videoDecoder) {
-      try {
-        this.samplesProcessed.push(sample)
-        this.videoDecoder.decode(sample.encodedChunk)
-      }
-      catch (error) {
-        const decodeError = new DecoderFlowError.DecodeFailed(
-          sample.avcFrame.pts,
-          sample.avcFrame.keyframe,
-          sample.encodedChunk.timestamp,
-          this.videoDecoder?.state,
-          error,
-        )
-        this.logger.error('解码失败:', decodeError, {
-          sample: {
-            pts: sample.avcFrame.pts,
-            keyframe: sample.avcFrame.keyframe,
-            timestamp: sample.encodedChunk.timestamp,
-          },
-          decoderState: this.videoDecoder?.state,
-        })
+    let processed = 0
+    while (processed < 12 && this.sampleQueue.length > 0 && !this._shouldStop()) {
+      const sample = this.sampleQueue.shift()
+      processed += 1
+      if (sample && this.videoDecoder) {
+        try {
+          this.samplesProcessed.push(sample)
+          this.videoDecoder.decode(sample.encodedChunk)
+        }
+        catch (error) {
+          const decodeError = new DecoderFlowError.DecodeFailed(
+            sample.avcFrame.pts,
+            sample.avcFrame.keyframe,
+            sample.encodedChunk.timestamp,
+            this.videoDecoder?.state,
+            error,
+          )
+          this.logger.error('解码失败:', decodeError, {
+            sample: {
+              pts: sample.avcFrame.pts,
+              keyframe: sample.avcFrame.keyframe,
+              timestamp: sample.encodedChunk.timestamp,
+            },
+            decoderState: this.videoDecoder?.state,
+          })
+        }
       }
     }
+
+    if (this.sampleQueue.length > 0 && !this._shouldStop())
+      await promise.promiseDelay(0)
   }
 
   /**

@@ -421,8 +421,11 @@ function ensureLibraryWall(view: LibraryView = 'all') {
   const currentView = Array.isArray(route.query.view) ? route.query.view[0] : route.query.view
   const hasTagsQuery = Boolean(route.query.tags)
   if (route.name !== 'library' || currentView !== targetView || hasTagsQuery) {
-    if (route.name !== 'library')
+    if (route.name !== 'library') {
       store.scrollTop = 0
+      if (store.filter.view !== view)
+        store.setView(view)
+    }
     void router.push({
       name: 'library',
       query: targetView ? { view: targetView } : {},

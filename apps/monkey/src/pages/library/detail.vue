@@ -557,8 +557,8 @@ import {
   getCoverCandidates,
   getUncensoredBadgeMeta,
   isSameFolderEpisodeGroup,
+  loadCachedPosterThumbUrl,
   loadCustomFullCoverUrl,
-  loadPosterThumbUrl,
   normalizeCollectionTags,
 } from '@/utils/mediaIndex'
 import DetailActorsRow from './components/detail/DetailActorsRow.vue'
@@ -939,7 +939,7 @@ async function refreshCustomCover() {
   cleanupCustomCover()
 
   const key = entry.value?.mediaKey || mediaKey.value
-  if (!key)
+  if (!key || !store.customCoverKeys.has(key))
     return
 
   const resource = await loadCustomFullCoverUrl(key).catch(() => null)
@@ -969,10 +969,11 @@ async function refreshThumb() {
   const controller = new AbortController()
   thumbController = controller
   try {
-    const resource = await loadPosterThumbUrl(
+    const resource = await loadCachedPosterThumbUrl(
       entry.value.mediaKey,
       coverCandidates.value,
       controller.signal,
+      { hasCustomCover: store.customCoverKeys.has(entry.value.mediaKey) },
     )
     if (controller.signal.aborted) {
       resource?.dispose()

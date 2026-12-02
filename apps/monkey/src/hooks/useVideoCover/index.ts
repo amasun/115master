@@ -147,18 +147,18 @@ async function generateVideoCoverRaw(clipper: M3U8ClipperNew, time: number): Pro
     throw new Error('no canvas context')
   }
 
-  // 绘制
-  ctx.drawImage(
-    await createImageBitmap(result.videoFrame, {
-      resizeQuality: 'pixelated',
-      resizeWidth: resize.width,
-      resizeHeight: resize.height,
-    }),
-    0,
-    0,
-    resize.width,
-    resize.height,
-  )
+  /** 绘制 */
+  const bitmap = await createImageBitmap(result.videoFrame, {
+    resizeQuality: 'pixelated',
+    resizeWidth: resize.width,
+    resizeHeight: resize.height,
+  })
+  try {
+    ctx.drawImage(bitmap, 0, 0, resize.width, resize.height)
+  }
+  finally {
+    bitmap.close?.()
+  }
 
   /** 转换成 blob */
   const blob = await canvas.convertToBlob({
@@ -203,17 +203,68 @@ async function getVideoCoversFromCache(sha1: string, times: number[]): Promise<V
   return cached.filter((item): item is VideoCoverRaw => item !== null).map(toDisplayableData)
 }
 
+export interface GetVideoCoverOptions {
+  signal?: AbortSignal
+  maxConcurrent?: number
+  yieldBetweenFrames?: boolean
+  initialDelayMs?: number
+  onProgress?: (slots: Array<VideoCover | null>) => void
+}
+
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted)
+    throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
+}
+
+function delayWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0)
+    return Promise.resolve()
+  throwIfAborted(signal)
+  return new Promise<void>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal?.reason ?? new DOMException('请求已取消', 'AbortError'))
+    }
+    timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 /**
  * 获取视频封面（优先复用已命中的缓存帧，仅补截缺失时间点）
  */
-export async function getVideoCover(sha1: string, pickCode: string, times: number[]): Promise<VideoCover[]> {
+export async function getVideoCover(
+  sha1: string,
+  pickCode: string,
+  times: number[],
+  options?: GetVideoCoverOptions,
+): Promise<VideoCover[]> {
+  const signal = options?.signal
+  throwIfAborted(signal)
+
   const cached = await readCachedCovers(sha1, times)
+  throwIfAborted(signal)
+
+  const slots: Array<VideoCover | null> = cached.map(item => (item ? toDisplayableData(item) : null))
   if (cached.every((item): item is VideoCoverRaw => item !== null)) {
-    return cached.map(toDisplayableData)
+    const ready = slots as VideoCover[]
+    options?.onProgress?.([...ready])
+    return ready
   }
+
+  if (options?.onProgress && slots.some(Boolean))
+    options.onProgress([...slots])
+
+  if (options?.initialDelayMs && options.initialDelayMs > 0)
+    await delayWithAbort(options.initialDelayMs, signal)
 
   /** 获取 m3u8 列表 */
   const m3u8List = await drive115.video.getM3u8(pickCode)
+  throwIfAborted(signal)
 
   /** 获取源 */
   const source = m3u8List.sort((a, b) => a.quality - b.quality)[0]
@@ -225,27 +276,47 @@ export async function getVideoCover(sha1: string, pickCode: string, times: numbe
   const clipper = new M3U8ClipperNew({
     url: source.url,
   })
+  const onAbort = () => {
+    clipper.destroy()
+  }
+  signal?.addEventListener('abort', onAbort, { once: true })
 
   try {
     // 打开 clipper
     await clipper.open()
+    throwIfAborted(signal)
 
-    /** 仅截取未命中缓存的时间点，已命中的直接复用 */
-    const rawList = await Promise.all(
-      times.map(async (time, index) => {
-        const hit = cached[index]
-        if (hit) {
-          return hit
-        }
+    const missingIndices = times
+      .map((_, index) => index)
+      .filter(index => slots[index] === null)
+    const maxConcurrent = Math.max(1, options?.maxConcurrent ?? 2)
+    let cursor = 0
+
+    const worker = async () => {
+      while (cursor < missingIndices.length) {
+        throwIfAborted(signal)
+        const index = missingIndices[cursor++]!
+        const time = times[index]!
         const raw = await generateVideoCoverRaw(clipper, time)
+        if (signal?.aborted)
+          break
         videoCoverCache.set(getCacheKey(sha1, time), raw)
-        return raw
-      }),
-    )
+        slots[index] = toDisplayableData(raw)
+        options?.onProgress?.([...slots])
+        if (options?.yieldBetweenFrames && cursor < missingIndices.length)
+          await delayWithAbort(0, signal)
+      }
+    }
 
-    return rawList.map(toDisplayableData)
+    await Promise.all(
+      Array.from({ length: Math.min(maxConcurrent, missingIndices.length) }, () => worker()),
+    )
+    throwIfAborted(signal)
+
+    return slots as VideoCover[]
   }
   finally {
+    signal?.removeEventListener('abort', onAbort)
     clipper.destroy()
   }
 }

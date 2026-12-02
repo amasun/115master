@@ -33,6 +33,11 @@ export interface LibraryActorAndNotesContext {
 
 export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
   let avatarTaskRunning = false
+  let avatarTaskPaused = false
+
+  function pauseActorAvatarMatch() {
+    avatarTaskPaused = true
+  }
 
   async function matchActorAvatars(stats: ActorFacetStat[]) {
     if (avatarTaskRunning || stats.length === 0)
@@ -43,12 +48,15 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
       return
 
     avatarTaskRunning = true
+    avatarTaskPaused = false
     try {
       await actressFaceDB.init()
       let updates: Record<string, string> = {}
 
       let processed = 0
       for (const stat of pending) {
+        if (avatarTaskPaused)
+          break
         ctx.checkedAvatarActors.add(stat.name)
         const candidates = [stat.name, ...stat.aliases]
         for (const candidate of candidates) {
@@ -334,6 +342,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
   return {
     matchActorAvatars,
     matchSpecificActorAvatars,
+    pauseActorAvatarMatch,
     isActorHidden,
     hideActor,
     unhideActor,

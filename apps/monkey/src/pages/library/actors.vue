@@ -141,7 +141,7 @@
       v-else
       ref="actorGridRef"
       class="relative w-full"
-      :style="{ height: `${actorVirtualizer.getTotalSize()}px` }"
+      :style="{ height: `${isActive ? actorVirtualizer.getTotalSize() : frozenActorTotalSize}px` }"
     >
       <div
         v-for="vRow in actorVirtualItems"
@@ -263,7 +263,7 @@ import { ActionMenu, Button, Empty } from '@115master/ui'
 import { format } from '@115master/utils'
 import { useWindowVirtualizer } from '@tanstack/vue-virtual'
 import { useEventListener, useResizeObserver, useStorage, useTitle } from '@vueuse/core'
-import { computed, h, nextTick, onActivated, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, h, nextTick, onActivated, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
@@ -518,7 +518,7 @@ const actorColumns = computed(() => {
   return 2
 })
 
-const actorRows = computed(() => {
+const activeActorRows = computed(() => {
   const cols = actorColumns.value
   const list = sortedActors.value
   const rows: ActorFacetStat[][] = []
@@ -527,6 +527,14 @@ const actorRows = computed(() => {
   return rows
 })
 
+const isActive = shallowRef(true)
+const frozenActorRows = shallowRef<ActorFacetStat[][]>([])
+const frozenActorTotalSize = shallowRef(0)
+
+const actorRows = computed(() =>
+  isActive.value ? activeActorRows.value : frozenActorRows.value,
+)
+
 const estimatedActorRowHeight = computed(() => {
   const cols = actorColumns.value
   const cardWidth = Math.max(120, (actorGridWidth.value - 16 * (cols - 1)) / cols)
@@ -534,24 +542,35 @@ const estimatedActorRowHeight = computed(() => {
 })
 
 const actorVirtualizer = useWindowVirtualizer(computed(() => ({
-  count: actorRows.value.length,
+  count: activeActorRows.value.length,
   estimateSize: () => estimatedActorRowHeight.value,
   overscan: 1,
+  enabled: isActive.value,
   scrollMargin: actorScrollMargin.value,
   getItemKey: index => index,
 })))
 
-const actorVirtualItems = computed(() => actorVirtualizer.value.getVirtualItems())
+type ActorVirtualItem = ReturnType<typeof actorVirtualizer.value.getVirtualItems>[number]
+const frozenActorVirtualItems = shallowRef<ActorVirtualItem[]>([])
+const actorVirtualItems = computed(() =>
+  isActive.value ? actorVirtualizer.value.getVirtualItems() : frozenActorVirtualItems.value,
+)
 
 watch(estimatedActorRowHeight, () => {
-  actorVirtualizer.value.measure()
+  if (isActive.value)
+    actorVirtualizer.value.measure()
 })
 
 function updateActorGridMetrics() {
+  if (!isActive.value)
+    return
   viewportWidth.value = window.innerWidth
   if (!actorGridRef.value)
     return
-  actorGridWidth.value = actorGridRef.value.clientWidth || window.innerWidth
+  const width = actorGridRef.value.clientWidth
+  if (width <= 0)
+    return
+  actorGridWidth.value = width
   const rect = actorGridRef.value.getBoundingClientRect()
   actorScrollMargin.value = Math.max(0, Math.round(rect.top + window.scrollY))
 }
@@ -569,9 +588,19 @@ onMounted(() => {
 })
 
 onActivated(() => {
+  isActive.value = true
   pageTitle.value = '演员 · 影视库 · 115Master Fusion'
   store.ensureActorAvatarsMatched()
   void nextTick().then(updateActorGridMetrics)
+})
+
+onDeactivated(() => {
+  menuOpen.value = false
+  frozenActorRows.value = activeActorRows.value
+  frozenActorVirtualItems.value = actorVirtualizer.value.getVirtualItems()
+  frozenActorTotalSize.value = actorVirtualizer.value.getTotalSize()
+  isActive.value = false
+  store.pauseActorAvatarMatch()
 })
 
 useResizeObserver(actorGridRef, updateActorGridMetrics)

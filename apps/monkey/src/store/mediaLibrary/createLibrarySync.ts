@@ -65,6 +65,7 @@ export interface LibrarySyncContext {
 
 export function createLibrarySync(ctx: LibrarySyncContext) {
   let initPromise: Promise<void> | null = null
+  let refreshPromise: Promise<void> | null = null
   let syncController: AbortController | null = null
   let offlineSyncTimer: ReturnType<typeof setTimeout> | null = null
   let offlineSyncToken = 0
@@ -200,21 +201,30 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
   }
 
   async function refreshLocalContext() {
-    const [cachedMeta, cachedActorWorks, markers] = await Promise.all([
-      loadAllCachedMeta(),
-      getAllCachedActorWorks(),
-      markerStore.getAllDocs(),
-    ])
-    const mergedMeta = new Map(cachedMeta)
-    ctx.metaMap.value.forEach((meta, key) => {
-      if (!mergedMeta.has(key))
-        mergedMeta.set(key, meta)
+    if (refreshPromise)
+      return refreshPromise
+
+    refreshPromise = (async () => {
+      const [cachedMeta, cachedActorWorks, markers] = await Promise.all([
+        loadAllCachedMeta(),
+        getAllCachedActorWorks(),
+        markerStore.getAllDocs(),
+      ])
+      const mergedMeta = new Map(cachedMeta)
+      ctx.metaMap.value.forEach((meta, key) => {
+        if (!mergedMeta.has(key))
+          mergedMeta.set(key, meta)
+      })
+      ctx.metaMap.value = mergedMeta
+      ctx.actorWorks.value = cachedActorWorks
+      ctx.markerDocs.value = markers
+      if (ctx.videos.value.length > 0)
+        ctx.rebuildEntries()
+    })().finally(() => {
+      refreshPromise = null
     })
-    ctx.metaMap.value = mergedMeta
-    ctx.actorWorks.value = cachedActorWorks
-    ctx.markerDocs.value = markers
-    if (ctx.videos.value.length > 0)
-      ctx.rebuildEntries()
+
+    return refreshPromise
   }
 
   async function configureIndexRootFolders(options: { resyncIfChanged?: boolean } = {}) {
@@ -360,10 +370,11 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
     })
   }
 
-  async function init() {
+  async function init(options?: { refreshIfInitialized?: boolean }) {
     ensureNativeDeleteSyncListener()
     if (ctx.initialized.value) {
-      void refreshLocalContext()
+      if (options?.refreshIfInitialized)
+        void refreshLocalContext()
       return
     }
     if (initPromise)

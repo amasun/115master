@@ -45,6 +45,69 @@ const DEFAULT_TRANSFORM: TransformOptions = {
 }
 const gm = new GMRequest()
 const logger = appLogger.sub('GMImageLoader')
+const MAX_CONCURRENT_GM_FETCH = 4
+const MAX_CONCURRENT_GM_TRANSFORM = 2
+
+function createAsyncSemaphore(maxConcurrent: number) {
+  let active = 0
+  const waiters: Array<{ resolve: (waited: boolean) => void, reject: (err: unknown) => void }> = []
+
+  async function acquire(signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted)
+      throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
+    if (active < maxConcurrent) {
+      active += 1
+      return false
+    }
+    return new Promise<boolean>((resolve, reject) => {
+      const waiter = {
+        resolve: (waited: boolean) => {
+          signal?.removeEventListener('abort', onAbort)
+          resolve(waited)
+        },
+        reject: (err: unknown) => {
+          signal?.removeEventListener('abort', onAbort)
+          reject(err)
+        },
+      }
+      function onAbort() {
+        const idx = waiters.indexOf(waiter)
+        if (idx >= 0)
+          waiters.splice(idx, 1)
+        waiter.reject(signal?.reason ?? new DOMException('请求已取消', 'AbortError'))
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+      waiters.push(waiter)
+    })
+  }
+
+  function release() {
+    const next = waiters.shift()
+    if (next) {
+      next.resolve(true)
+      return
+    }
+    active = Math.max(0, active - 1)
+  }
+
+  return async function runWithSemaphore<T>(
+    fn: () => Promise<T>,
+    options?: { signal?: AbortSignal, yieldWhenWaited?: boolean },
+  ): Promise<T> {
+    const waited = await acquire(options?.signal)
+    try {
+      if (waited && options?.yieldWhenWaited)
+        await new Promise<void>(resolve => setTimeout(resolve, 0))
+      return await fn()
+    }
+    finally {
+      release()
+    }
+  }
+}
+
+const runGmFetch = createAsyncSemaphore(MAX_CONCURRENT_GM_FETCH)
+const runGmTransform = createAsyncSemaphore(MAX_CONCURRENT_GM_TRANSFORM)
 
 function abort(signal: AbortSignal) {
   if (signal.aborted)
@@ -177,13 +240,17 @@ export function createGMImageLoader(options: GMImageLoaderOptions): ImageLoader 
           await imageCache.remove(cacheKey)
       }
 
-      const response = await requestWithTimeout(signal, timeoutMs, requestSignal => gm.get(url, {
-        headers: options.referer ? { Referer: options.referer } : {},
-        responseType: 'blob',
-        signal: requestSignal,
-        timeout: timeoutMs,
-        cookiePartition: options.cookiePartition,
-      }))
+      const response = await runGmFetch(
+        () =>
+          requestWithTimeout(signal, timeoutMs, requestSignal => gm.get(url, {
+            headers: options.referer ? { Referer: options.referer } : {},
+            responseType: 'blob',
+            signal: requestSignal,
+            timeout: timeoutMs,
+            cookiePartition: options.cookiePartition,
+          })),
+        { signal },
+      )
       if (!response.ok)
         throw new Error(`图片请求失败: HTTP ${response.status}`)
 
@@ -191,10 +258,15 @@ export function createGMImageLoader(options: GMImageLoaderOptions): ImageLoader 
       abort(signal)
       if (original.type && !original.type.startsWith('image/'))
         throw new Error(`图片响应类型无效: ${original.type}`)
-      await validateImage(original, signal, options)
-      abort(signal)
 
-      const blob = transform ? await imageUtil.compress(original, transform) : original
+      const blob = await runGmTransform(
+        async () => {
+          await validateImage(original, signal, options)
+          abort(signal)
+          return transform ? await imageUtil.compress(original, transform) : original
+        },
+        { signal, yieldWhenWaited: true },
+      )
       abort(signal)
       if (cache)
         await imageCache.set(cacheKey, blob)

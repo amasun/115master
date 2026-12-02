@@ -92,6 +92,7 @@ import { computed, defineAsyncComponent, onUnmounted, shallowRef, watch } from '
 import { I, Icon } from '@/icons'
 import { usePreferences } from '@/pages/video/data/usePreferences'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
+import { markerStore } from '@/utils/cache/markerStore'
 import '@/pages/video/styles/cinemaStage.css'
 
 const VideoPage = defineAsyncComponent(() => import('@/pages/video/index.vue'))
@@ -155,13 +156,18 @@ function restoreBodyOverflow() {
 
 watch(
   () => store.playerOverlayPickCode,
-  (code) => {
+  (code, prevCode) => {
     if (code) {
       if (previousBodyOverflow === null) {
         previousBodyOverflow = document.body.style.overflow
         document.body.style.overflow = 'hidden'
       }
       return
+    }
+    if (prevCode) {
+      void markerStore.getDoc(prevCode).then((doc) => {
+        store.applyMarkerDoc(prevCode, doc)
+      })
     }
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {})

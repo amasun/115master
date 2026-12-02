@@ -190,7 +190,7 @@ watch(
 
 onMounted(async () => {
   void consumeOfflineUrl()
-  await store.init()
+  await store.init({ refreshIfInitialized: true })
 })
 
 onUnmounted(() => {

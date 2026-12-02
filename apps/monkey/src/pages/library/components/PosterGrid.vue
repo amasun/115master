@@ -82,7 +82,7 @@
       <div
         ref="virtualContainerRef"
         class="relative w-full"
-        :style="{ height: `${rowVirtualizer.getTotalSize()}px` }"
+        :style="{ height: `${isActive ? rowVirtualizer.getTotalSize() : frozenTotalSize}px` }"
       >
         <div
           v-for="vRow in virtualItems"
@@ -296,7 +296,7 @@ import type { LibraryEntry } from '@/utils/mediaIndex'
 import { ActionMenu, Button, Empty, Pagination, Progress, StatusFeedback } from '@115master/ui'
 import { useWindowVirtualizer } from '@tanstack/vue-virtual'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
-import { computed, h, nextTick, onActivated, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, h, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
@@ -391,7 +391,7 @@ interface VirtualWallRow {
   entries?: LibraryEntry[]
 }
 
-const virtualRows = computed<VirtualWallRow[]>(() => {
+const activeVirtualRows = computed<VirtualWallRow[]>(() => {
   const colCount = Math.max(1, columns.value)
   const rows: VirtualWallRow[] = []
 
@@ -417,6 +417,14 @@ const virtualRows = computed<VirtualWallRow[]>(() => {
   return rows
 })
 
+const isActive = shallowRef(true)
+const frozenRows = shallowRef<VirtualWallRow[]>([])
+const frozenTotalSize = shallowRef(0)
+
+const virtualRows = computed<VirtualWallRow[]>(() =>
+  isActive.value ? activeVirtualRows.value : frozenRows.value,
+)
+
 const estimatedCardRowHeight = computed(() => {
   const colCount = Math.max(1, columns.value)
   const totalGap = gap.value * Math.max(0, colCount - 1)
@@ -430,23 +438,32 @@ const estimatedCardRowHeight = computed(() => {
 })
 
 const rowVirtualizer = useWindowVirtualizer(computed(() => ({
-  count: virtualRows.value.length,
-  estimateSize: index => virtualRows.value[index]?.type === 'header' ? 48 : estimatedCardRowHeight.value,
+  count: activeVirtualRows.value.length,
+  estimateSize: index => activeVirtualRows.value[index]?.type === 'header' ? 48 : estimatedCardRowHeight.value,
   overscan: 1,
+  enabled: isActive.value,
   scrollMargin: virtualScrollMargin.value,
-  getItemKey: index => `${virtualRows.value[index]?.type ?? 'row'}-${index}`,
+  getItemKey: index => `${activeVirtualRows.value[index]?.type ?? 'row'}-${index}`,
 })))
 
-const virtualItems = computed(() => rowVirtualizer.value.getVirtualItems())
+type VirtualRowItem = ReturnType<typeof rowVirtualizer.value.getVirtualItems>[number]
+const frozenVirtualItems = shallowRef<VirtualRowItem[]>([])
+const virtualItems = computed(() =>
+  isActive.value ? rowVirtualizer.value.getVirtualItems() : frozenVirtualItems.value,
+)
 
 watch(estimatedCardRowHeight, () => {
-  rowVirtualizer.value.measure()
+  if (isActive.value)
+    rowVirtualizer.value.measure()
 })
 
 function updateMetrics() {
-  if (!trackRef.value)
+  if (!isActive.value || !trackRef.value)
     return
-  containerWidth.value = trackRef.value.clientWidth || window.innerWidth
+  const width = trackRef.value.clientWidth
+  if (width <= 0)
+    return
+  containerWidth.value = width
   if (virtualContainerRef.value) {
     const rect = virtualContainerRef.value.getBoundingClientRect()
     virtualScrollMargin.value = Math.max(0, Math.round(rect.top + window.scrollY))
@@ -651,7 +668,17 @@ onMounted(() => {
 })
 
 onActivated(() => {
+  isActive.value = true
   void nextTick().then(updateMetrics)
+})
+
+onDeactivated(() => {
+  cardMenuOpen.value = false
+  frozenRows.value = activeVirtualRows.value
+  frozenVirtualItems.value = rowVirtualizer.value.getVirtualItems()
+  frozenTotalSize.value = rowVirtualizer.value.getTotalSize()
+  isActive.value = false
+  activePageKeys.forEach(key => store.cancelScrape(key))
 })
 
 onUnmounted(() => {

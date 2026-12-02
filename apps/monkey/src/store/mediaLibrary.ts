@@ -201,6 +201,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   const {
     matchActorAvatars,
     matchSpecificActorAvatars,
+    pauseActorAvatarMatch,
     isActorHidden,
     hideActor,
     unhideActor,
@@ -296,6 +297,24 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       return
     }
     void matchActorAvatars(libraryIndex.value.actorStats)
+  }
+
+  function applyMarkerDoc(pickCode: string, doc: MarkerDoc | null) {
+    if (!pickCode)
+      return
+    const prevDoc = markerDocs.value[pickCode]
+    const prevCount = prevDoc?.markers?.filter(marker => !marker.deleted).length ?? 0
+    const nextCount = doc?.markers?.filter(marker => !marker.deleted).length ?? 0
+
+    const nextDocs = { ...markerDocs.value }
+    if (doc)
+      nextDocs[pickCode] = doc
+    else
+      delete nextDocs[pickCode]
+    markerDocs.value = nextDocs
+
+    if (prevCount !== nextCount && videos.value.length > 0)
+      rebuildEntries({ preserveDuplicates: true })
   }
 
   function rebuildEntries(options: { preserveDuplicates?: boolean } = {}) {
@@ -920,5 +939,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     applyCustomAvatar,
     resetCustomAvatar,
     ensureActorAvatarsMatched,
+    pauseActorAvatarMatch,
+    applyMarkerDoc,
   }
 })

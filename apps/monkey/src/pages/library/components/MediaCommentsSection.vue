@@ -1,5 +1,5 @@
 <template>
-  <section v-if="canFetchComments" class="flex flex-col gap-3">
+  <section v-if="canFetchComments" ref="sectionRef" class="flex flex-col gap-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <h2 class="text-base-content text-base font-semibold">
@@ -200,7 +200,8 @@ import type {
   MediaCommentSource,
 } from '@/utils/mediaIndex'
 import { Button } from '@115master/ui'
-import { computed, reactive, shallowRef, watch } from 'vue'
+import { useIntersectionObserver } from '@vueuse/core'
+import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { I, Icon } from '@/icons'
 import { fetchMediaComments, mergeAndSortComments } from '@/utils/mediaIndex'
 
@@ -214,6 +215,8 @@ const SORT_OPTIONS: Array<{ value: MediaCommentSortBy, label: string }> = [
   { value: 'date', label: '最新' },
 ]
 
+const sectionRef = ref<HTMLElement>()
+const hasEnteredViewport = shallowRef(typeof IntersectionObserver === 'undefined')
 const loading = shallowRef(false)
 const bundle = shallowRef<MediaCommentsBundle | null>(null)
 const sortBy = shallowRef<MediaCommentSortBy>('smart')
@@ -221,6 +224,7 @@ const activeSource = shallowRef<'ALL' | MediaCommentSource>('ALL')
 const visibleLimit = shallowRef(8)
 const expandedIds = reactive(new Set<string>())
 let requestSeq = 0
+let activeController: AbortController | null = null
 
 const canFetchComments = computed(() => {
   if (props.entry.kind === 'jav')
@@ -259,33 +263,69 @@ function toggleExpand(id: string) {
     expandedIds.add(id)
 }
 
+const { stop: stopObserving } = useIntersectionObserver(
+  sectionRef,
+  (entries) => {
+    if (!entries.some(item => item.isIntersecting))
+      return
+    hasEnteredViewport.value = true
+    stopObserving()
+  },
+  { rootMargin: '320px 0px' },
+)
+
 async function loadComments(forceRefresh = false) {
+  activeController?.abort()
+  activeController = null
   if (!canFetchComments.value) {
     bundle.value = null
     return
   }
+  const controller = new AbortController()
+  activeController = controller
   const currentSeq = ++requestSeq
   loading.value = true
   try {
-    const result = await fetchMediaComments(props.entry, { forceRefresh })
-    if (currentSeq !== requestSeq)
+    const result = await fetchMediaComments(props.entry, {
+      forceRefresh,
+      signal: controller.signal,
+    })
+    if (currentSeq !== requestSeq || controller.signal.aborted)
       return
     bundle.value = result
   }
   finally {
-    if (currentSeq === requestSeq)
+    if (currentSeq === requestSeq) {
       loading.value = false
+      if (activeController === controller)
+        activeController = null
+    }
   }
 }
 
 watch(
   () => [props.entry.mediaKey, props.entry.kind, props.entry.externalId, props.entry.meta?.detailUrl],
   () => {
+    activeController?.abort()
+    activeController = null
     activeSource.value = 'ALL'
     visibleLimit.value = 8
     expandedIds.clear()
-    void loadComments(false)
+    bundle.value = null
+    if (hasEnteredViewport.value)
+      void loadComments(false)
   },
   { immediate: true },
 )
+
+watch(hasEnteredViewport, (visible) => {
+  if (visible && !bundle.value && !loading.value)
+    void loadComments(false)
+})
+
+onUnmounted(() => {
+  stopObserving()
+  activeController?.abort()
+  activeController = null
+})
 </script>

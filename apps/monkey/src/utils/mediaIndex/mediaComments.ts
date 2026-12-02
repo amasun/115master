@@ -463,14 +463,19 @@ export function mergeAndSortComments(
 
 async function safeFetchText(
   url: string,
-  options?: { headers?: Record<string, string>, params?: Record<string, string> },
+  options?: { headers?: Record<string, string>, params?: Record<string, string>, signal?: AbortSignal },
 ): Promise<{ ok: true, text: string, finalUrl: string } | { ok: false, error: string }> {
+  if (options?.signal?.aborted)
+    return { ok: false, error: '请求已取消' }
   try {
     const res = await gm.get(url, {
       params: options?.params,
       headers: options?.headers,
       timeout: COMMENT_REQUEST_TIMEOUT_MS,
+      ...(options?.signal ? { signal: options.signal } : {}),
     })
+    if (options?.signal?.aborted)
+      return { ok: false, error: '请求已取消' }
     if (res.status === 403 || res.status === 429 || res.status === 503) {
       return { ok: false, error: `HTTP ${res.status}` }
     }
@@ -496,13 +501,15 @@ interface SourceFetchOutcome {
   error?: string
 }
 
-async function fetchJavDbComments(entry: LibraryEntry, avNumber: string): Promise<SourceFetchOutcome> {
+async function fetchJavDbComments(entry: LibraryEntry, avNumber: string, signal?: AbortSignal): Promise<SourceFetchOutcome> {
   const baseUrl = 'https://javdb.com'
   let detailUrl = entry.meta?.source === 'JavDB' ? entry.meta.detailUrl : undefined
 
   if (!detailUrl) {
     const searchUrl = `${baseUrl}/search?q=${encodeURIComponent(avNumber)}`
-    const searchRes = await safeFetchText(searchUrl, { headers: { Referer: `${baseUrl}/` } })
+    const searchRes = await safeFetchText(searchUrl, { headers: { Referer: `${baseUrl}/` }, signal })
+    if (signal?.aborted)
+      return { source: 'JavDB', status: 'skipped', items: [] }
     if (!searchRes.ok) {
       return { source: 'JavDB', status: 'unreachable', items: [], sourceUrl: searchUrl, error: searchRes.error }
     }
@@ -521,7 +528,9 @@ async function fetchJavDbComments(entry: LibraryEntry, avNumber: string): Promis
 
   const normalizedDetail = detailUrl.replace(/\/+$/, '')
   const reviewsUrl = `${normalizedDetail}/reviews/lastest`
-  const reviewsRes = await safeFetchText(reviewsUrl, { headers: { Referer: detailUrl } })
+  const reviewsRes = await safeFetchText(reviewsUrl, { headers: { Referer: detailUrl }, signal })
+  if (signal?.aborted)
+    return { source: 'JavDB', status: 'skipped', items: [] }
   if (reviewsRes.ok) {
     const parsed = parseJavDbReviewsHtml(reviewsRes.text, reviewsUrl)
     if (parsed.length > 0) {
@@ -529,7 +538,9 @@ async function fetchJavDbComments(entry: LibraryEntry, avNumber: string): Promis
     }
   }
 
-  const detailRes = await safeFetchText(detailUrl, { headers: { Referer: `${baseUrl}/` } })
+  const detailRes = await safeFetchText(detailUrl, { headers: { Referer: `${baseUrl}/` }, signal })
+  if (signal?.aborted)
+    return { source: 'JavDB', status: 'skipped', items: [] }
   if (!detailRes.ok) {
     return { source: 'JavDB', status: 'unreachable', items: [], sourceUrl: detailUrl, error: detailRes.error }
   }
@@ -542,13 +553,15 @@ async function fetchJavDbComments(entry: LibraryEntry, avNumber: string): Promis
   }
 }
 
-async function fetchJavLibraryComments(entry: LibraryEntry, avNumber: string): Promise<SourceFetchOutcome> {
+async function fetchJavLibraryComments(entry: LibraryEntry, avNumber: string, signal?: AbortSignal): Promise<SourceFetchOutcome> {
   const baseUrl = 'https://www.javlibrary.com/cn/'
   let detailUrl = entry.meta?.source === 'JavLibrary' ? entry.meta.detailUrl : undefined
 
   if (!detailUrl) {
     const searchUrl = `${baseUrl}vl_searchbyid.php?keyword=${encodeURIComponent(avNumber)}`
-    const searchRes = await safeFetchText(searchUrl, { headers: { Referer: baseUrl } })
+    const searchRes = await safeFetchText(searchUrl, { headers: { Referer: baseUrl }, signal })
+    if (signal?.aborted)
+      return { source: 'JavLibrary', status: 'skipped', items: [] }
     if (!searchRes.ok) {
       return { source: 'JavLibrary', status: 'unreachable', items: [], sourceUrl: searchUrl, error: searchRes.error }
     }
@@ -573,7 +586,9 @@ async function fetchJavLibraryComments(entry: LibraryEntry, avNumber: string): P
     return { source: 'JavLibrary', status: 'empty', items: [] }
   }
 
-  const detailRes = await safeFetchText(detailUrl, { headers: { Referer: baseUrl } })
+  const detailRes = await safeFetchText(detailUrl, { headers: { Referer: baseUrl }, signal })
+  if (signal?.aborted)
+    return { source: 'JavLibrary', status: 'skipped', items: [] }
   if (!detailRes.ok) {
     return { source: 'JavLibrary', status: 'unreachable', items: [], sourceUrl: detailUrl, error: detailRes.error }
   }
@@ -586,7 +601,7 @@ async function fetchJavLibraryComments(entry: LibraryEntry, avNumber: string): P
   }
 }
 
-async function fetchMgStageComments(entry: LibraryEntry, avNumber: string): Promise<SourceFetchOutcome> {
+async function fetchMgStageComments(entry: LibraryEntry, avNumber: string, signal?: AbortSignal): Promise<SourceFetchOutcome> {
   const shouldFetch = entry.meta?.source === 'MGStage' || isMgStageAvNumber(avNumber)
   if (!shouldFetch) {
     return { source: 'MGStage', status: 'skipped', items: [] }
@@ -601,7 +616,10 @@ async function fetchMgStageComments(entry: LibraryEntry, avNumber: string): Prom
       Cookie: 'adc=1',
       Referer: 'https://www.mgstage.com/',
     },
+    signal,
   })
+  if (signal?.aborted)
+    return { source: 'MGStage', status: 'skipped', items: [] }
   if (!res.ok) {
     return { source: 'MGStage', status: 'unreachable', items: [], sourceUrl: detailUrl, error: res.error }
   }
@@ -614,7 +632,7 @@ async function fetchMgStageComments(entry: LibraryEntry, avNumber: string): Prom
   }
 }
 
-async function fetchFanzaComments(entry: LibraryEntry): Promise<SourceFetchOutcome> {
+async function fetchFanzaComments(entry: LibraryEntry, signal?: AbortSignal): Promise<SourceFetchOutcome> {
   const detailUrl = entry.meta?.detailUrl
   const isFanzaMeta = entry.meta?.source === 'FANZA' || Boolean(detailUrl?.includes('dmm.co.jp'))
   if (!isFanzaMeta || (!userSettings.value.enableFanzaSource && entry.meta?.source !== 'FANZA') || !detailUrl) {
@@ -626,7 +644,10 @@ async function fetchFanzaComments(entry: LibraryEntry): Promise<SourceFetchOutco
       Cookie: 'age_check_done=1',
       Referer: 'https://www.dmm.co.jp/',
     },
+    signal,
   })
+  if (signal?.aborted)
+    return { source: 'FANZA', status: 'skipped', items: [] }
   if (!res.ok) {
     return { source: 'FANZA', status: 'unreachable', items: [], sourceUrl: detailUrl, error: res.error }
   }
@@ -639,17 +660,22 @@ async function fetchFanzaComments(entry: LibraryEntry): Promise<SourceFetchOutco
   }
 }
 
-async function fetchDoubanComments(entry: LibraryEntry): Promise<SourceFetchOutcome> {
+async function fetchDoubanComments(entry: LibraryEntry, signal?: AbortSignal): Promise<SourceFetchOutcome> {
   let subjectId = entry.meta?.detailUrl?.match(/movie\.douban\.com\/subject\/(\d+)/)?.[1]
   const title = entry.meta?.title || entry.meta?.originalTitle || ''
 
   if (!subjectId && title) {
+    if (signal?.aborted)
+      return { source: 'Douban', status: 'skipped', items: [] }
     try {
       const suggestRes = await gm.get('https://movie.douban.com/j/subject_suggest', {
         params: { q: title },
         headers: { Referer: 'https://movie.douban.com/' },
         timeout: COMMENT_REQUEST_TIMEOUT_MS,
+        ...(signal ? { signal } : {}),
       })
+      if (signal?.aborted)
+        return { source: 'Douban', status: 'skipped', items: [] }
       if (suggestRes.status === 200) {
         const list = await suggestRes.json() as Array<{ id?: string, year?: string }>
         if (Array.isArray(list) && list.length > 0) {
@@ -663,6 +689,8 @@ async function fetchDoubanComments(entry: LibraryEntry): Promise<SourceFetchOutc
       }
     }
     catch (error) {
+      if (signal?.aborted)
+        return { source: 'Douban', status: 'skipped', items: [] }
       return {
         source: 'Douban',
         status: 'unreachable',
@@ -679,7 +707,10 @@ async function fetchDoubanComments(entry: LibraryEntry): Promise<SourceFetchOutc
   const commentsUrl = `https://movie.douban.com/subject/${subjectId}/comments?status=P&sort=new_score`
   const commentsRes = await safeFetchText(commentsUrl, {
     headers: { Referer: `https://movie.douban.com/subject/${subjectId}/` },
+    signal,
   })
+  if (signal?.aborted)
+    return { source: 'Douban', status: 'skipped', items: [] }
   if (commentsRes.ok) {
     const items = parseDoubanCommentsHtml(commentsRes.text, commentsUrl)
     if (items.length > 0) {
@@ -696,7 +727,10 @@ async function fetchDoubanComments(entry: LibraryEntry): Promise<SourceFetchOutc
         Accept: 'application/json, text/plain, */*',
       },
       timeout: COMMENT_REQUEST_TIMEOUT_MS,
+      ...(signal ? { signal } : {}),
     })
+    if (signal?.aborted)
+      return { source: 'Douban', status: 'skipped', items: [] }
     if (absRes.status === 200) {
       const absJson = await absRes.json() as {
         subject?: { short_comment?: { content?: string, author?: string } }
@@ -729,7 +763,7 @@ async function fetchDoubanComments(entry: LibraryEntry): Promise<SourceFetchOutc
   return { source: 'Douban', status: 'empty', items: [], sourceUrl: commentsUrl }
 }
 
-async function fetchTmdbComments(entry: LibraryEntry): Promise<SourceFetchOutcome> {
+async function fetchTmdbComments(entry: LibraryEntry, signal?: AbortSignal): Promise<SourceFetchOutcome> {
   const apiKey = userSettings.value.tmdbApiKey.trim()
   const apiBase = resolveTmdbApiBase(userSettings.value.tmdbProxyUrl)
   const isBearer = apiKey.length > 40 || apiKey.startsWith('eyJ')
@@ -751,6 +785,8 @@ async function fetchTmdbComments(entry: LibraryEntry): Promise<SourceFetchOutcom
     const query = entry.meta?.title || entry.meta?.originalTitle || ''
     if (!query)
       return { source: 'TMDB', status: 'empty', items: [] }
+    if (signal?.aborted)
+      return { source: 'TMDB', status: 'skipped', items: [] }
     try {
       const searchRes = await gm.get(`${apiBase}/search/${mediaType}`, {
         params: {
@@ -762,7 +798,10 @@ async function fetchTmdbComments(entry: LibraryEntry): Promise<SourceFetchOutcom
         },
         headers: authHeaders,
         timeout: COMMENT_REQUEST_TIMEOUT_MS,
+        ...(signal ? { signal } : {}),
       })
+      if (signal?.aborted)
+        return { source: 'TMDB', status: 'skipped', items: [] }
       if (searchRes.status !== 200) {
         return { source: 'TMDB', status: 'unreachable', items: [], error: `HTTP ${searchRes.status}` }
       }
@@ -772,6 +811,8 @@ async function fetchTmdbComments(entry: LibraryEntry): Promise<SourceFetchOutcom
         tmdbId = String(firstId)
     }
     catch (error) {
+      if (signal?.aborted)
+        return { source: 'TMDB', status: 'skipped', items: [] }
       return {
         source: 'TMDB',
         status: 'unreachable',
@@ -792,24 +833,32 @@ async function fetchTmdbComments(entry: LibraryEntry): Promise<SourceFetchOutcom
       params: { ...authParams, language: 'zh-CN', page: '1' },
       headers: authHeaders,
       timeout: COMMENT_REQUEST_TIMEOUT_MS,
+      ...(signal ? { signal } : {}),
     })
+    if (signal?.aborted)
+      return { source: 'TMDB', status: 'skipped', items: [] }
     if (zhRes.status !== 200) {
       return { source: 'TMDB', status: 'unreachable', items: [], sourceUrl, error: `HTTP ${zhRes.status}` }
     }
     collected.push(...parseTmdbReviewsJson(await zhRes.json()))
 
-    if (collected.length < 3) {
+    if (collected.length < 3 && !signal?.aborted) {
       const enRes = await gm.get(`${apiBase}/${mediaType}/${tmdbId}/reviews`, {
         params: { ...authParams, page: '1' },
         headers: authHeaders,
         timeout: COMMENT_REQUEST_TIMEOUT_MS,
+        ...(signal ? { signal } : {}),
       })
+      if (signal?.aborted)
+        return { source: 'TMDB', status: 'skipped', items: [] }
       if (enRes.status === 200) {
         collected.push(...parseTmdbReviewsJson(await enRes.json()))
       }
     }
   }
   catch (error) {
+    if (signal?.aborted)
+      return { source: 'TMDB', status: 'skipped', items: [] }
     return {
       source: 'TMDB',
       status: 'unreachable',
@@ -831,11 +880,18 @@ async function fetchTmdbComments(entry: LibraryEntry): Promise<SourceFetchOutcom
 /** 从缓存读取或并发从可达资源站拉取影片多源评论 */
 export async function fetchMediaComments(
   entry: LibraryEntry,
-  options?: { forceRefresh?: boolean },
+  options?: { forceRefresh?: boolean, signal?: AbortSignal },
 ): Promise<MediaCommentsBundle> {
+  const signal = options?.signal
+  if (signal?.aborted) {
+    return { mediaKey: entry.mediaKey, items: [], sources: [], fetchedAt: Date.now() }
+  }
+
   if (!options?.forceRefresh) {
     try {
       const cached = await mediaCommentsCache.storage.getItem<CacheValue<MediaCommentsBundle>>(entry.mediaKey)
+      if (signal?.aborted)
+        return { mediaKey: entry.mediaKey, items: [], sources: [], fetchedAt: Date.now() }
       if (cached?.value) {
         const age = Date.now() - cached.value.fetchedAt
         const ttl = cached.value.items.length > 0 ? COMMENTS_TTL_MS : EMPTY_COMMENTS_TTL_MS
@@ -854,21 +910,25 @@ export async function fetchMediaComments(
     const avNumber = normalizeAvNumber(entry.externalId || entry.meta?.externalId || '')
     if (avNumber) {
       tasks.push(
-        fetchJavDbComments(entry, avNumber),
-        fetchJavLibraryComments(entry, avNumber),
-        fetchMgStageComments(entry, avNumber),
-        fetchFanzaComments(entry),
+        fetchJavDbComments(entry, avNumber, signal),
+        fetchJavLibraryComments(entry, avNumber, signal),
+        fetchMgStageComments(entry, avNumber, signal),
+        fetchFanzaComments(entry, signal),
       )
     }
   }
   else if (entry.kind === 'movie' || entry.kind === 'tv') {
     tasks.push(
-      fetchDoubanComments(entry),
-      fetchTmdbComments(entry),
+      fetchDoubanComments(entry, signal),
+      fetchTmdbComments(entry, signal),
     )
   }
 
   const settled = await Promise.allSettled(tasks)
+  if (signal?.aborted) {
+    return { mediaKey: entry.mediaKey, items: [], sources: [], fetchedAt: Date.now() }
+  }
+
   const allItems: MediaCommentItem[] = []
   const sources: MediaCommentSourceStatus[] = []
 

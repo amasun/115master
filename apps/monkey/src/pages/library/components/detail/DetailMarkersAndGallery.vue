@@ -19,14 +19,33 @@
       </div>
 
       <div
-        v-if="timelineLoading"
+        v-if="timelineLoading || timelineSlots.some(Boolean)"
         class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6"
       >
-        <div
-          v-for="n in previewSlotCount"
-          :key="n"
-          class="skeleton aspect-video w-full rounded-xl"
-        />
+        <template v-for="(slot, idx) in (timelineSlots.length > 0 ? timelineSlots : Array.from({ length: previewSlotCount }, () => null))" :key="slot?.seekTime ?? `slot-${idx}`">
+          <button
+            v-if="slot"
+            type="button"
+            class="group bg-base-300 relative aspect-video overflow-hidden rounded-xl text-left transition-transform hover:scale-[1.02]"
+            @click="emit('playAt', activeFile.pickCode, slot.seekTime)"
+          >
+            <img
+              :src="slot.img"
+              :alt="`时间点 ${formatTime(slot.seekTime)}`"
+              class="size-full object-cover"
+            >
+            <span class="absolute right-1.5 bottom-1.5 rounded-full bg-black/70 px-2 py-0.5 font-mono text-[11px] text-white">
+              {{ formatTime(slot.seekTime) }}
+            </span>
+            <span class="bg-primary/90 text-primary-content absolute top-1.5 left-1.5 rounded-full px-2 py-0.5 text-[10px] opacity-0 transition-opacity group-hover:opacity-100">
+              从此播放
+            </span>
+          </button>
+          <div
+            v-else
+            class="skeleton aspect-video w-full rounded-xl"
+          />
+        </template>
       </div>
 
       <div
@@ -39,31 +58,6 @@
           :padded="false"
           :message="typeof timelineError === 'string' ? timelineError : errorFeedback(timelineError).message"
         />
-      </div>
-
-      <div
-        v-else-if="timelineCovers.length > 0"
-        class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6"
-      >
-        <button
-          v-for="item in timelineCovers"
-          :key="item.seekTime"
-          type="button"
-          class="group bg-base-300 relative aspect-video overflow-hidden rounded-xl text-left transition-transform hover:scale-[1.02]"
-          @click="emit('playAt', activeFile.pickCode, item.seekTime)"
-        >
-          <img
-            :src="item.img"
-            :alt="`时间点 ${formatTime(item.seekTime)}`"
-            class="size-full object-cover"
-          >
-          <span class="absolute right-1.5 bottom-1.5 rounded-full bg-black/70 px-2 py-0.5 font-mono text-[11px] text-white">
-            {{ formatTime(item.seekTime) }}
-          </span>
-          <span class="bg-primary/90 text-primary-content absolute top-1.5 left-1.5 rounded-full px-2 py-0.5 text-[10px] opacity-0 transition-opacity group-hover:opacity-100">
-            从此播放
-          </span>
-        </button>
       </div>
 
       <p v-else class="text-base-content/50 text-xs">
@@ -160,6 +154,7 @@ const store = useMediaLibraryStore()
 const previewCountSetting = useUserSetting('filelistPreviewCount')
 
 const timelineCovers = shallowRef<VideoCover[]>([])
+const timelineSlots = shallowRef<Array<VideoCover | null>>([])
 const timelineLoading = shallowRef(false)
 const timelineError = shallowRef<unknown>(null)
 const activeMarkers = shallowRef<Marker[]>([])
@@ -167,6 +162,7 @@ const failedPreviews = ref(new Set<string>())
 const previewGalleryRef = ref<HTMLElement | null>(null)
 let lightbox: PhotoSwipeLightbox | null = null
 let timelineRequestId = 0
+let timelineController: AbortController | null = null
 
 const previewSlotCount = computed(() => {
   const count = Number(previewCountSetting.value)
@@ -216,19 +212,25 @@ const visiblePreviews = computed(() => {
     .filter(item => item.src && !failedPreviews.value.has(item.key))
 })
 
-function revokeTimelineCovers(covers: VideoCover[]) {
+function revokeTimelineCovers(covers: Array<VideoCover | null>) {
+  const seen = new Set<string>()
   covers.forEach((item) => {
-    if (item.img.startsWith('blob:'))
+    if (item?.img.startsWith('blob:') && !seen.has(item.img)) {
+      seen.add(item.img)
       URL.revokeObjectURL(item.img)
+    }
   })
 }
 
 async function loadTimelineCovers(file?: LibraryFileItem) {
   timelineRequestId += 1
   const currentId = timelineRequestId
+  timelineController?.abort()
+  timelineController = null
 
-  revokeTimelineCovers(timelineCovers.value)
+  revokeTimelineCovers([...timelineCovers.value, ...timelineSlots.value])
   timelineCovers.value = []
+  timelineSlots.value = []
   timelineError.value = null
 
   if (!file) {
@@ -236,6 +238,8 @@ async function loadTimelineCovers(file?: LibraryFileItem) {
     return
   }
 
+  const controller = new AbortController()
+  timelineController = controller
   timelineLoading.value = true
   try {
     let sha1 = file.sha1 || ''
@@ -248,7 +252,7 @@ async function loadTimelineCovers(file?: LibraryFileItem) {
         share_id: '0',
         local: '1',
       })
-      if (currentId !== timelineRequestId)
+      if (currentId !== timelineRequestId || controller.signal.aborted)
         return
       sha1 = sha1 || info.sha1 || ''
       duration = duration > 0 ? duration : Number(info.play_long) || 0
@@ -258,15 +262,25 @@ async function loadTimelineCovers(file?: LibraryFileItem) {
       return
 
     const times = calculateVideoCoverTimes(duration, previewSlotCount.value)
-    const covers = await getVideoCover(sha1, file.pickCode, times)
-    if (currentId !== timelineRequestId) {
+    const covers = await getVideoCover(sha1, file.pickCode, times, {
+      signal: controller.signal,
+      maxConcurrent: 1,
+      yieldBetweenFrames: true,
+      initialDelayMs: 150,
+      onProgress: (slots) => {
+        if (currentId === timelineRequestId && !controller.signal.aborted)
+          timelineSlots.value = slots
+      },
+    })
+    if (currentId !== timelineRequestId || controller.signal.aborted) {
       revokeTimelineCovers(covers)
       return
     }
     timelineCovers.value = covers
+    timelineSlots.value = covers
   }
   catch (error) {
-    if (currentId !== timelineRequestId)
+    if (currentId !== timelineRequestId || controller.signal.aborted)
       return
     if (
       error instanceof Core.Drive115Error
@@ -278,8 +292,11 @@ async function loadTimelineCovers(file?: LibraryFileItem) {
     timelineError.value = error
   }
   finally {
-    if (currentId === timelineRequestId)
+    if (currentId === timelineRequestId) {
       timelineLoading.value = false
+      if (timelineController === controller)
+        timelineController = null
+    }
   }
 }
 
@@ -308,7 +325,7 @@ async function loadMarkers(file?: LibraryFileItem) {
     })
     if (merged) {
       applyDoc(merged)
-      void store.refreshLocalContext()
+      store.applyMarkerDoc(file.pickCode, merged)
     }
   }
 }
@@ -372,7 +389,9 @@ watch(
 
 onUnmounted(() => {
   timelineRequestId += 1
-  revokeTimelineCovers(timelineCovers.value)
+  timelineController?.abort()
+  timelineController = null
+  revokeTimelineCovers([...timelineCovers.value, ...timelineSlots.value])
   lightbox?.destroy()
   lightbox = null
 })
