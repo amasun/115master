@@ -564,11 +564,13 @@ watch(
 )
 
 onMounted(() => {
+  store.ensureActorAvatarsMatched()
   updateActorGridMetrics()
 })
 
 onActivated(() => {
   pageTitle.value = '演员 · 影视库 · 115Master Fusion'
+  store.ensureActorAvatarsMatched()
   void nextTick().then(updateActorGridMetrics)
 })
 

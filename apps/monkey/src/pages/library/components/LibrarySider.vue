@@ -8,8 +8,10 @@
         @click="store.setTagRailOpen(false)"
       >
         <LogoMark aria-hidden="true" class="size-7 shrink-0 text-[#F4F4F5]" />
-        <span class="text-[17px] leading-none font-bold tracking-tight text-[#F4F4F5]">115Master</span>
-        <span class="rounded bg-[#FF9000] px-1.5 py-0.5 text-[11px] leading-none font-bold text-[#000000]">影视库</span>
+        <span class="inline-flex items-center gap-1">
+          <span class="text-[16px] leading-none font-bold tracking-tight text-[#F4F4F5]">115Master</span>
+          <span class="inline-flex items-center rounded-[4px] bg-[#FF9000] px-1.5 py-[3px] text-[13px] leading-none font-extrabold text-[#000000]">影视库</span>
+        </span>
       </RouterLink>
     </div>
 

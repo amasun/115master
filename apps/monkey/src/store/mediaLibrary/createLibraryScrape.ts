@@ -82,6 +82,16 @@ export function isScrapableEntry(entry: LibraryEntry): boolean {
 
 export function createLibraryScrape(ctx: LibraryScrapeContext) {
   let bgScrapeController: AbortController | null = null
+  let viewportRebuildTimer: ReturnType<typeof setTimeout> | null = null
+
+  function scheduleViewportRebuild() {
+    if (viewportRebuildTimer)
+      clearTimeout(viewportRebuildTimer)
+    viewportRebuildTimer = setTimeout(() => {
+      viewportRebuildTimer = null
+      ctx.rebuildEntries()
+    }, 350)
+  }
 
   function updateScrapingKeys(mediaKey: string, active: boolean) {
     const next = new Set(ctx.scrapingKeys.value)
@@ -222,7 +232,7 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
       if (result.status === 'ok') {
         removeMissedScrapeKey(mediaKey)
         applyScrapedMeta(entry, result.meta)
-        ctx.rebuildEntries()
+        scheduleViewportRebuild()
         return
       }
       if (result.status === 'not_found')

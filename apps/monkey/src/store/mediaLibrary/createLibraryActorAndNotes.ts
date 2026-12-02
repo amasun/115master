@@ -47,6 +47,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
       await actressFaceDB.init()
       const updates: Record<string, string> = {}
 
+      let processed = 0
       for (const stat of pending) {
         ctx.checkedAvatarActors.add(stat.name)
         const candidates = [stat.name, ...stat.aliases]
@@ -57,6 +58,9 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
             break
           }
         }
+        processed += 1
+        if (processed % 25 === 0)
+          await new Promise<void>(resolve => setTimeout(resolve, 0))
       }
 
       if (Object.keys(updates).length > 0)

@@ -25,88 +25,39 @@
     <!-- 详情内容 -->
     <template v-else>
       <!-- 沉浸式模糊背景头部卡片 -->
-      <section class="border-base-content/8 relative overflow-hidden rounded-3xl border">
-        <div
+      <section class="border-base-content/8 relative overflow-hidden rounded-3xl border bg-[#0B0B0E]">
+        <img
           v-if="heroImageSrc"
-          class="pointer-events-none absolute inset-0 scale-110 bg-cover bg-center opacity-25 blur-3xl"
-          :style="{ backgroundImage: `url(${heroImageSrc})` }"
+          :src="heroImageSrc"
+          alt=""
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-0 size-full scale-125 object-cover opacity-35 blur-[64px] saturate-150"
+        >
+        <div
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#09090B]/68 via-[#09090B]/78 to-[#09090B]/92"
         />
-        <div class="from-base-100/70 via-base-100/85 to-base-100 pointer-events-none absolute inset-0 bg-gradient-to-b" />
 
-        <div class="relative mx-auto flex w-full max-w-6xl flex-col gap-6 px-5 py-6 sm:px-8 sm:py-7">
-          <!-- 顶部操作栏 -->
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <template v-if="isCollection">
-              <Button
-                variant="glass-floating"
-                size="sm"
-                class="gap-1.5 rounded-full px-3.5 text-xs"
-                @click="toggleEditCollection"
-              >
-                <Icon :name="I.RENAME" class="text-sm" />
-                <span>{{ editingCollection ? '收起编辑' : '编辑合集' }}</span>
-              </Button>
-              <Button
-                variant="glass-floating"
-                size="sm"
-                class="gap-1.5 rounded-full px-3.5 text-xs"
-                @click="handleUngroupCollection"
-              >
-                <Icon :name="I.FOLDER_OPEN" class="text-sm" />
-                <span>拆分为独立视频</span>
-              </Button>
-            </template>
-            <template v-else>
-              <Button
-                variant="glass-floating"
-                size="sm"
-                class="gap-1.5 rounded-full px-3.5 text-xs"
-                :disabled="isScraping"
-                @click="handleRescrape()"
-              >
-                <Icon :name="isScraping ? I.LOADING : I.RESTART" class="text-sm" :class="isScraping && 'animate-spin'" />
-                <span>{{ isScraping ? '刮削中...' : '重新刮削' }}</span>
-              </Button>
-              <Button
-                variant="glass-floating"
-                size="sm"
-                class="gap-1.5 rounded-full px-3.5 text-xs"
-                @click="toggleManualAv"
-              >
-                <Icon :name="I.RENAME" class="text-sm" />
-                <span>{{ isCinema ? '指定片名' : '指定番号' }}</span>
-              </Button>
-              <Button
-                v-if="canRestoreCollection"
-                variant="glass-floating"
-                size="sm"
-                class="gap-1.5 rounded-full px-3.5 text-xs"
-                @click="handleRestoreCollection"
-              >
-                <Icon :name="I.FOLDER_OPEN" class="text-sm" />
-                <span>恢复为目录合集</span>
-              </Button>
-            </template>
-            <Button
-              variant="glass-floating"
-              size="sm"
-              class="gap-1.5 rounded-full px-3.5 text-xs"
-              @click="store.openCoverPicker(mediaKey)"
-            >
-              <Icon :name="I.UPLOAD" class="text-sm" />
-              <span>更换封面</span>
-            </Button>
-            <a
-              v-if="entry.meta?.detailUrl"
-              :href="entry.meta.detailUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-ghost btn-sm rounded-full text-xs"
-            >
-              原站详情
-            </a>
-          </div>
+        <!-- 右上角设置菜单入口（不单独占位） -->
+        <div class="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
+          <Button
+            variant="glass-floating"
+            shape="circle"
+            size="sm"
+            :title="isScraping ? '刮削中...' : '作品设置'"
+            aria-label="作品设置"
+            :aria-expanded="settingsMenuOpen"
+            @click="openSettingsMenu"
+          >
+            <Icon
+              :name="isScraping ? I.LOADING : I.SETTINGS"
+              class="text-base"
+              :class="isScraping && 'animate-spin'"
+            />
+          </Button>
+        </div>
 
+        <div class="relative mx-auto flex w-full max-w-7xl flex-col gap-6 px-5 py-6 sm:px-8 sm:py-7">
           <!-- 自定义编辑合集面板 -->
           <form
             v-if="isCollection && editingCollection"
@@ -208,11 +159,11 @@
           </form>
 
           <!-- 主封面与核心元数据 -->
-          <div class="flex flex-col gap-6 md:flex-row md:items-start">
+          <div class="flex flex-col gap-6 md:flex-row md:items-stretch lg:gap-8">
             <!-- 主封面（自定义封面优先，否则 WebP 缩略图瞬时占位 + 高清原图异步升级） -->
             <div
               class="group bg-base-300/70 relative shrink-0 overflow-hidden rounded-2xl shadow-lg"
-              :class="isCinema ? 'aspect-[2/3] w-56 sm:w-64 md:w-[260px]' : 'aspect-[3/2] w-full md:w-[420px]'"
+              :class="isCinema ? 'aspect-[2/3] h-[340px] w-auto self-start sm:h-[380px] md:h-[400px]' : 'aspect-[3/2] w-full self-start md:h-[320px] md:w-auto lg:h-[400px]'"
             >
               <img
                 v-if="customCoverUrl"
@@ -258,206 +209,208 @@
             </div>
 
             <!-- 标题与简介元信息 -->
-            <div class="flex min-w-0 flex-1 flex-col gap-4">
-              <div class="flex flex-col gap-2">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span
-                    v-if="isCollection"
-                    class="badge badge-primary badge-soft text-xs font-semibold"
-                  >
-                    目录合集
-                  </span>
-                  <span
-                    v-else-if="entry.externalId"
-                    class="badge badge-primary badge-soft font-mono text-xs font-semibold"
-                  >
-                    {{ entry.externalId }}
-                  </span>
-                  <span v-if="!isCollection && entry.meta?.source" class="badge badge-ghost text-xs">
-                    {{ entry.meta.source }}
-                  </span>
-                  <span v-if="!isCollection && manualAvBinding" class="badge badge-info badge-soft text-xs">
-                    手动匹配
-                  </span>
-                  <span v-if="isCollection" class="badge badge-accent badge-soft text-xs">
-                    {{ entry.files.length }} 个视频
-                  </span>
-                  <span v-else-if="entry.files.length > 1" class="badge badge-accent badge-soft text-xs">
-                    {{ isEpisodeEntry ? `${entry.files.length} 集` : `${entry.files.length} 个版本` }}
-                  </span>
-                  <button
-                    v-if="uncensoredBadge"
-                    type="button"
-                    :title="`${uncensoredBadge.title}（点击筛选同类）`"
-                    class="inline-flex cursor-pointer items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wider shadow-xs transition-opacity hover:opacity-90"
-                    :class="uncensoredBadge.badgeClass"
-                    @click="openUncensoredInLibrary(entry.uncensoredKind)"
-                  >
-                    {{ uncensoredBadge.fullLabel }}
-                  </button>
-                  <button
-                    v-for="label in displayTags.driveLabels"
-                    :key="label.id"
-                    type="button"
-                    class="bg-base-content/8 text-base-content/80 hover:bg-primary/20 hover:text-primary inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs transition-colors"
-                    :title="`按网盘标签「${label.name}」筛选`"
-                    @click="openDriveLabelInLibrary(label.id)"
-                  >
+            <div class="flex min-w-0 flex-1 flex-col justify-between gap-4">
+              <div class="flex flex-col gap-3.5">
+                <div class="flex flex-col gap-2">
+                  <div class="flex flex-wrap items-center gap-2 pr-11">
                     <span
-                      class="size-2 shrink-0 rounded-full"
-                      :class="!label.color ? 'border-current/40 border' : ''"
-                      :style="label.color ? { backgroundColor: label.color } : undefined"
-                    />
-                    <span>{{ label.name }}</span>
-                  </button>
-                </div>
-                <h1 class="text-base-content text-xl leading-snug font-bold sm:text-2xl">
-                  {{ displayTitle }}
-                </h1>
-
-                <!-- 片名备注（可同步写入 115 文件原生备注） -->
-                <div class="flex flex-col gap-1.5">
-                  <div v-if="editingMediaNote" class="bg-base-100/50 border-base-content/10 flex flex-col gap-2 rounded-2xl border p-3">
-                    <input
-                      v-model="mediaNoteDraft"
-                      type="text"
-                      class="input input-sm input-bordered w-full rounded-xl"
-                      placeholder="输入片名备注（留空即清除）"
-                      @keydown.enter.prevent="saveMediaNote"
-                      @keydown.esc.prevent="cancelEditMediaNote"
+                      v-if="isCollection"
+                      class="badge badge-primary badge-soft text-xs font-semibold"
                     >
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                      <label class="text-base-content/75 flex cursor-pointer items-center gap-2 text-xs">
-                        <input
-                          v-model="mediaNoteSyncToDrive"
-                          type="checkbox"
-                          class="checkbox checkbox-xs"
-                        >
-                        <span>同步写入 115 文件原生备注（自动保留打点）</span>
-                      </label>
-                      <div class="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-xs rounded-lg"
-                          :disabled="savingMediaNote"
-                          @click="cancelEditMediaNote"
-                        >
-                          取消
-                        </button>
-                        <button
-                          type="button"
-                          class="btn btn-primary btn-xs rounded-lg"
-                          :disabled="savingMediaNote"
-                          @click="saveMediaNote"
-                        >
-                          {{ savingMediaNote ? '保存中...' : '保存' }}
-                        </button>
+                      目录合集
+                    </span>
+                    <span
+                      v-else-if="entry.externalId"
+                      class="badge badge-primary badge-soft font-mono text-xs font-semibold"
+                    >
+                      {{ entry.externalId }}
+                    </span>
+                    <span v-if="!isCollection && entry.meta?.source" class="badge badge-ghost text-xs">
+                      {{ entry.meta.source }}
+                    </span>
+                    <span v-if="!isCollection && manualAvBinding" class="badge badge-info badge-soft text-xs">
+                      手动匹配
+                    </span>
+                    <span v-if="isCollection" class="badge badge-accent badge-soft text-xs">
+                      {{ entry.files.length }} 个视频
+                    </span>
+                    <span v-else-if="entry.files.length > 1" class="badge badge-accent badge-soft text-xs">
+                      {{ isEpisodeEntry ? `${entry.files.length} 集` : `${entry.files.length} 个版本` }}
+                    </span>
+                    <button
+                      v-if="uncensoredBadge"
+                      type="button"
+                      :title="`${uncensoredBadge.title}（点击筛选同类）`"
+                      class="inline-flex cursor-pointer items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wider shadow-xs transition-opacity hover:opacity-90"
+                      :class="uncensoredBadge.badgeClass"
+                      @click="openUncensoredInLibrary(entry.uncensoredKind)"
+                    >
+                      {{ uncensoredBadge.fullLabel }}
+                    </button>
+                    <button
+                      v-for="label in displayTags.driveLabels"
+                      :key="label.id"
+                      type="button"
+                      class="bg-base-content/8 text-base-content/80 hover:bg-primary/20 hover:text-primary inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs transition-colors"
+                      :title="`按网盘标签「${label.name}」筛选`"
+                      @click="openDriveLabelInLibrary(label.id)"
+                    >
+                      <span
+                        class="size-2 shrink-0 rounded-full"
+                        :class="!label.color ? 'border-current/40 border' : ''"
+                        :style="label.color ? { backgroundColor: label.color } : undefined"
+                      />
+                      <span>{{ label.name }}</span>
+                    </button>
+                  </div>
+                  <h1 class="text-base-content text-xl leading-snug font-bold sm:text-2xl lg:text-[26px]">
+                    {{ displayTitle }}
+                  </h1>
+
+                  <!-- 片名备注（可同步写入 115 文件原生备注） -->
+                  <div class="flex flex-col gap-1.5">
+                    <div v-if="editingMediaNote" class="bg-base-100/50 border-base-content/10 flex flex-col gap-2 rounded-2xl border p-3">
+                      <input
+                        v-model="mediaNoteDraft"
+                        type="text"
+                        class="input input-sm input-bordered w-full rounded-xl"
+                        placeholder="输入片名备注（留空即清除）"
+                        @keydown.enter.prevent="saveMediaNote"
+                        @keydown.esc.prevent="cancelEditMediaNote"
+                      >
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label class="text-base-content/75 flex cursor-pointer items-center gap-2 text-xs">
+                          <input
+                            v-model="mediaNoteSyncToDrive"
+                            type="checkbox"
+                            class="checkbox checkbox-xs"
+                          >
+                          <span>同步写入 115 文件原生备注（自动保留打点）</span>
+                        </label>
+                        <div class="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-xs rounded-lg"
+                            :disabled="savingMediaNote"
+                            @click="cancelEditMediaNote"
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn-primary btn-xs rounded-lg"
+                            :disabled="savingMediaNote"
+                            @click="saveMediaNote"
+                          >
+                            {{ savingMediaNote ? '保存中...' : '保存' }}
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div
-                    v-else-if="mediaNote"
-                    class="bg-primary/10 border-primary/20 flex items-center justify-between gap-3 rounded-xl border px-3 py-1.5 text-xs"
-                  >
-                    <div class="flex min-w-0 items-center gap-2">
-                      <span class="badge badge-primary badge-xs shrink-0 font-medium">备注</span>
-                      <span class="text-base-content/90 break-words">{{ mediaNote }}</span>
+                    <div
+                      v-else-if="mediaNote"
+                      class="bg-primary/10 border-primary/20 flex items-center justify-between gap-3 rounded-xl border px-3 py-1.5 text-xs"
+                    >
+                      <div class="flex min-w-0 items-center gap-2">
+                        <span class="badge badge-primary badge-xs shrink-0 font-medium">备注</span>
+                        <span class="text-base-content/90 break-words">{{ mediaNote }}</span>
+                      </div>
+                      <button
+                        type="button"
+                        class="text-primary hover:text-primary/80 shrink-0 cursor-pointer font-medium"
+                        @click="startEditMediaNote"
+                      >
+                        编辑
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      class="text-primary hover:text-primary/80 shrink-0 cursor-pointer font-medium"
-                      @click="startEditMediaNote"
-                    >
-                      编辑
-                    </button>
+                    <div v-else>
+                      <button
+                        type="button"
+                        class="text-base-content/50 hover:text-base-content/80 cursor-pointer text-xs transition-colors"
+                        @click="startEditMediaNote"
+                      >
+                        + 添加片名备注（可同步至 115 文件备注）
+                      </button>
+                    </div>
                   </div>
-                  <div v-else>
-                    <button
-                      type="button"
-                      class="text-base-content/50 hover:text-base-content/80 cursor-pointer text-xs transition-colors"
-                      @click="startEditMediaNote"
-                    >
-                      + 添加片名备注（可同步至 115 文件备注）
-                    </button>
-                  </div>
+                  <p
+                    v-if="entry.meta?.overview"
+                    class="text-base-content/75 line-clamp-5 text-xs leading-relaxed sm:text-sm"
+                  >
+                    {{ entry.meta.overview }}
+                  </p>
                 </div>
-                <p
-                  v-if="entry.meta?.overview"
-                  class="text-base-content/75 line-clamp-4 text-xs leading-relaxed sm:text-sm"
+
+                <!-- 关键指标 -->
+                <div class="text-base-content/75 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs sm:text-sm">
+                  <span v-if="entry.meta?.releaseDate" class="flex items-center gap-1.5">
+                    <Icon :name="I.CALENDAR" class="text-base-content/50 text-base" />
+                    <span>{{ entry.meta.releaseDate }}</span>
+                  </span>
+                  <span v-if="durationDisplay" class="flex items-center gap-1.5">
+                    <Icon :name="I.HISTORY" class="text-base-content/50 text-base" />
+                    <span>{{ durationDisplay }}</span>
+                  </span>
+                  <span class="flex items-center gap-1.5">
+                    <Icon :name="I.SORT_DATABASE" class="text-base-content/50 text-base" />
+                    <span>{{ format.fileSize(entry.totalSize) }}</span>
+                  </span>
+                </div>
+
+                <!-- 独立评分展示（大字分数 + 小字「分」，无五角星、无灰底） -->
+                <div
+                  v-if="entry.meta?.rating"
+                  class="flex items-baseline gap-1 text-white"
                 >
-                  {{ entry.meta.overview }}
-                </p>
-              </div>
+                  <span class="text-2xl leading-none font-bold tracking-tight tabular-nums">{{ entry.meta.rating }}</span>
+                  <span class="text-xs leading-none font-medium text-white/80">分</span>
+                  <span v-if="entry.meta.ratingCount" class="ml-1.5 text-xs text-[#71717A] tabular-nums">
+                    {{ entry.meta.ratingCount.toLocaleString() }} 人评价
+                  </span>
+                </div>
 
-              <!-- 关键指标 -->
-              <div class="text-base-content/75 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs sm:text-sm">
-                <span v-if="entry.meta?.releaseDate" class="flex items-center gap-1.5">
-                  <Icon :name="I.CALENDAR" class="text-base-content/50 text-base" />
-                  <span>{{ entry.meta.releaseDate }}</span>
-                </span>
-                <span v-if="durationDisplay" class="flex items-center gap-1.5">
-                  <Icon :name="I.HISTORY" class="text-base-content/50 text-base" />
-                  <span>{{ durationDisplay }}</span>
-                </span>
-                <span class="flex items-center gap-1.5">
-                  <Icon :name="I.SORT_DATABASE" class="text-base-content/50 text-base" />
-                  <span>{{ format.fileSize(entry.totalSize) }}</span>
-                </span>
-              </div>
+                <!-- 导演 -->
+                <div v-if="entry.meta?.directors.length" class="flex flex-wrap items-center gap-2 text-xs">
+                  <span class="text-base-content/50">导演</span>
+                  <button
+                    v-for="director in entry.meta.directors"
+                    :key="director"
+                    type="button"
+                    class="badge badge-ghost hover:badge-primary cursor-pointer rounded-full transition-colors"
+                    @click="openDirectorInLibrary(director)"
+                  >
+                    {{ director }}
+                  </button>
+                </div>
 
-              <!-- 独立评分展示（大字分数 + 小字「分」，无五角星、无灰底） -->
-              <div
-                v-if="entry.meta?.rating"
-                class="flex items-baseline gap-1 text-white"
-              >
-                <span class="text-2xl leading-none font-bold tracking-tight tabular-nums">{{ entry.meta.rating }}</span>
-                <span class="text-xs leading-none font-medium text-white/80">分</span>
-                <span v-if="entry.meta.ratingCount" class="ml-1.5 text-xs text-[#71717A] tabular-nums">
-                  {{ entry.meta.ratingCount.toLocaleString() }} 人评价
-                </span>
-              </div>
+                <!-- 片商 -->
+                <div v-if="publisherLabel" class="flex flex-wrap items-center gap-2 text-xs">
+                  <span class="text-base-content/50">片商</span>
+                  <button
+                    type="button"
+                    class="badge badge-ghost hover:badge-primary cursor-pointer rounded-full transition-colors"
+                    @click="openPublisherInLibrary(publisherLabel)"
+                  >
+                    {{ publisherLabel }}
+                  </button>
+                </div>
 
-              <!-- 导演 -->
-              <div v-if="entry.meta?.directors.length" class="flex flex-wrap items-center gap-2 text-xs">
-                <span class="text-base-content/50">导演</span>
-                <button
-                  v-for="director in entry.meta.directors"
-                  :key="director"
-                  type="button"
-                  class="badge badge-ghost hover:badge-primary cursor-pointer rounded-full transition-colors"
-                  @click="openDirectorInLibrary(director)"
-                >
-                  {{ director }}
-                </button>
-              </div>
-
-              <!-- 片商 -->
-              <div v-if="publisherLabel" class="flex flex-wrap items-center gap-2 text-xs">
-                <span class="text-base-content/50">片商</span>
-                <button
-                  type="button"
-                  class="badge badge-ghost hover:badge-primary cursor-pointer rounded-full transition-colors"
-                  @click="openPublisherInLibrary(publisherLabel)"
-                >
-                  {{ publisherLabel }}
-                </button>
-              </div>
-
-              <!-- 题材标签胶囊 -->
-              <div v-if="displayTags.genres.length" class="flex flex-wrap gap-1.5">
-                <button
-                  v-for="genre in displayTags.genres"
-                  :key="genre"
-                  type="button"
-                  class="badge badge-ghost hover:badge-primary cursor-pointer rounded-full text-xs transition-colors"
-                  @click="openGenreInLibrary(genre)"
-                >
-                  {{ genre }}
-                </button>
+                <!-- 题材标签胶囊 -->
+                <div v-if="displayTags.genres.length" class="flex flex-wrap gap-1.5">
+                  <button
+                    v-for="genre in displayTags.genres"
+                    :key="genre"
+                    type="button"
+                    class="badge badge-ghost hover:badge-primary cursor-pointer rounded-full text-xs transition-colors"
+                    @click="openGenreInLibrary(genre)"
+                  >
+                    {{ genre }}
+                  </button>
+                </div>
               </div>
 
               <!-- 快捷播放与轻量操作按钮 -->
-              <div v-if="activeFile" class="flex flex-wrap items-center gap-2 pt-1">
+              <div v-if="activeFile" class="flex flex-wrap items-center gap-2 pt-2">
                 <Button
                   color="primary"
                   class="gap-2 rounded-full px-6"
@@ -500,7 +453,7 @@
         </div>
       </section>
 
-      <div class="mx-auto flex w-full max-w-6xl flex-col gap-8 pt-6">
+      <div class="mx-auto flex w-full max-w-7xl flex-col gap-8 pt-6">
         <!-- 演员横排 -->
         <DetailActorsRow
           v-if="entry.meta?.actors?.length"
@@ -534,13 +487,22 @@
         <!-- 多源站外热评聚合 -->
         <MediaCommentsSection :entry="entry" />
       </div>
+
+      <ActionMenu
+        aria-label="作品设置"
+        :groups="heroSettingsMenuGroups"
+        :open="settingsMenuOpen"
+        :position="settingsMenuPosition"
+        @update:open="settingsMenuOpen = $event"
+      />
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
+import type { ActionMenuGroup } from '@115master/ui'
 import type { LibraryFileItem, PosterThumbResource, UncensoredKind } from '@/utils/mediaIndex'
-import { Button, Empty, Image } from '@115master/ui'
+import { ActionMenu, Button, Empty, Image } from '@115master/ui'
 import { format } from '@115master/utils'
 import { useTitle } from '@vueuse/core'
 import { computed, h, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
@@ -551,6 +513,7 @@ import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
+import { actionIcon } from '@/utils/action'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
 import { createGMImageFallbackLoader } from '@/utils/imageLoader'
 import {
@@ -797,6 +760,87 @@ const coverLoader = computed(() => {
 })
 
 const heroImageSrc = computed(() => customCoverUrl.value || thumbUrl.value || entry.value?.meta?.coverUrl || '')
+
+const settingsMenuOpen = shallowRef(false)
+const settingsMenuPosition = shallowRef({ x: 0, y: 0 })
+
+function openSettingsMenu(event: MouseEvent) {
+  const target = event.currentTarget as HTMLElement | null
+  if (target) {
+    const rect = target.getBoundingClientRect()
+    settingsMenuPosition.value = { x: rect.right, y: rect.bottom + 6 }
+  }
+  else {
+    settingsMenuPosition.value = { x: event.clientX, y: event.clientY }
+  }
+  settingsMenuOpen.value = !settingsMenuOpen.value
+}
+
+const heroSettingsMenuGroups = computed<ActionMenuGroup[]>(() => {
+  const primaryGroup: ActionMenuGroup = isCollection.value
+    ? [
+        {
+          id: 'edit-collection',
+          label: editingCollection.value ? '收起编辑' : '编辑合集',
+          leading: actionIcon(I.RENAME),
+          onSelect: toggleEditCollection,
+        },
+        {
+          id: 'ungroup-collection',
+          label: '拆分为独立视频',
+          leading: actionIcon(I.FOLDER_OPEN),
+          onSelect: () => {
+            void handleUngroupCollection()
+          },
+        },
+      ]
+    : [
+        {
+          id: 'rescrape',
+          label: isScraping.value ? '刮削中...' : '重新刮削',
+          leading: actionIcon(I.RESTART),
+          disabled: isScraping.value,
+          onSelect: () => {
+            void handleRescrape()
+          },
+        },
+        {
+          id: 'manual-av',
+          label: isCinema.value ? '指定片名' : '指定番号',
+          leading: actionIcon(I.RENAME),
+          onSelect: toggleManualAv,
+        },
+        ...(canRestoreCollection.value
+          ? [{
+              id: 'restore-collection',
+              label: '恢复为目录合集',
+              leading: actionIcon(I.FOLDER_OPEN),
+              onSelect: () => {
+                void handleRestoreCollection()
+              },
+            }]
+          : []),
+      ]
+
+  const secondaryGroup: ActionMenuGroup = [
+    {
+      id: 'change-cover',
+      label: '更换封面',
+      leading: actionIcon(I.UPLOAD),
+      onSelect: () => store.openCoverPicker(mediaKey.value),
+    },
+    ...(entry.value?.meta?.detailUrl
+      ? [{
+          id: 'open-detail-url',
+          label: '原站详情',
+          leading: actionIcon(I.ADD_LINK),
+          onSelect: () => window.open(entry.value!.meta!.detailUrl!, '_blank', 'noopener,noreferrer'),
+        }]
+      : []),
+  ]
+
+  return [primaryGroup, secondaryGroup]
+})
 
 function coverFallback() {
   if (thumbUrl.value) {

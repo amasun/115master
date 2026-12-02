@@ -180,6 +180,8 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
 
   let dupController: AbortController | null = null
   let dupIdleTimer: ReturnType<typeof setTimeout> | null = null
+  let folderRebuildTimer: ReturnType<typeof setTimeout> | null = null
+  let avatarIdleTimer: ReturnType<typeof setTimeout> | null = null
 
   const actorAndNotes = createLibraryActorAndNotes({
     libraryIndex,
@@ -262,7 +264,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     }
   }
 
-  function scheduleBackgroundDuplicateAnalysis(delayMs = 1200) {
+  function scheduleBackgroundDuplicateAnalysis(delayMs = 8000) {
     if (dupIdleTimer)
       clearTimeout(dupIdleTimer)
     if (videos.value.length === 0) {
@@ -280,7 +282,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
         window.requestIdleCallback(() => {
           void runDuplicateAnalysis()
-        }, { timeout: 2500 })
+        }, { timeout: 4000 })
       }
       else {
         void runDuplicateAnalysis()
@@ -288,7 +290,41 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     }, delayMs)
   }
 
+  function scheduleActorAvatarMatch(delayMs = 4500) {
+    if (avatarIdleTimer)
+      clearTimeout(avatarIdleTimer)
+    if (libraryIndex.value.actorStats.length === 0)
+      return
+    avatarIdleTimer = setTimeout(() => {
+      avatarIdleTimer = null
+      if (indexing.value) {
+        scheduleActorAvatarMatch(2000)
+        return
+      }
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(() => {
+          void matchActorAvatars(libraryIndex.value.actorStats)
+        }, { timeout: 3000 })
+      }
+      else {
+        void matchActorAvatars(libraryIndex.value.actorStats)
+      }
+    }, delayMs)
+  }
+
+  function ensureActorAvatarsMatched() {
+    if (avatarIdleTimer) {
+      clearTimeout(avatarIdleTimer)
+      avatarIdleTimer = null
+    }
+    void matchActorAvatars(libraryIndex.value.actorStats)
+  }
+
   function rebuildEntries(options: { preserveDuplicates?: boolean } = {}) {
+    if (folderRebuildTimer) {
+      clearTimeout(folderRebuildTimer)
+      folderRebuildTimer = null
+    }
     const excludedRootCids = new Set(getConfiguredIndexRootCids(indexRootFolders.value))
     const nextEntries = aggregateLibraryEntries(videos.value, metaMap.value, markerDocs.value, {
       excludedRootCids,
@@ -304,7 +340,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       duplicateStale.value = true
       scheduleBackgroundDuplicateAnalysis()
     }
-    void matchActorAvatars(nextIndex.actorStats)
+    scheduleActorAvatarMatch()
 
     const missingFolderCids: string[] = []
     for (const item of nextEntries) {
@@ -336,6 +372,15 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       folderPathResolver.prefetch(missingFolderCids)
   }
 
+  function scheduleFolderRebuild(delayMs = 450) {
+    if (folderRebuildTimer)
+      clearTimeout(folderRebuildTimer)
+    folderRebuildTimer = setTimeout(() => {
+      folderRebuildTimer = null
+      rebuildEntries({ preserveDuplicates: true })
+    }, delayMs)
+  }
+
   watch(
     () => folderPathResolver.version.value,
     () => {
@@ -356,7 +401,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
         return false
       })
       if (hasResolvableEntry)
-        rebuildEntries()
+        scheduleFolderRebuild(450)
     },
   )
 
@@ -862,5 +907,6 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     resetCustomCover,
     applyCustomAvatar,
     resetCustomAvatar,
+    ensureActorAvatarsMatched,
   }
 })

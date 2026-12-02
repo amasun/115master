@@ -266,6 +266,7 @@ const thumbUrl = shallowRef('')
 const isRightHalfPortrait = shallowRef(false)
 let activeController: AbortController | null = null
 let activeResource: PosterThumbResource | null = null
+let loadedMediaKey = ''
 
 const primaryFile = computed(() => props.entry.files[0])
 const isEpisodeEntry = computed(() => props.entry.kind === 'tv' || isSameFolderEpisodeGroup(props.entry.files))
@@ -345,6 +346,7 @@ function cleanupResource() {
     imgRef.value.removeAttribute('src')
   activeResource?.dispose()
   activeResource = null
+  loadedMediaKey = ''
   thumbUrl.value = ''
   isRightHalfPortrait.value = false
 }
@@ -361,10 +363,15 @@ function handleThumbLoad(event: Event) {
   )
 }
 
-async function refreshThumb() {
-  cleanupResource()
-  if (!hasEnteredViewport.value)
+async function refreshThumb(keepCurrentWhileLoading = false) {
+  activeController?.abort()
+  activeController = null
+  if (!hasEnteredViewport.value) {
+    cleanupResource()
     return
+  }
+  if (!keepCurrentWhileLoading)
+    cleanupResource()
 
   const controller = new AbortController()
   activeController = controller
@@ -376,10 +383,14 @@ async function refreshThumb() {
       resource?.dispose()
       return
     }
-    if (resource) {
-      activeResource = resource
-      thumbUrl.value = resource.url
-    }
+    const prevResource = activeResource
+    activeResource = resource ?? null
+    thumbUrl.value = resource?.url ?? ''
+    loadedMediaKey = resource ? props.entry.mediaKey : ''
+    if (!resource)
+      isRightHalfPortrait.value = false
+    if (prevResource && prevResource !== resource)
+      prevResource.dispose()
   }
   catch {
     // 取消或图片失败时回退占位视图
@@ -405,10 +416,11 @@ watch(
     () => props.entry.meta?.updatedAt,
     () => store.customCoverVersions[props.entry.mediaKey],
   ],
-  ([visible]) => {
+  ([visible, mediaKey]) => {
     if (!visible)
       return
-    void refreshThumb()
+    const keepCurrent = Boolean(thumbUrl.value) && mediaKey === loadedMediaKey
+    void refreshThumb(keepCurrent)
   },
   { immediate: true },
 )
