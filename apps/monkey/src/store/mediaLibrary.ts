@@ -181,7 +181,6 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   let dupController: AbortController | null = null
   let dupIdleTimer: ReturnType<typeof setTimeout> | null = null
   let folderRebuildTimer: ReturnType<typeof setTimeout> | null = null
-  let avatarIdleTimer: ReturnType<typeof setTimeout> | null = null
 
   const actorAndNotes = createLibraryActorAndNotes({
     libraryIndex,
@@ -201,6 +200,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   })
   const {
     matchActorAvatars,
+    matchSpecificActorAvatars,
     isActorHidden,
     hideActor,
     unhideActor,
@@ -242,7 +242,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
         videos.value,
         entries.value,
         markerDocs.value,
-        { chunkSize: 400, signal: controller.signal },
+        { chunkSize: 200, signal: controller.signal },
       )
       if (controller.signal.aborted)
         return duplicateGroups.value
@@ -264,7 +264,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     }
   }
 
-  function scheduleBackgroundDuplicateAnalysis(delayMs = 8000) {
+  function scheduleBackgroundDuplicateAnalysis(delayMs = 12000) {
     if (dupIdleTimer)
       clearTimeout(dupIdleTimer)
     if (videos.value.length === 0) {
@@ -290,32 +290,10 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     }, delayMs)
   }
 
-  function scheduleActorAvatarMatch(delayMs = 4500) {
-    if (avatarIdleTimer)
-      clearTimeout(avatarIdleTimer)
-    if (libraryIndex.value.actorStats.length === 0)
+  function ensureActorAvatarsMatched(targetNames?: string[]) {
+    if (targetNames && targetNames.length > 0) {
+      void matchSpecificActorAvatars(targetNames)
       return
-    avatarIdleTimer = setTimeout(() => {
-      avatarIdleTimer = null
-      if (indexing.value) {
-        scheduleActorAvatarMatch(2000)
-        return
-      }
-      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-        window.requestIdleCallback(() => {
-          void matchActorAvatars(libraryIndex.value.actorStats)
-        }, { timeout: 3000 })
-      }
-      else {
-        void matchActorAvatars(libraryIndex.value.actorStats)
-      }
-    }, delayMs)
-  }
-
-  function ensureActorAvatarsMatched() {
-    if (avatarIdleTimer) {
-      clearTimeout(avatarIdleTimer)
-      avatarIdleTimer = null
     }
     void matchActorAvatars(libraryIndex.value.actorStats)
   }
@@ -340,7 +318,6 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       duplicateStale.value = true
       scheduleBackgroundDuplicateAnalysis()
     }
-    scheduleActorAvatarMatch()
 
     const missingFolderCids: string[] = []
     for (const item of nextEntries) {
@@ -372,7 +349,9 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       folderPathResolver.prefetch(missingFolderCids)
   }
 
-  function scheduleFolderRebuild(delayMs = 450) {
+  function scheduleFolderRebuild(delayMs = 450, resetExisting = true) {
+    if (!resetExisting && folderRebuildTimer)
+      return
     if (folderRebuildTimer)
       clearTimeout(folderRebuildTimer)
     folderRebuildTimer = setTimeout(() => {
@@ -400,8 +379,12 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
         }
         return false
       })
-      if (hasResolvableEntry)
-        scheduleFolderRebuild(450)
+      if (hasResolvableEntry) {
+        if (!folderPathResolver.isBusy())
+          scheduleFolderRebuild(450, true)
+        else
+          scheduleFolderRebuild(3000, false)
+      }
     },
   )
 
@@ -435,27 +418,56 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       },
     ),
   )
-  const visibleEntryCount = computed(() =>
-    visibleEntries.value.filter(entry => !isCinemaEntry(entry) && !entry.sectionId).length,
-  )
-  const cinemaCount = computed(() =>
-    visibleEntries.value.filter(entry => isCinemaEntry(entry) && !entry.sectionId).length,
-  )
-  const ltxCount = computed(() =>
-    visibleEntries.value.filter(entry => entry.isLtx).length,
-  )
-  const uncensoredCount = computed(() =>
-    visibleEntries.value.filter(entry => Boolean(entry.uncensoredKind)).length,
-  )
-  const sectionCounts = computed<Record<string, number>>(() => {
-    const counts: Record<string, number> = {}
+  const visibleEntryStats = computed(() => {
+    let visibleEntryCount = 0
+    let cinemaCount = 0
+    let ltxCount = 0
+    let uncensoredCount = 0
+    let scrapedCount = 0
+    let starredCount = 0
+    let markedCount = 0
+    const sectionCounts: Record<string, number> = {}
+
     for (const entry of visibleEntries.value) {
-      if (!entry.sectionId)
-        continue
-      counts[entry.sectionId] = (counts[entry.sectionId] ?? 0) + 1
+      if (entry.sectionId) {
+        sectionCounts[entry.sectionId] = (sectionCounts[entry.sectionId] ?? 0) + 1
+      }
+      else if (isCinemaEntry(entry)) {
+        cinemaCount += 1
+      }
+      else {
+        visibleEntryCount += 1
+      }
+
+      if (entry.isLtx)
+        ltxCount += 1
+      if (entry.uncensoredKind)
+        uncensoredCount += 1
+      if (entry.meta !== null)
+        scrapedCount += 1
+      if (entry.starred)
+        starredCount += 1
+      if (entry.markerCount > 0)
+        markedCount += 1
     }
-    return counts
+
+    return {
+      visibleEntryCount,
+      cinemaCount,
+      ltxCount,
+      uncensoredCount,
+      sectionCounts,
+      scrapedCount,
+      starredCount,
+      markedCount,
+    }
   })
+
+  const visibleEntryCount = computed(() => visibleEntryStats.value.visibleEntryCount)
+  const cinemaCount = computed(() => visibleEntryStats.value.cinemaCount)
+  const ltxCount = computed(() => visibleEntryStats.value.ltxCount)
+  const uncensoredCount = computed(() => visibleEntryStats.value.uncensoredCount)
+  const sectionCounts = computed<Record<string, number>>(() => visibleEntryStats.value.sectionCounts)
 
   function commitAdThresholds(next?: { maxDurationSec?: unknown, maxSizeMB?: unknown, matchMode?: unknown }) {
     const duration = clampAdMaxDurationSec(
@@ -689,9 +701,9 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       wallPage.value = total
   })
 
-  const scrapedCount = computed(() => visibleEntries.value.filter(item => item.meta !== null).length)
-  const starredCount = computed(() => visibleEntries.value.filter(item => item.starred).length)
-  const markedCount = computed(() => visibleEntries.value.filter(item => item.markerCount > 0).length)
+  const scrapedCount = computed(() => visibleEntryStats.value.scrapedCount)
+  const starredCount = computed(() => visibleEntryStats.value.starredCount)
+  const markedCount = computed(() => visibleEntryStats.value.markedCount)
   const scrapingCount = computed(() => scrapingKeys.value.size)
   const missedScrapeCount = computed(() => missedScrapeKeys.value.size)
   const bgScrapePendingCount = computed(() =>

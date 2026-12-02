@@ -25,36 +25,81 @@
     <!-- 详情内容 -->
     <template v-else>
       <!-- 沉浸式模糊背景头部卡片 -->
-      <section class="border-base-content/8 relative overflow-hidden rounded-3xl border bg-[#0B0B0E]">
-        <img
-          v-if="heroImageSrc"
-          :src="heroImageSrc"
-          alt=""
-          aria-hidden="true"
-          class="pointer-events-none absolute inset-0 size-full scale-125 object-cover opacity-35 blur-[64px] saturate-150"
-        >
+      <section class="border-base-content/8 relative rounded-3xl border bg-[#0B0B0E]">
         <div
           aria-hidden="true"
-          class="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#09090B]/68 via-[#09090B]/78 to-[#09090B]/92"
-        />
+          class="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+        >
+          <img
+            v-if="heroImageSrc"
+            :src="heroImageSrc"
+            alt=""
+            class="size-full scale-110 object-cover opacity-55 blur-[28px] saturate-125"
+          >
+          <div class="absolute inset-0 bg-gradient-to-br from-[#09090B]/45 via-[#09090B]/60 to-[#09090B]/80" />
+        </div>
 
-        <!-- 右上角设置菜单入口（不单独占位） -->
-        <div class="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
-          <Button
-            variant="glass-floating"
-            shape="circle"
-            size="sm"
-            :title="isScraping ? '刮削中...' : '作品设置'"
-            aria-label="作品设置"
+        <!-- 右上角操作菜单入口（hover 展开，无圆形衬底） -->
+        <div
+          class="absolute top-4 right-4 z-20 sm:top-5 sm:right-5"
+          @mouseenter="openSettingsMenu"
+          @mouseleave="scheduleCloseSettingsMenu"
+          @focusin="openSettingsMenu"
+          @focusout="handleSettingsMenuFocusOut"
+        >
+          <button
+            type="button"
+            class="inline-flex cursor-pointer items-center justify-center rounded-lg p-1.5 text-white/75 transition-colors hover:text-white focus-visible:ring-2 focus-visible:ring-white/30 focus-visible:outline-none"
+            :title="isScraping ? '刮削中...' : '更多操作'"
+            aria-label="更多操作"
+            aria-haspopup="menu"
             :aria-expanded="settingsMenuOpen"
-            @click="openSettingsMenu"
+            @click="toggleSettingsMenu"
           >
             <Icon
-              :name="isScraping ? I.LOADING : I.SETTINGS"
-              class="text-base"
+              :name="isScraping ? I.LOADING : I.MENU"
+              size="md"
               :class="isScraping && 'animate-spin'"
             />
-          </Button>
+          </button>
+
+          <Transition
+            enter-active-class="duration-100 ease-out"
+            enter-from-class="opacity-0 scale-95"
+            enter-to-class="opacity-100 scale-100"
+            leave-active-class="duration-150 ease-in"
+            leave-from-class="opacity-100 scale-100"
+            leave-to-class="opacity-0 scale-95"
+          >
+            <div v-if="settingsMenuOpen" class="absolute top-full right-0 pt-1.5">
+              <div
+                role="menu"
+                aria-label="作品设置"
+                class="ui-glass-floating menu min-w-44 origin-top-right rounded-2xl p-1.5 shadow-xl"
+              >
+                <template v-for="(group, groupIndex) in heroSettingsMenuGroups" :key="groupIndex">
+                  <ul role="group">
+                    <li v-for="item in group" :key="item.id" role="none">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
+                        :disabled="item.disabled"
+                        @click="selectSettingsMenuItem(item)"
+                      >
+                        <Icon :name="item.icon" size="sm" class="shrink-0" />
+                        <span>{{ item.label }}</span>
+                      </button>
+                    </li>
+                  </ul>
+                  <hr
+                    v-if="groupIndex < heroSettingsMenuGroups.length - 1"
+                    class="border-base-content/10 mx-2 my-1"
+                  >
+                </template>
+              </div>
+            </div>
+          </Transition>
         </div>
 
         <div class="relative mx-auto flex w-full max-w-7xl flex-col gap-6 px-5 py-6 sm:px-8 sm:py-7">
@@ -487,22 +532,14 @@
         <!-- 多源站外热评聚合 -->
         <MediaCommentsSection :entry="entry" />
       </div>
-
-      <ActionMenu
-        aria-label="作品设置"
-        :groups="heroSettingsMenuGroups"
-        :open="settingsMenuOpen"
-        :position="settingsMenuPosition"
-        @update:open="settingsMenuOpen = $event"
-      />
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { ActionMenuGroup } from '@115master/ui'
+import type { IconValue } from '@/icons'
 import type { LibraryFileItem, PosterThumbResource, UncensoredKind } from '@/utils/mediaIndex'
-import { ActionMenu, Button, Empty, Image } from '@115master/ui'
+import { Button, Empty, Image } from '@115master/ui'
 import { format } from '@115master/utils'
 import { useTitle } from '@vueuse/core'
 import { computed, h, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
@@ -513,7 +550,6 @@ import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
-import { actionIcon } from '@/utils/action'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
 import { createGMImageFallbackLoader } from '@/utils/imageLoader'
 import {
@@ -761,34 +797,72 @@ const coverLoader = computed(() => {
 
 const heroImageSrc = computed(() => customCoverUrl.value || thumbUrl.value || entry.value?.meta?.coverUrl || '')
 
-const settingsMenuOpen = shallowRef(false)
-const settingsMenuPosition = shallowRef({ x: 0, y: 0 })
+interface HeroSettingsMenuItem {
+  id: string
+  label: string
+  icon: IconValue
+  disabled?: boolean
+  onSelect: () => void
+}
 
-function openSettingsMenu(event: MouseEvent) {
-  const target = event.currentTarget as HTMLElement | null
-  if (target) {
-    const rect = target.getBoundingClientRect()
-    settingsMenuPosition.value = { x: rect.right, y: rect.bottom + 6 }
+const settingsMenuOpen = shallowRef(false)
+let settingsMenuCloseTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearSettingsMenuCloseTimer() {
+  if (settingsMenuCloseTimer !== null) {
+    clearTimeout(settingsMenuCloseTimer)
+    settingsMenuCloseTimer = null
   }
-  else {
-    settingsMenuPosition.value = { x: event.clientX, y: event.clientY }
-  }
+}
+
+function openSettingsMenu() {
+  clearSettingsMenuCloseTimer()
+  settingsMenuOpen.value = true
+}
+
+function scheduleCloseSettingsMenu() {
+  clearSettingsMenuCloseTimer()
+  settingsMenuCloseTimer = setTimeout(() => {
+    settingsMenuOpen.value = false
+    settingsMenuCloseTimer = null
+  }, 120)
+}
+
+function toggleSettingsMenu() {
+  clearSettingsMenuCloseTimer()
   settingsMenuOpen.value = !settingsMenuOpen.value
 }
 
-const heroSettingsMenuGroups = computed<ActionMenuGroup[]>(() => {
-  const primaryGroup: ActionMenuGroup = isCollection.value
+function handleSettingsMenuFocusOut(event: FocusEvent) {
+  const container = event.currentTarget as HTMLElement | null
+  const nextTarget = event.relatedTarget as Node | null
+  if (!container || !nextTarget || !container.contains(nextTarget)) {
+    clearSettingsMenuCloseTimer()
+    settingsMenuOpen.value = false
+  }
+}
+
+function selectSettingsMenuItem(item: HeroSettingsMenuItem) {
+  if (item.disabled)
+    return
+  clearSettingsMenuCloseTimer()
+  settingsMenuOpen.value = false
+  item.onSelect()
+}
+
+const heroSettingsMenuGroups = computed<HeroSettingsMenuItem[][]>(() => {
+  const primaryGroup: HeroSettingsMenuItem[] = isCollection.value
     ? [
         {
           id: 'edit-collection',
           label: editingCollection.value ? '收起编辑' : '编辑合集',
-          leading: actionIcon(I.RENAME),
+          icon: I.RENAME,
           onSelect: toggleEditCollection,
         },
         {
           id: 'ungroup-collection',
           label: '拆分为独立视频',
-          leading: actionIcon(I.FOLDER_OPEN),
+          icon: I.FOLDER_OPEN,
           onSelect: () => {
             void handleUngroupCollection()
           },
@@ -798,7 +872,7 @@ const heroSettingsMenuGroups = computed<ActionMenuGroup[]>(() => {
         {
           id: 'rescrape',
           label: isScraping.value ? '刮削中...' : '重新刮削',
-          leading: actionIcon(I.RESTART),
+          icon: I.RESTART,
           disabled: isScraping.value,
           onSelect: () => {
             void handleRescrape()
@@ -807,14 +881,14 @@ const heroSettingsMenuGroups = computed<ActionMenuGroup[]>(() => {
         {
           id: 'manual-av',
           label: isCinema.value ? '指定片名' : '指定番号',
-          leading: actionIcon(I.RENAME),
+          icon: I.RENAME,
           onSelect: toggleManualAv,
         },
         ...(canRestoreCollection.value
           ? [{
               id: 'restore-collection',
               label: '恢复为目录合集',
-              leading: actionIcon(I.FOLDER_OPEN),
+              icon: I.FOLDER_OPEN,
               onSelect: () => {
                 void handleRestoreCollection()
               },
@@ -822,18 +896,18 @@ const heroSettingsMenuGroups = computed<ActionMenuGroup[]>(() => {
           : []),
       ]
 
-  const secondaryGroup: ActionMenuGroup = [
+  const secondaryGroup: HeroSettingsMenuItem[] = [
     {
       id: 'change-cover',
       label: '更换封面',
-      leading: actionIcon(I.UPLOAD),
+      icon: I.UPLOAD,
       onSelect: () => store.openCoverPicker(mediaKey.value),
     },
     ...(entry.value?.meta?.detailUrl
       ? [{
           id: 'open-detail-url',
           label: '原站详情',
-          leading: actionIcon(I.ADD_LINK),
+          icon: I.ADD_LINK,
           onSelect: () => window.open(entry.value!.meta!.detailUrl!, '_blank', 'noopener,noreferrer'),
         }]
       : []),
@@ -949,6 +1023,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  clearSettingsMenuCloseTimer()
   customCoverRequestId += 1
   cleanupCustomCover()
   cleanupThumb()

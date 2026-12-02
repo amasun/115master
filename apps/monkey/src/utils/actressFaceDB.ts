@@ -33,6 +33,8 @@ export class ActressFaceDB {
   private isInit = false
   /** 名字匹配器，随头像映射重建 */
   private matcher: { source: ActressImageMap, value: ActressNameMatcher } | null = null
+  /** 并发去重的异步匹配器构建任务 */
+  private matcherPromise: { source: ActressImageMap, promise: Promise<ActressNameMatcher> } | null = null
 
   constructor() {
     this.imageMap = new Map()
@@ -52,9 +54,8 @@ export class ActressFaceDB {
 
     // eslint-disable-next-line no-async-promise-executor
     const promise = new Promise<ActressFaceDB>(async (resolve) => {
-      this.lastUpdateTime = await actressFaceCache.getLastUpdateTime()
-      await this.loadFromCache()
-      if (await this.checkUpdate()) {
+      const loaded = await this.loadFromCache()
+      if (!loaded && await this.checkUpdate()) {
         await this.updateDB()
       }
       resolve(this)
@@ -105,11 +106,13 @@ export class ActressFaceDB {
     | undefined
   > {
     await this.initPromise
-    const matchedName = this.imageMap.has(name)
-      ? name
-      : mode === 'name'
-        ? this.getMatcher().matchName(name)
-        : (this.getMatcher().match(name) ?? this.getMatcher().matchName(name))
+    let matchedName = this.imageMap.has(name) ? name : undefined
+    if (!matchedName) {
+      const matcher = await this.getMatcherAsync()
+      matchedName = mode === 'name'
+        ? matcher.matchName(name)
+        : (matcher.match(name) ?? matcher.matchName(name))
+    }
     const actress = matchedName ? this.imageMap.get(matchedName) : undefined
     if (!actress) {
       return undefined
@@ -133,6 +136,7 @@ export class ActressFaceDB {
     const normalizedTargets = new Set<string>()
     const matchedKeys = new Set<string>()
 
+    const matcher = await this.getMatcherAsync()
     names.map(item => item.trim()).filter(Boolean).forEach((raw) => {
       const candidates = [raw, ...getCanonicalActorAliases(raw)]
       candidates.forEach((candidate) => {
@@ -141,7 +145,7 @@ export class ActressFaceDB {
           normalizedTargets.add(normalized)
         if (this.imageMap.has(candidate))
           matchedKeys.add(candidate)
-        const matched = this.getMatcher().matchName(candidate)
+        const matched = matcher.matchName(candidate)
         if (matched)
           matchedKeys.add(matched)
       })
@@ -226,19 +230,43 @@ export class ActressFaceDB {
   }
 
   /**
-   * 从缓存加载数据
+   * 异步分片构建名字匹配器（避免 2 万条索引阻塞主线程）
+   */
+  private async getMatcherAsync(): Promise<ActressNameMatcher> {
+    if (this.matcher?.source === this.imageMap)
+      return this.matcher.value
+    if (this.matcherPromise?.source === this.imageMap)
+      return this.matcherPromise.promise
+
+    const source = this.imageMap
+    const promise = ActressNameMatcher.createAsync(source.keys(), 400).then((matcher) => {
+      if (this.imageMap === source)
+        this.matcher = { source, value: matcher }
+      if (this.matcherPromise?.promise === promise)
+        this.matcherPromise = null
+      return matcher
+    })
+    this.matcherPromise = { source, promise }
+    return promise
+  }
+
+  /**
+   * 从缓存加载数据（单次读取并同步记录 lastUpdateTime）
    */
   private async loadFromCache(): Promise<boolean> {
     try {
       const cachedData = await actressFaceCache.getActressData()
 
       if (cachedData) {
+        this.lastUpdateTime = cachedData.timestamp
         const now = Date.now()
         if (now - cachedData.timestamp < ActressFaceDB.CACHE_DURATION) {
           this.imageMap = new Map(cachedData.imageMap)
-          this.lastUpdateTime = cachedData.timestamp
           return true
         }
+      }
+      else {
+        this.lastUpdateTime = -1
       }
       return false
     }

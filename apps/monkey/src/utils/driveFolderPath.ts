@@ -56,7 +56,7 @@ const DEFAULT_MAX_CONCURRENT = 1
 const DEFAULT_DELAY_MS = 400
 const DEFAULT_GLOBAL_BACKOFF_MS = 30_000
 const FAILED_COOLDOWN_MS = 5 * 60 * 1000
-const PERSIST_DEBOUNCE_MS = 500
+const PERSIST_DEBOUNCE_MS = 3000
 
 function isRateLimitOrNonJsonError(error: unknown): boolean {
   return error instanceof Error && /非\s*JSON|风控|频繁|403|429/i.test(error.message)
@@ -260,7 +260,10 @@ export function createFolderPathResolver(options: FolderPathResolverOptions = {}
       clearTimeout(persistTimer)
     persistTimer = setTimeout(() => {
       persistTimer = null
-      flushPersist()
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function')
+        window.requestIdleCallback(() => flushPersist(), { timeout: 2000 })
+      else
+        flushPersist()
     }, PERSIST_DEBOUNCE_MS)
   }
 
@@ -546,6 +549,7 @@ export function createFolderPathResolver(options: FolderPathResolverOptions = {}
 
   return {
     version,
+    isBusy: () => activeCount > 0 || queue.length > 0,
     getCached,
     getAllCached,
     prefetch,

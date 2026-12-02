@@ -246,6 +246,88 @@ function collectSimilarBuckets(unnumbered: IndexedVideo[]): IndexedVideo[][] {
   return Array.from(buckets.values()).filter(list => list.length >= 2)
 }
 
+async function collectSimilarBucketsAsync(
+  unnumbered: IndexedVideo[],
+  chunkSize: number,
+  signal?: AbortSignal,
+): Promise<IndexedVideo[][]> {
+  if (unnumbered.length < 2)
+    return []
+
+  const parent = unnumbered.map((_, idx) => idx)
+  const find = (x: number): number => {
+    let root = x
+    while (parent[root] !== root)
+      root = parent[root]
+    let cur = x
+    while (cur !== root) {
+      const next = parent[cur]
+      parent[cur] = root
+      cur = next
+    }
+    return root
+  }
+  const union = (a: number, b: number) => {
+    const ra = find(a)
+    const rb = find(b)
+    if (ra !== rb)
+      parent[rb] = ra
+  }
+
+  const byStem = new Map<string, number[]>()
+  const bySizeDur = new Map<string, number>()
+
+  for (let idx = 0; idx < unnumbered.length; idx += 1) {
+    const video = unnumbered[idx]
+    const stem = normalizeStem(video.name)
+    if (stem.length >= 4 && !isGenericSimilarStem(stem)) {
+      const prevList = byStem.get(stem)
+      if (prevList) {
+        for (const prev of prevList) {
+          if (isStemMatchCompatible(unnumbered[prev], video))
+            union(prev, idx)
+        }
+        prevList.push(idx)
+      }
+      else {
+        byStem.set(stem, [idx])
+      }
+    }
+
+    if (video.size >= SIMILAR_MIN_SIZE_BYTES && video.duration >= SIMILAR_MIN_DURATION_SEC) {
+      const sdKey = `${video.size}:${Math.round(video.duration)}`
+      const prev = bySizeDur.get(sdKey)
+      if (prev !== undefined)
+        union(prev, idx)
+      else
+        bySizeDur.set(sdKey, idx)
+    }
+
+    if ((idx + 1) % chunkSize === 0) {
+      await yieldMainThread()
+      throwIfAborted(signal)
+    }
+  }
+
+  const buckets = new Map<number, IndexedVideo[]>()
+  for (let idx = 0; idx < unnumbered.length; idx += 1) {
+    const video = unnumbered[idx]
+    const root = find(idx)
+    const list = buckets.get(root)
+    if (list)
+      list.push(video)
+    else
+      buckets.set(root, [video])
+
+    if ((idx + 1) % chunkSize === 0) {
+      await yieldMainThread()
+      throwIfAborted(signal)
+    }
+  }
+
+  return Array.from(buckets.values()).filter(list => list.length >= 2)
+}
+
 function stripSectionPrefix(mediaKey: string): string {
   return mediaKey.startsWith('sec:')
     ? mediaKey.slice(mediaKey.indexOf(':', 4) + 1)
@@ -585,7 +667,7 @@ export async function analyzeDuplicateGroupsAsync(
     }
   }
 
-  const similarBuckets = collectSimilarBuckets(unnumbered)
+  const similarBuckets = await collectSimilarBucketsAsync(unnumbered, chunkSize, signal)
   for (const list of similarBuckets) {
     if (sha1Signatures.has(signatureOf(list)) || isSameFolderEpisodeGroup(list))
       continue

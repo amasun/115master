@@ -1,6 +1,6 @@
 /**
  * 图标注册表
- * - ph:<name>-bold / ph:<name>-fill  委托给 @iconify/vue 渲染（常规用 bold，选中/实心用 fill）
+ * - ph:<name>-bold / ph:<name>-light / ph:<name>-fill  委托给 @iconify/vue 渲染（常规用 bold，轻量用 light，选中/实心用 fill）
  * - custom:<name>                    动态加载 ./custom/<name>.svg
  */
 
@@ -146,6 +146,15 @@ export const I = {
   SORT_SCHEDULE: 'ph:clock-counter-clockwise-bold',
   SORT_ALPHA: 'ph:text-aa-bold',
   SORT_DATABASE: 'ph:hard-drives-bold',
+
+  // === 轻量（light）变体 ===
+  ABOUT_LIGHT: 'ph:info-light',
+  RESTART_LIGHT: 'ph:arrows-clockwise-light',
+  RESET_ALL_LIGHT: 'ph:arrow-counter-clockwise-light',
+  FOLDER_OPEN_LIGHT: 'ph:folder-open-light',
+  DELETE_LIGHT: 'ph:trash-light',
+  PAUSE_LIGHT: 'ph:pause-light',
+  PLAY_LIGHT: 'ph:play-light',
 } as const
 
 export type IconValue = (typeof I)[keyof typeof I]

@@ -234,7 +234,7 @@
 </template>
 
 <script setup lang="ts">
-import type { LibraryEntry, PosterThumbResource } from '@/utils/mediaIndex'
+import type { LibraryEntry, MediaActor, PosterThumbResource } from '@/utils/mediaIndex'
 import { useIntersectionObserver } from '@vueuse/core'
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -293,7 +293,23 @@ const visibleGenres = computed(() =>
     genres: props.entry.meta?.genres ?? [],
   }).genres.slice(0, 3),
 )
-const displayActors = computed(() => dedupeMediaActors(props.entry.meta?.actors ?? []))
+const dedupedActorsCache = new WeakMap<readonly MediaActor[], MediaActor[]>()
+
+function getCachedDedupedActors(actors: readonly MediaActor[]): MediaActor[] {
+  const cached = dedupedActorsCache.get(actors)
+  if (cached)
+    return cached
+  const next = dedupeMediaActors(actors)
+  dedupedActorsCache.set(actors, next)
+  return next
+}
+
+const displayActors = computed(() => {
+  const actors = props.entry.meta?.actors
+  if (!actors || actors.length === 0)
+    return []
+  return getCachedDedupedActors(actors)
+})
 const visibleActors = computed(() => {
   const actors = displayActors.value
   if (actors.length === 0)
@@ -378,7 +394,12 @@ async function refreshThumb(keepCurrentWhileLoading = false) {
 
   const candidates = getCoverCandidates(props.entry.meta)
   try {
-    const resource = await loadCachedPosterThumbUrl(props.entry.mediaKey, candidates, controller.signal)
+    const resource = await loadCachedPosterThumbUrl(
+      props.entry.mediaKey,
+      candidates,
+      controller.signal,
+      { hasCustomCover: store.customCoverKeys.has(props.entry.mediaKey) },
+    )
     if (controller.signal.aborted || activeController !== controller) {
       resource?.dispose()
       return

@@ -549,6 +549,8 @@ watch(
   () => {
     profile.value = null
     avatarFailed.value = false
+    if (displayName.value)
+      store.ensureActorAvatarsMatched([displayName.value])
     void loadProfile(false)
   },
   { immediate: true },

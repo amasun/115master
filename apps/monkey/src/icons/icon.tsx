@@ -20,11 +20,11 @@ const sizeClasses: Record<IconSize, string> = {
   'custom': '',
 }
 
-/** 按需将 Phosphor bold 图标名解析为选中态 fill 风格 */
+/** 按需将 Phosphor bold/light 图标名解析为选中态 fill 风格 */
 export function resolveIconName(name: IconValue, filled = false): string {
   if (!filled || !name.startsWith('ph:'))
     return name
-  return name.endsWith('-bold') ? `${name.slice(0, -5)}-fill` : name
+  return name.replace(/-(?:bold|light)$/, '-fill')
 }
 
 /** 获取随用户脚本离线打包的 Iconify SVG 数据对象 */

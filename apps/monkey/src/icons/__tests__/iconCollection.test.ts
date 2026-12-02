@@ -39,6 +39,8 @@ describe('phosphor 离线图标子集契约', () => {
   it('resolveIconName 与 getOfflineIcon 正确切换 bold / fill 并透传 custom 图标', () => {
     expect(resolveIconName(I.LIBRARY, false)).toBe('ph:film-strip-bold')
     expect(resolveIconName(I.LIBRARY, true)).toBe('ph:film-strip-fill')
+    expect(resolveIconName(I.DELETE_LIGHT, false)).toBe('ph:trash-light')
+    expect(resolveIconName(I.DELETE_LIGHT, true)).toBe('ph:trash-fill')
     expect(resolveIconName(I.STAR_FILL, true)).toBe('ph:star-fill')
     expect(resolveIconName(I.FILE_FOLDER, true)).toBe('custom:folder')
 

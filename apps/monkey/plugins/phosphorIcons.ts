@@ -54,8 +54,8 @@ export function buildPhosphorSubset(): IconifyJSON {
 
   requested.forEach((name) => {
     needed.add(name)
-    if (name.endsWith('-bold'))
-      needed.add(name.replace(/-bold$/, '-fill'))
+    if (name.endsWith('-bold') || name.endsWith('-light'))
+      needed.add(name.replace(/-(?:bold|light)$/, '-fill'))
   })
 
   const missing: string[] = []

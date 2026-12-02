@@ -239,7 +239,70 @@ export async function scrapeJavMeta(avNumber: string): Promise<UnifiedMediaMeta 
 }
 
 const THUMB_URL_LRU_LIMIT = 300
+const MAX_CONCURRENT_THUMB_FETCH = 4
+const MAX_CONCURRENT_THUMB_COMPRESS = 2
 const thumbUrlMemoryLru = new Map<string, string>()
+
+function createAsyncSemaphore(maxConcurrent: number) {
+  let active = 0
+  const waiters: Array<{ resolve: (waited: boolean) => void, reject: (err: unknown) => void }> = []
+
+  async function acquire(signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted)
+      throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
+    if (active < maxConcurrent) {
+      active += 1
+      return false
+    }
+    return new Promise<boolean>((resolve, reject) => {
+      const waiter = {
+        resolve: (waited: boolean) => {
+          signal?.removeEventListener('abort', onAbort)
+          resolve(waited)
+        },
+        reject: (err: unknown) => {
+          signal?.removeEventListener('abort', onAbort)
+          reject(err)
+        },
+      }
+      function onAbort() {
+        const idx = waiters.indexOf(waiter)
+        if (idx >= 0)
+          waiters.splice(idx, 1)
+        waiter.reject(signal?.reason ?? new DOMException('请求已取消', 'AbortError'))
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+      waiters.push(waiter)
+    })
+  }
+
+  function release() {
+    const next = waiters.shift()
+    if (next) {
+      next.resolve(true)
+      return
+    }
+    active = Math.max(0, active - 1)
+  }
+
+  return async function runWithSemaphore<T>(
+    fn: () => Promise<T>,
+    options?: { signal?: AbortSignal, yieldWhenWaited?: boolean },
+  ): Promise<T> {
+    const waited = await acquire(options?.signal)
+    try {
+      if (waited && options?.yieldWhenWaited)
+        await new Promise<void>(resolve => setTimeout(resolve, 0))
+      return await fn()
+    }
+    finally {
+      release()
+    }
+  }
+}
+
+const runThumbFetch = createAsyncSemaphore(MAX_CONCURRENT_THUMB_FETCH)
+const runThumbCompress = createAsyncSemaphore(MAX_CONCURRENT_THUMB_COMPRESS)
 
 function getCachedThumbResource(mediaKey: string): PosterThumbResource | null {
   const url = thumbUrlMemoryLru.get(mediaKey)
@@ -336,6 +399,7 @@ export async function loadCachedPosterThumbUrl(
   mediaKey: string,
   candidates: MediaCoverCandidate[],
   signal: AbortSignal,
+  options?: { hasCustomCover?: boolean },
 ): Promise<PosterThumbResource | null> {
   if (signal.aborted)
     throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
@@ -344,11 +408,13 @@ export async function loadCachedPosterThumbUrl(
   if (memCached)
     return memCached
 
-  const custom = await getCustomCover(mediaKey)
-  if (signal.aborted)
-    throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
-  if (custom?.thumbBlob instanceof Blob && custom.thumbBlob.size > 0)
-    return setCachedThumbResource(mediaKey, custom.thumbBlob)
+  if (options?.hasCustomCover !== false) {
+    const custom = await getCustomCover(mediaKey)
+    if (signal.aborted)
+      throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
+    if (custom?.thumbBlob instanceof Blob && custom.thumbBlob.size > 0)
+      return setCachedThumbResource(mediaKey, custom.thumbBlob)
+  }
 
   const cached = await posterThumbCache.get(mediaKey)
   if (signal.aborted)
@@ -374,12 +440,16 @@ export async function persistPosterThumb(mediaKey: string, original: Blob): Prom
   if (original.type && !original.type.startsWith('image/'))
     return null
 
-  const compressed = await imageUtil.compress(original, {
-    maxWidth: 480,
-    maxHeight: 480,
-    quality: 0.75,
-    type: 'image/webp',
-  }).catch(() => original)
+  const compressed = await runThumbCompress(
+    () =>
+      imageUtil.compress(original, {
+        maxWidth: 480,
+        maxHeight: 480,
+        quality: 0.75,
+        type: 'image/webp',
+      }).catch(() => original),
+    { yieldWhenWaited: true },
+  )
 
   await posterThumbCache.set(mediaKey, compressed)
   invalidatePosterThumbMemoryCache(mediaKey)
@@ -397,13 +467,17 @@ export async function fetchAndPersistPosterThumb(
       throw signal.reason ?? new DOMException('请求已取消', 'AbortError')
 
     try {
-      const response = await gm.get(candidate.url, {
-        headers: candidate.referer ? { Referer: candidate.referer } : {},
-        responseType: 'blob',
-        signal,
-        timeout: THUMB_REQUEST_TIMEOUT_MS,
-        cookiePartition: getCookiePartition(candidate.referer),
-      })
+      const response = await runThumbFetch(
+        () =>
+          gm.get(candidate.url, {
+            headers: candidate.referer ? { Referer: candidate.referer } : {},
+            responseType: 'blob',
+            signal,
+            timeout: THUMB_REQUEST_TIMEOUT_MS,
+            cookiePartition: getCookiePartition(candidate.referer),
+          }),
+        { signal },
+      )
       if (!response.ok)
         continue
 

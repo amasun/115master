@@ -135,6 +135,30 @@ export async function readAllCustomMediaKeys(): Promise<{
   const coverKeys = new Set<string>()
   const avatars = new Map<string, CustomAvatarRecord>()
   try {
+    if (typeof customMediaCache.storage.keys === 'function') {
+      const keys = await customMediaCache.storage.keys()
+      const avatarKeys: string[] = []
+      for (const key of keys) {
+        if (key.startsWith('cover:')) {
+          const mediaKey = key.slice('cover:'.length)
+          if (mediaKey)
+            coverKeys.add(mediaKey)
+        }
+        else if (key.startsWith('avatar:')) {
+          avatarKeys.push(key)
+        }
+      }
+      if (avatarKeys.length > 0) {
+        const records = await Promise.all(avatarKeys.map(key => customMediaCache.get(key).catch(() => null)))
+        for (const cached of records) {
+          const value = cached?.value
+          if (value?.kind === 'avatar' && value.actorKey)
+            avatars.set(value.actorKey, value)
+        }
+      }
+      return { coverKeys, avatars }
+    }
+
     await customMediaCache.storage.iterate<{ value?: CustomMediaRecord } | null, void>(
       (entry: { value?: CustomMediaRecord } | null) => {
         const value = entry?.value

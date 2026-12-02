@@ -91,12 +91,27 @@ function splitBalancedParentheses(raw: string): { outer: string, inner: string[]
   }
 }
 
+const NORMALIZE_CACHE_LIMIT = 8000
+const normalizeCache = new Map<string, string>()
+
 /**
  * 归一化名字
  * @description 全半角统一、繁体与日文汉字转简体、忽略大小写
  */
 export function normalizeActressName(name: string): string {
-  return toSimplified(name.normalize('NFKC')).toLowerCase().trim()
+  if (!name)
+    return ''
+  const cached = normalizeCache.get(name)
+  if (cached !== undefined)
+    return cached
+  const result = toSimplified(name.normalize('NFKC')).toLowerCase().trim()
+  if (normalizeCache.size >= NORMALIZE_CACHE_LIMIT) {
+    const oldest = normalizeCache.keys().next().value
+    if (oldest !== undefined)
+      normalizeCache.delete(oldest)
+  }
+  normalizeCache.set(name, result)
+  return result
 }
 
 const ALIAS_TO_CANONICAL_NAME = new Map<string, string>()
@@ -244,6 +259,8 @@ export function extractCleanElementText(el: Element | null | undefined): string 
 export class ActressNameMatcher {
   /** 归一化名字 -> 原始名字 */
   private index = new Map<string, string>()
+  /** 2 字前缀 -> 归一化名字列表（避免搜索时全表扫描） */
+  private prefix2Index = new Map<string, string[]>()
   /** 标题 -> 匹配结果 */
   private resultCache = new Map<string, string | undefined>()
   /** 名字 -> 匹配结果 */
@@ -265,6 +282,34 @@ export class ActressNameMatcher {
     for (const name of variants) {
       this.add(name.replace(VARIANT_SUFFIX, ''), name)
     }
+  }
+
+  /** 分片异步构建匹配器，每处理 chunkSize 条让出一次主线程 */
+  static async createAsync(names: Iterable<string>, chunkSize = 400): Promise<ActressNameMatcher> {
+    const matcher = new ActressNameMatcher([])
+    const variants: string[] = []
+    let count = 0
+
+    for (const name of names) {
+      if (VARIANT_SUFFIX.test(name)) {
+        variants.push(name)
+      }
+      else {
+        matcher.add(name, name)
+      }
+      count += 1
+      if (count % chunkSize === 0)
+        await new Promise<void>(resolve => setTimeout(resolve, 0))
+    }
+
+    for (const name of variants) {
+      matcher.add(name.replace(VARIANT_SUFFIX, ''), name)
+      count += 1
+      if (count % chunkSize === 0)
+        await new Promise<void>(resolve => setTimeout(resolve, 0))
+    }
+
+    return matcher
   }
 
   /**
@@ -311,9 +356,14 @@ export class ActressNameMatcher {
     if (exact) {
       results.push(exact)
     }
-    for (const [k, original] of this.index) {
-      if (k !== key && k.startsWith(key)) {
-        results.push(original)
+    const bucket = this.prefix2Index.get(key.slice(0, MIN_FUZZY_LENGTH))
+    if (bucket) {
+      for (const k of bucket) {
+        if (k !== key && k.startsWith(key)) {
+          const original = this.index.get(k)
+          if (original)
+            results.push(original)
+        }
       }
     }
     this.candidateCache.set(key, results)
@@ -380,6 +430,14 @@ export class ActressNameMatcher {
       return
     }
     this.index.set(key, original)
+    if (key.length >= MIN_FUZZY_LENGTH) {
+      const p2 = key.slice(0, MIN_FUZZY_LENGTH)
+      const bucket = this.prefix2Index.get(p2)
+      if (bucket)
+        bucket.push(key)
+      else
+        this.prefix2Index.set(p2, [key])
+    }
     if (key.length <= MAX_FUZZY_LENGTH) {
       this.maxLength = Math.max(this.maxLength, key.length)
     }

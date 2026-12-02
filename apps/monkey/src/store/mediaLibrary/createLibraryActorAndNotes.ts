@@ -45,7 +45,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     avatarTaskRunning = true
     try {
       await actressFaceDB.init()
-      const updates: Record<string, string> = {}
+      let updates: Record<string, string> = {}
 
       let processed = 0
       for (const stat of pending) {
@@ -59,7 +59,11 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
           }
         }
         processed += 1
-        if (processed % 25 === 0)
+        if (processed % 60 === 0 && Object.keys(updates).length > 0) {
+          ctx.actorAvatars.value = { ...ctx.actorAvatars.value, ...updates }
+          updates = {}
+        }
+        if (processed % 15 === 0)
           await new Promise<void>(resolve => setTimeout(resolve, 0))
       }
 
@@ -71,6 +75,51 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     }
     finally {
       avatarTaskRunning = false
+    }
+  }
+
+  /** 仅针对少量指定演员按需匹配头像（供详情页/演员侧栏使用，不触发全量扫描） */
+  async function matchSpecificActorAvatars(names: string[]) {
+    const uniqueNames = Array.from(new Set(names.map(name => name.trim()).filter(Boolean)))
+    const pendingNames = uniqueNames.filter(
+      name => !ctx.checkedAvatarActors.has(name) && !ctx.actorAvatars.value[name],
+    )
+    if (pendingNames.length === 0)
+      return
+
+    try {
+      await actressFaceDB.init()
+      const updates: Record<string, string> = {}
+      const stats = ctx.libraryIndex.value.actorStats
+
+      for (const name of pendingNames) {
+        if (ctx.checkedAvatarActors.has(name) || ctx.actorAvatars.value[name])
+          continue
+        ctx.checkedAvatarActors.add(name)
+        const normalized = normalizeActressName(name) || name.toLowerCase()
+        const stat = stats.find(
+          item => item.name === name || item.key === normalized || item.aliases.includes(name),
+        )
+        const candidates = stat
+          ? Array.from(new Set([name, stat.name, ...stat.aliases]))
+          : [name]
+
+        for (const candidate of candidates) {
+          const matched = await actressFaceDB.findActress(candidate, 'name')
+          if (matched?.url) {
+            updates[name] = matched.url
+            if (stat?.name && !ctx.actorAvatars.value[stat.name])
+              updates[stat.name] = matched.url
+            break
+          }
+        }
+      }
+
+      if (Object.keys(updates).length > 0)
+        ctx.actorAvatars.value = { ...ctx.actorAvatars.value, ...updates }
+    }
+    catch (error) {
+      ctx.logger.warn('按需匹配演员头像失败', error)
     }
   }
 
@@ -284,6 +333,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
 
   return {
     matchActorAvatars,
+    matchSpecificActorAvatars,
     isActorHidden,
     hideActor,
     unhideActor,

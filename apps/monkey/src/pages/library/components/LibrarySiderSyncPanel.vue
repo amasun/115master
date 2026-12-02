@@ -16,7 +16,7 @@
           </span>
           <Tooltip placement="right">
             <template #content>
-              <div class="flex w-72 flex-col gap-2 p-1 text-left text-xs leading-relaxed">
+              <div v-if="libraryDurationStats" class="flex w-72 flex-col gap-2 p-1 text-left text-xs leading-relaxed">
                 <div class="flex items-center justify-between gap-4 border-b border-white/10 pb-1.5 text-[13px] font-medium">
                   <span>预估总时长</span>
                   <span class="tabular-nums">{{ libraryDurationStats.totalLabel }}</span>
@@ -44,13 +44,18 @@
                   另有 {{ libraryDurationStats.missingCount }} 部未返回时长元数据
                 </p>
               </div>
+              <div v-else class="p-1 text-xs">
+                预估总时长
+              </div>
             </template>
             <button
               type="button"
               class="text-base-content/45 hover:text-base-content inline-flex items-center justify-center rounded-full transition-colors"
               aria-label="查看各分类预估总时长"
+              @mouseenter="durationTooltipOpened = true"
+              @focus="durationTooltipOpened = true"
             >
-              <Icon :name="I.ABOUT" size="custom" class="size-3" />
+              <Icon :name="I.ABOUT_LIGHT" size="custom" class="size-3" />
             </button>
           </Tooltip>
         </span>
@@ -71,8 +76,9 @@
             @click="store.syncIndex('incremental')"
           >
             <Icon
-              :name="I.RESTART"
-              class="shrink-0 text-sm"
+              :name="I.RESTART_LIGHT"
+              size="xs"
+              class="shrink-0"
               :class="store.indexing && store.indexProgress.mode === 'incremental' && 'animate-spin'"
             />
             <span>增量同步</span>
@@ -93,8 +99,9 @@
             @click="store.syncIndex('full')"
           >
             <Icon
-              :name="I.RESET_ALL"
-              class="shrink-0 text-sm"
+              :name="I.RESET_ALL_LIGHT"
+              size="xs"
+              class="shrink-0"
               :class="store.indexing && store.indexProgress.mode === 'full' && 'animate-spin'"
             />
             <span>全量同步</span>
@@ -111,7 +118,7 @@
         @click="store.configureIndexRootFolders()"
       >
         <span class="text-base-content/65 flex items-center gap-1.5">
-          <Icon :name="I.FOLDER_OPEN" class="text-xs" />
+          <Icon :name="I.FOLDER_OPEN_LIGHT" size="xs" class="shrink-0" />
           <span>扫描目录</span>
         </span>
         <span class="text-base-content/85 font-medium tabular-nums">
@@ -131,9 +138,10 @@
       >
         <span class="flex items-center gap-1.5">
           <Icon
-            :name="I.DELETE"
+            :name="I.DELETE_LIGHT"
+            size="xs"
             :filled="isCleanupActive"
-            class="text-xs"
+            class="shrink-0"
             :class="isCleanupActive ? 'text-[#B6F508]' : ''"
           />
           <span>去重与清理</span>
@@ -180,7 +188,7 @@
               class="bg-base-content/4 hover:bg-base-content/8 text-primary h-8 min-w-0 flex-1 justify-start gap-2 rounded-xl px-2.5 text-xs font-normal"
               @click="store.pauseBackgroundScrape()"
             >
-              <Icon :name="I.PAUSE" class="shrink-0 text-base" />
+              <Icon :name="I.PAUSE_LIGHT" size="xs" class="shrink-0" />
               <span class="truncate tabular-nums">暂停刮削 (余 {{ store.bgScrapePendingCount }})</span>
             </Button>
           </Tooltip>
@@ -202,7 +210,7 @@
               :class="store.bgScrapeState === 'circuit_open' ? 'text-warning' : ''"
               @click="store.startBackgroundScrape()"
             >
-              <Icon :name="I.PLAY" class="shrink-0 text-base" />
+              <Icon :name="I.PLAY_LIGHT" size="xs" class="shrink-0" />
               <span class="truncate tabular-nums">
                 {{ store.bgScrapeState === 'paused' || store.bgScrapeState === 'circuit_open' ? `继续刮削 (${store.bgScrapePendingCount})` : `后台刮削 (${store.bgScrapePendingCount})` }}
               </span>
@@ -239,7 +247,7 @@
             class="bg-base-content/4 hover:bg-base-content/8 h-8 min-w-0 flex-1 justify-start gap-2 rounded-xl px-2.5 text-xs font-normal"
             @click="store.retryMissedScrapes()"
           >
-            <Icon :name="I.RESTART" class="shrink-0 text-base" />
+            <Icon :name="I.RESTART_LIGHT" size="xs" class="shrink-0" />
             <span class="truncate tabular-nums">重试未命中 ({{ store.missedScrapeCount }})</span>
           </Button>
         </Tooltip>
@@ -277,7 +285,7 @@
 <script setup lang="ts">
 import { Button, Tooltip } from '@115master/ui'
 import { format } from '@115master/utils'
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { I, Icon } from '@/icons'
 import { useDriveSpaceInfoStore } from '@/store/driveSpaceInfo'
@@ -304,7 +312,10 @@ const spacePercent = computed(() => {
   return Number((allUse / allTotal * 100).toFixed(2))
 })
 
+const durationTooltipOpened = shallowRef(false)
 const libraryDurationStats = computed(() =>
-  buildLibraryDurationStats(store.entries, store.customSections),
+  durationTooltipOpened.value
+    ? buildLibraryDurationStats(store.entries, store.customSections)
+    : null,
 )
 </script>

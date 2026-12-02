@@ -82,6 +82,15 @@ const actorMenuPosition = shallowRef({ x: 0, y: 0 })
 
 const displayActors = computed(() => dedupeMediaActors(props.actors))
 
+watch(
+  displayActors,
+  (actors) => {
+    if (actors.length > 0)
+      store.ensureActorAvatarsMatched(actors.map(actor => actor.name))
+  },
+  { immediate: true },
+)
+
 watch(() => props.mediaKey, () => {
   failedActorAvatars.value = new Set()
 })
