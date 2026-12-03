@@ -55,7 +55,7 @@ function makeBaseFilter(overrides: Partial<LibraryFilterState> = {}): LibraryFil
 }
 
 describe('autoTags', () => {
-  it('detects subtitle, resolution, bluray, uncensored, format, and status tags', () => {
+  it('detects uncensored, format, duration, and status tags', () => {
     const javEntry = makeEntry({
       uncensoredKind: 'ltx',
       markerCount: 2,
@@ -65,7 +65,7 @@ describe('autoTags', () => {
         mediaKey: 'jav:SSIS-001',
         kind: 'jav',
         externalId: 'SSIS-001',
-        title: '高分中字4K',
+        title: '高分去码',
         rating: 4.3,
         directors: [],
         actors: [],
@@ -78,7 +78,7 @@ describe('autoTags', () => {
           fid: 'f1',
           cid: 'c1',
           pickCode: 'p1',
-          name: 'SSIS-001-C-4K-LTX.mp4',
+          name: 'SSIS-001-LTX.mp4',
           size: 2048,
           duration: 7500,
           mtime: 1000,
@@ -87,7 +87,7 @@ describe('autoTags', () => {
           fid: 'f2',
           cid: 'c1',
           pickCode: 'p2',
-          name: 'SSIS-001.1080P.BluRay.mp4',
+          name: 'SSIS-001.mp4',
           size: 1024,
           duration: 7200,
           mtime: 900,
@@ -96,10 +96,6 @@ describe('autoTags', () => {
     })
 
     expect(detectEntryAutoTags(javEntry)).toEqual([
-      'subtitle_zh',
-      'res_4k',
-      'res_1080p',
-      'bluray',
       'uncensored_ltx',
       'multi_version',
       'long_video',
@@ -122,13 +118,12 @@ describe('autoTags', () => {
         rating: 7.8,
         directors: [],
         actors: [],
-        genres: ['中文字幕'],
+        genres: ['科幻'],
         source: 'tmdb',
         updatedAt: 1,
       },
     })
     expect(detectEntryAutoTags(cinemaMovie)).toEqual([
-      'subtitle_zh',
       'short_video',
       'high_rating',
     ])
@@ -168,30 +163,30 @@ describe('autoTags', () => {
       makeEntry({
         mediaKey: 'jav:ABP-001',
         externalId: 'ABP-001',
-        files: [{ fid: '1', cid: 'c1', pickCode: 'p1', name: 'ABP-001-C.mp4', size: 100, duration: 3600, mtime: 1 }],
+        uncensoredKind: 'ltx',
+        files: [{ fid: '1', cid: 'c1', pickCode: 'p1', name: 'ABP-001-LTX.mp4', size: 100, duration: 3600, mtime: 1 }],
       }),
       makeEntry({
         mediaKey: 'jav:ABP-002',
         externalId: 'ABP-002',
         meta: null,
-        files: [{ fid: '2', cid: 'c1', pickCode: 'p2', name: 'ABP-002.4K.mp4', size: 100, duration: 3600, mtime: 2 }],
+        files: [{ fid: '2', cid: 'c1', pickCode: 'p2', name: 'ABP-002.mp4', size: 100, duration: 3600, mtime: 2 }],
       }),
     ]
 
     const index = buildLibraryIndex(entries)
     expect(index.autoTags.map(item => [item.id, item.count])).toEqual([
-      ['subtitle_zh', 1],
-      ['res_4k', 1],
+      ['uncensored_ltx', 1],
       ['unscraped', 1],
     ])
 
-    const subResults = index.query(makeBaseFilter({ autoTag: 'subtitle_zh' }))
-    expect(subResults.map(e => e.mediaKey)).toEqual(['jav:ABP-001'])
+    const ltxResults = index.query(makeBaseFilter({ autoTag: 'uncensored_ltx' }))
+    expect(ltxResults.map(e => e.mediaKey)).toEqual(['jav:ABP-001'])
 
-    const k4Results = index.query(makeBaseFilter({ autoTag: 'res_4k' }))
-    expect(k4Results.map(e => e.mediaKey)).toEqual(['jav:ABP-002'])
+    const unscrapedResults = index.query(makeBaseFilter({ autoTag: 'unscraped' }))
+    expect(unscrapedResults.map(e => e.mediaKey)).toEqual(['jav:ABP-002'])
 
     const grouped = groupAutoTagFacets(index.autoTags)
-    expect(grouped.map(g => g.category)).toEqual(['quality', 'status'])
+    expect(grouped.map(g => g.category)).toEqual(['version', 'status'])
   })
 })

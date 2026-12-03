@@ -8,14 +8,10 @@ export {
 export type { ActorProfile, FetchActorProfileOptions } from './actorProfileFetcher'
 export {
   AUTO_TAG_DEFINITIONS,
-  BLURAY_RE,
   detectEntryAutoTags,
   getAutoTagDefinition,
   getAutoTagLabel,
   groupAutoTagFacets,
-  RES_4K_RE,
-  RES_1080P_RE,
-  SUBTITLE_ZH_RE,
 } from './autoTags'
 export type {
   AutoTagCategory,

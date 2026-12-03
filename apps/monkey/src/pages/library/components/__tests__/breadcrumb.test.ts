@@ -254,14 +254,14 @@ describe('buildLibraryBreadcrumbs', () => {
     expect(buildLibraryBreadcrumbs({
       routeName: 'library',
       view: 'all',
-      autoTag: 'subtitle_zh',
+      autoTag: 'uncensored_ltx',
       count: 15,
     })).toEqual([
       { key: 'root', label: '番号影视', current: false, target: { kind: 'root' } },
       {
-        key: 'autoTag:subtitle_zh',
-        label: '中文字幕',
-        title: '智能标签：中文字幕',
+        key: 'autoTag:uncensored_ltx',
+        label: 'LTX 去码',
+        title: '智能标签：LTX 去码',
         current: true,
         count: 15,
       },

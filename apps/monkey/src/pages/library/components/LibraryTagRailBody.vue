@@ -138,57 +138,7 @@
         </span>
       </button>
 
-      <!-- 1. 智能特征标签 -->
-      <section v-if="showAutoSection && visibleAutoGroups.length > 0" class="mb-2.5">
-        <button
-          type="button"
-          class="text-base-content/55 hover:text-base-content flex w-full items-center justify-between px-2 py-1 text-[11px] font-medium"
-          @click="autoSectionCollapsed = !autoSectionCollapsed"
-        >
-          <span class="flex items-center gap-1.5">
-            <span>智能特征</span>
-            <span class="text-base-content/40 tabular-nums">{{ visibleAutoTags.length }}</span>
-          </span>
-          <Icon
-            :name="I.CHEVRON_DOWN"
-            class="text-xs opacity-70 transition-transform"
-            :class="autoSectionCollapsed && '-rotate-90'"
-          />
-        </button>
-
-        <div v-if="!autoSectionCollapsed" class="mt-1 flex flex-col gap-2">
-          <div
-            v-for="group in visibleAutoGroups"
-            :key="group.category"
-            class="flex flex-col gap-0.5"
-          >
-            <div class="text-base-content/40 px-2 text-[10px] font-medium">
-              {{ group.label }}
-            </div>
-            <div class="flex flex-wrap gap-1.5 px-1.5">
-              <button
-                v-for="item in group.items"
-                :key="item.id"
-                type="button"
-                class="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors"
-                :class="store.filter.autoTag === item.id
-                  ? 'bg-primary/15 border-primary/35 text-base-content font-medium'
-                  : 'border-base-content/8 bg-base-content/4 text-base-content/75 hover:border-base-content/15 hover:bg-base-content/8 hover:text-base-content'"
-                :title="item.description"
-                @click="handleSelectAutoTag(item.id)"
-              >
-                <span class="size-1.5 shrink-0 rounded-full" :class="item.dotClass" />
-                <span class="truncate">{{ item.label }}</span>
-                <span class="text-base-content/45 shrink-0 text-[10px] tabular-nums">
-                  {{ item.count }}
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 2. 115 官方标签 -->
+      <!-- 1. 115 官方标签（置顶） -->
       <section v-if="showOfficialSection" class="mb-2.5">
         <div class="flex items-center justify-between gap-2 px-2 py-1">
           <button
@@ -238,7 +188,7 @@
           </div>
 
           <div
-            v-else-if="visibleItems.length === 0 && (activeTab === 'official' || (!visibleAutoGroups.length && !visibleGenreGroups.length))"
+            v-else-if="visibleItems.length === 0 && (activeTab === 'official' || (!visibleAutoTags.length && !visibleGenreGroups.length))"
             class="text-base-content/45 py-6 text-center text-xs"
           >
             {{ searchKeyword.trim() ? '无匹配标签' : '暂无关联作品的标签' }}
@@ -272,78 +222,109 @@
         </template>
       </section>
 
-      <!-- 3. 影片题材分类标签 -->
-      <section v-if="showAutoSection && visibleGenreGroups.length > 0">
+      <!-- 2. 智能特征标签（扁平自由流式排布，无颜色点、无分类子标题） -->
+      <section v-if="showAutoSection && visibleAutoTags.length > 0" class="mb-2.5">
         <button
           type="button"
           class="text-base-content/55 hover:text-base-content flex w-full items-center justify-between px-2 py-1 text-[11px] font-medium"
-          @click="genreSectionCollapsed = !genreSectionCollapsed"
+          @click="autoSectionCollapsed = !autoSectionCollapsed"
         >
           <span class="flex items-center gap-1.5">
-            <span>影片题材</span>
-            <span class="text-base-content/40 tabular-nums">{{ visibleGenreCount }}</span>
+            <span>智能特征</span>
+            <span class="text-base-content/40 tabular-nums">{{ visibleAutoTags.length }}</span>
           </span>
           <Icon
             :name="I.CHEVRON_DOWN"
             class="text-xs opacity-70 transition-transform"
-            :class="genreSectionCollapsed && '-rotate-90'"
+            :class="autoSectionCollapsed && '-rotate-90'"
           />
         </button>
 
-        <div v-if="!genreSectionCollapsed" class="mt-1 flex flex-col gap-1.5">
-          <div
-            v-for="group in visibleGenreGroups"
-            :key="group.key"
-            class="flex flex-col gap-0.5"
+        <div v-if="!autoSectionCollapsed" class="mt-1 flex flex-wrap gap-1.5 px-1.5">
+          <button
+            v-for="item in visibleAutoTags"
+            :key="item.id"
+            type="button"
+            class="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors"
+            :class="store.filter.autoTag === item.id
+              ? 'bg-primary/15 border-primary/35 text-base-content font-medium'
+              : 'border-base-content/8 bg-base-content/4 text-base-content/75 hover:border-base-content/15 hover:bg-base-content/8 hover:text-base-content'"
+            :title="item.description"
+            @click="handleSelectAutoTag(item.id)"
           >
-            <button
-              type="button"
-              class="text-base-content/45 hover:text-base-content flex items-center justify-between px-2.5 py-0.5 text-[10px] font-medium"
-              @click="toggleGenreGroupCollapse(group.key)"
-            >
-              <span>{{ group.label }} ({{ group.items.length }})</span>
-              <Icon
-                :name="I.CHEVRON_DOWN"
-                class="text-[11px] opacity-60 transition-transform"
-                :class="isGenreGroupCollapsed(group.key) && '-rotate-90'"
-              />
-            </button>
-
-            <template v-if="!isGenreGroupCollapsed(group.key)">
-              <div class="flex flex-wrap gap-1.5 px-1.5">
-                <button
-                  v-for="item in getDisplayedGenreItems(group)"
-                  :key="item.name"
-                  type="button"
-                  class="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors"
-                  :class="store.filter.genre === item.name
-                    ? 'bg-primary/15 border-primary/35 text-base-content font-medium'
-                    : 'border-base-content/8 bg-base-content/4 text-base-content/75 hover:border-base-content/15 hover:bg-base-content/8 hover:text-base-content'"
-                  @click="handleSelectGenre(item.name)"
-                >
-                  <span class="truncate" :title="item.name">{{ item.name }}</span>
-                  <span class="text-base-content/45 shrink-0 text-[10px] tabular-nums">
-                    {{ item.count }}
-                  </span>
-                </button>
-              </div>
-
-              <button
-                v-if="!searchKeyword.trim() && group.items.length > GENRE_GROUP_PREVIEW_LIMIT"
-                type="button"
-                class="text-primary/80 hover:text-primary px-2 py-1 text-left text-[11px] transition-colors"
-                @click="toggleGenreGroupExpandAll(group.key)"
-              >
-                {{ expandedGenreGroups.has(group.key) ? '收起部分' : `展开全部 (${group.items.length})` }}
-              </button>
-            </template>
-          </div>
+            <span class="truncate">{{ item.label }}</span>
+            <span class="text-base-content/45 shrink-0 text-[10px] tabular-nums">
+              {{ item.count }}
+            </span>
+          </button>
         </div>
       </section>
 
+      <!-- 3. 影片题材（仅分割标题栏，各分类直接作为顶层栏目且默认收起） -->
+      <template v-if="showAutoSection && visibleGenreGroups.length > 0">
+        <div class="my-2 flex items-center gap-2 px-2">
+          <span class="bg-base-content/8 h-px flex-1" />
+          <span class="text-base-content/40 shrink-0 text-[10px] font-medium tracking-wide">
+            影片题材 · {{ visibleGenreCount }}
+          </span>
+          <span class="bg-base-content/8 h-px flex-1" />
+        </div>
+
+        <section
+          v-for="group in visibleGenreGroups"
+          :key="group.key"
+          class="mb-1"
+        >
+          <button
+            type="button"
+            class="text-base-content/55 hover:text-base-content flex w-full items-center justify-between px-2 py-1 text-[11px] font-medium"
+            @click="toggleGenreGroup(group.key)"
+          >
+            <span class="flex items-center gap-1.5">
+              <span>{{ group.label }}</span>
+              <span class="text-base-content/40 tabular-nums">{{ group.items.length }}</span>
+            </span>
+            <Icon
+              :name="I.CHEVRON_DOWN"
+              class="text-xs opacity-70 transition-transform"
+              :class="!isGenreGroupExpanded(group.key) && '-rotate-90'"
+            />
+          </button>
+
+          <template v-if="isGenreGroupExpanded(group.key)">
+            <div class="mt-1 flex flex-wrap gap-1.5 px-1.5">
+              <button
+                v-for="item in getDisplayedGenreItems(group)"
+                :key="item.name"
+                type="button"
+                class="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors"
+                :class="store.filter.genre === item.name
+                  ? 'bg-primary/15 border-primary/35 text-base-content font-medium'
+                  : 'border-base-content/8 bg-base-content/4 text-base-content/75 hover:border-base-content/15 hover:bg-base-content/8 hover:text-base-content'"
+                @click="handleSelectGenre(item.name)"
+              >
+                <span class="truncate" :title="item.name">{{ item.name }}</span>
+                <span class="text-base-content/45 shrink-0 text-[10px] tabular-nums">
+                  {{ item.count }}
+                </span>
+              </button>
+            </div>
+
+            <button
+              v-if="!searchKeyword.trim() && group.items.length > GENRE_GROUP_PREVIEW_LIMIT"
+              type="button"
+              class="text-primary/80 hover:text-primary px-2 py-1 text-left text-[11px] transition-colors"
+              @click="toggleGenreGroupExpandAll(group.key)"
+            >
+              {{ expandedGenreGroups.has(group.key) ? '收起部分' : `展开全部 (${group.items.length})` }}
+            </button>
+          </template>
+        </section>
+      </template>
+
       <!-- 纯自动标签空搜索兜底 -->
       <div
-        v-if="activeTab === 'auto' && visibleAutoGroups.length === 0 && visibleGenreGroups.length === 0"
+        v-if="activeTab === 'auto' && visibleAutoTags.length === 0 && visibleGenreGroups.length === 0"
         class="text-base-content/45 py-8 text-center text-xs"
       >
         {{ searchKeyword.trim() ? '无匹配的自动标签' : '暂无自动生成的筛选标签' }}
@@ -475,7 +456,6 @@ import { I, Icon } from '@/icons'
 import TagFormContent from '@/pages/tags/TagFormContent'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
-import { groupAutoTagFacets } from '@/utils/mediaIndex'
 import { groupGenres } from './genreGroups'
 import {
   filterAutoTagFacets,
@@ -511,8 +491,7 @@ const onlyWithWorks = ref(false)
 const selectedTagIds = ref(new Set<string>())
 const autoSectionCollapsed = ref(false)
 const officialSectionCollapsed = ref(false)
-const genreSectionCollapsed = ref(false)
-const collapsedGenreGroups = ref(new Set<GenreGroupKey>())
+const expandedGenreSections = ref(new Set<GenreGroupKey>())
 const expandedGenreGroups = ref(new Set<GenreGroupKey>())
 
 const allItems = computed(() =>
@@ -529,10 +508,6 @@ const visibleItems = computed(() =>
 
 const visibleAutoTags = computed(() =>
   filterAutoTagFacets(store.libraryIndex.autoTags, searchKeyword.value),
-)
-
-const visibleAutoGroups = computed(() =>
-  groupAutoTagFacets(visibleAutoTags.value),
 )
 
 const groupedGenres = computed(() =>
@@ -596,19 +571,19 @@ function toggleSelectAllVisible() {
   selectedTagIds.value = next
 }
 
-function isGenreGroupCollapsed(key: GenreGroupKey): boolean {
+function isGenreGroupExpanded(key: GenreGroupKey): boolean {
   if (searchKeyword.value.trim())
-    return false
-  return collapsedGenreGroups.value.has(key)
+    return true
+  return expandedGenreSections.value.has(key)
 }
 
-function toggleGenreGroupCollapse(key: GenreGroupKey) {
-  const next = new Set(collapsedGenreGroups.value)
+function toggleGenreGroup(key: GenreGroupKey) {
+  const next = new Set(expandedGenreSections.value)
   if (next.has(key))
     next.delete(key)
   else
     next.add(key)
-  collapsedGenreGroups.value = next
+  expandedGenreSections.value = next
 }
 
 function toggleGenreGroupExpandAll(key: GenreGroupKey) {

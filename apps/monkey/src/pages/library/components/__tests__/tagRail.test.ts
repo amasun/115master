@@ -67,30 +67,30 @@ describe('tagRail helpers', () => {
   it('filters auto tag facets by label, category, description, or keywords', () => {
     const facets: AutoTagFacetCount[] = [
       {
-        id: 'subtitle_zh',
-        label: '中文字幕',
-        category: 'quality',
-        categoryLabel: '画质与字幕',
-        dotClass: 'bg-emerald-400',
-        description: '文件名含中字/-C标记',
-        keywords: ['chs', 'cht'],
+        id: 'uncensored_ltx',
+        label: 'LTX 去码',
+        category: 'version',
+        categoryLabel: '去码与版本',
+        dotClass: 'bg-fuchsia-400',
+        description: '包含 LTX 高级去码版本',
+        keywords: ['ltx', '去码'],
         count: 8,
       },
       {
-        id: 'res_4k',
-        label: '4K 超清',
-        category: 'quality',
-        categoryLabel: '画质与字幕',
-        dotClass: 'bg-violet-400',
-        description: '4K / 2160P',
-        keywords: ['uhd'],
+        id: 'high_rating',
+        label: '高分佳作',
+        category: 'status',
+        categoryLabel: '评价与状态',
+        dotClass: 'bg-amber-400',
+        description: '番号评分 ≥ 4.0 或院线评分 ≥ 7.5',
+        keywords: ['高分', '佳作'],
         count: 3,
       },
     ]
 
     expect(filterAutoTagFacets(facets, '')).toHaveLength(2)
-    expect(filterAutoTagFacets(facets, 'chs').map(f => f.id)).toEqual(['subtitle_zh'])
-    expect(filterAutoTagFacets(facets, '2160p').map(f => f.id)).toEqual(['res_4k'])
+    expect(filterAutoTagFacets(facets, 'ltx').map(f => f.id)).toEqual(['uncensored_ltx'])
+    expect(filterAutoTagFacets(facets, '佳作').map(f => f.id)).toEqual(['high_rating'])
   })
 
   it('filters genre groups by group label or item name', () => {

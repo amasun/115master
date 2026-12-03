@@ -1,13 +1,9 @@
 import type { LibraryEntry } from './types'
 
-export type AutoTagCategory = 'quality' | 'version' | 'format' | 'status'
+export type AutoTagCategory = 'version' | 'format' | 'status'
 
 export type AutoTagId
-  = | 'subtitle_zh'
-    | 'res_4k'
-    | 'res_1080p'
-    | 'bluray'
-    | 'uncensored_ltx'
+  = | 'uncensored_ltx'
     | 'uncensored_lada'
     | 'uncensored_native'
     | 'uncensored_cracked'
@@ -40,51 +36,9 @@ export interface AutoTagGroup {
   items: AutoTagFacetCount[]
 }
 
-export const SUBTITLE_ZH_RE = /-C(?=[._\-\s[\](]|$)|[-_\s[\](](?:中字|中文|CHS|CHT|SUB)/i
-export const RES_4K_RE = /4K|2160P|UHD/i
-export const RES_1080P_RE = /1080P|FHD/i
-export const BLURAY_RE = /(?:^|[^A-Z0-9])(?:LAFBD|CWPBD|MKBD|SMBD|KIBD|MCBD|S2MBD)[-_\s]?S?\d+|BLU-?RAY|BDMV|BDRIP/i
-const GENRE_SUBTITLE_ZH_RE = /中文字幕|中文/
-
-const AUTO_TAG_CATEGORY_ORDER: readonly AutoTagCategory[] = ['quality', 'version', 'format', 'status']
+const AUTO_TAG_CATEGORY_ORDER: readonly AutoTagCategory[] = ['version', 'format', 'status']
 
 export const AUTO_TAG_DEFINITIONS: readonly AutoTagDefinition[] = [
-  {
-    id: 'subtitle_zh',
-    label: '中文字幕',
-    category: 'quality',
-    categoryLabel: '画质与字幕',
-    dotClass: 'bg-emerald-400',
-    description: '文件名含中字/-C标记或题材含中文字幕',
-    keywords: ['中字', '中文', '字幕', 'chs', 'cht', 'sub', 'c'],
-  },
-  {
-    id: 'res_4k',
-    label: '4K 超清',
-    category: 'quality',
-    categoryLabel: '画质与字幕',
-    dotClass: 'bg-violet-400',
-    description: '文件名包含 4K / 2160P / UHD 标记',
-    keywords: ['4k', '2160p', 'uhd', '超清', '画质'],
-  },
-  {
-    id: 'res_1080p',
-    label: '1080P 高清',
-    category: 'quality',
-    categoryLabel: '画质与字幕',
-    dotClass: 'bg-sky-400',
-    description: '文件名包含 1080P / FHD 标记',
-    keywords: ['1080p', 'fhd', '高清', '画质'],
-  },
-  {
-    id: 'bluray',
-    label: '蓝光原盘',
-    category: 'quality',
-    categoryLabel: '画质与字幕',
-    dotClass: 'bg-blue-400',
-    description: '蓝光系列编号或 BluRay / BDMV / BDRip',
-    keywords: ['蓝光', 'bluray', 'bdmv', 'bdrip', 'bd'],
-  },
   {
     id: 'uncensored_ltx',
     label: 'LTX 去码',
@@ -210,34 +164,7 @@ function isHighRatingEntry(entry: LibraryEntry): boolean {
 
 /** 从媒体库条目内容自动提取筛选标签 */
 export function detectEntryAutoTags(entry: LibraryEntry): AutoTagId[] {
-  let hasSubtitleZh = Boolean(entry.meta?.genres?.some(g => GENRE_SUBTITLE_ZH_RE.test(g)))
-  let has4k = false
-  let has1080p = false
-  let hasBluray = false
-
-  for (const file of entry.files) {
-    const name = file.name
-    if (!hasSubtitleZh && SUBTITLE_ZH_RE.test(name))
-      hasSubtitleZh = true
-    if (!has4k && RES_4K_RE.test(name))
-      has4k = true
-    if (!has1080p && RES_1080P_RE.test(name))
-      has1080p = true
-    if (!hasBluray && BLURAY_RE.test(name))
-      hasBluray = true
-    if (hasSubtitleZh && has4k && has1080p && hasBluray)
-      break
-  }
-
   const tags: AutoTagId[] = []
-  if (hasSubtitleZh)
-    tags.push('subtitle_zh')
-  if (has4k)
-    tags.push('res_4k')
-  if (has1080p)
-    tags.push('res_1080p')
-  if (hasBluray)
-    tags.push('bluray')
 
   if (entry.uncensoredKind === 'ltx')
     tags.push('uncensored_ltx')
