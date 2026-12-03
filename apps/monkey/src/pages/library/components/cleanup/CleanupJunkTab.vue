@@ -19,6 +19,10 @@
             <input v-model="scanCategories.adVideo" type="checkbox" class="checkbox checkbox-xs">
             <span>疑似广告短视频（本地索引）</span>
           </label>
+          <label class="flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]">
+            <input v-model="scanCategories.emptyFolder" type="checkbox" class="checkbox checkbox-xs">
+            <span>空文件夹（不含系统保护目录）</span>
+          </label>
         </div>
 
         <div class="flex items-center gap-2">
@@ -241,12 +245,13 @@
             @change="toggleJunkFid(item.fid)"
           >
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span class="truncate text-[13px] font-medium text-[#F4F4F5]" :title="item.name">
-              {{ item.name }}
+            <span class="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-[#F4F4F5]" :title="item.name">
+              <Icon v-if="item.isFolder" :name="I.FOLDER_OPEN" class="text-warning shrink-0 text-sm" />
+              <span class="truncate">{{ item.name }}</span>
             </span>
             <div class="flex flex-wrap items-center gap-3 text-[11px] text-[#71717A] tabular-nums">
               <span>{{ junkCategoryLabel(item.category) }} · {{ item.reason }}</span>
-              <span>{{ format.fileSize(item.size) }}</span>
+              <span v-if="!item.isFolder">{{ format.fileSize(item.size) }}</span>
               <span v-if="item.duration && item.duration > 0">{{ formatTime(item.duration) }}</span>
               <span v-if="item.mtime > 0">{{ format.dateTime(item.mtime) }}</span>
             </div>
@@ -395,6 +400,7 @@ import {
   JUNK_EXTENSION_GROUPS,
   scanDriveJunkFiles,
 } from '@/utils/mediaIndex'
+import { getConfiguredIndexRootCids } from '@/utils/userSettings'
 import {
   buildPaginationItems,
   DEFAULT_JUNK_PAGE_SIZE,
@@ -419,6 +425,7 @@ const scanCategories = reactive({
   textMagnet: true,
   executable: true,
   adVideo: true,
+  emptyFolder: true,
 })
 const adDurationDraft = ref<number | string>(store.adFilterOptions.maxDurationSec)
 const adSizeDraft = ref<number | string>(store.adFilterOptions.maxSizeMB)
@@ -530,6 +537,7 @@ const junkCategoryTabs = computed(() => [
   { value: 'web' as const, label: '网页/快捷方式', count: allJunkItems.value.filter(i => i.category === 'web').length },
   { value: 'textMagnet' as const, label: '文本/磁力/种子', count: allJunkItems.value.filter(i => i.category === 'textMagnet').length },
   { value: 'executable' as const, label: '安装包/脚本', count: allJunkItems.value.filter(i => i.category === 'executable').length },
+  { value: 'emptyFolder' as const, label: '空文件夹', count: allJunkItems.value.filter(i => i.category === 'emptyFolder').length },
 ])
 
 const visibleJunkItems = computed(() => {
@@ -612,6 +620,8 @@ function junkCategoryLabel(cat: JunkCategory): string {
     return '网页/快捷方式'
   if (cat === 'textMagnet')
     return '文本/磁力'
+  if (cat === 'emptyFolder')
+    return '空文件夹'
   return '安装包/脚本'
 }
 
@@ -643,8 +653,8 @@ async function startJunkScan() {
   if (scanCategories.executable)
     suffixes.push(...JUNK_EXTENSION_GROUPS.executable)
 
-  if (suffixes.length === 0) {
-    toast.info('已刷新本地疑似广告短视频列表（如需扫描非视频文件请勾选对应类型）')
+  if (suffixes.length === 0 && !scanCategories.emptyFolder) {
+    toast.info('已刷新本地疑似广告短视频列表（如需扫描网盘文件或空文件夹请勾选对应类型）')
     return
   }
 
@@ -655,14 +665,19 @@ async function startJunkScan() {
   selectedJunkFids.value = new Set()
   scanningJunk.value = true
   junkScanProgress.scannedSuffixes = 0
-  junkScanProgress.totalSuffixes = suffixes.length + (scanCategories.textMagnet ? 1 : 0)
+  junkScanProgress.totalSuffixes = suffixes.length
+    + (scanCategories.textMagnet ? 1 : 0)
+    + (scanCategories.emptyFolder ? 1 : 0)
   junkScanProgress.currentLabel = ''
   junkScanProgress.found = 0
 
   try {
+    const emptyFolderRootCids = getConfiguredIndexRootCids(store.indexRootFolders)
     const items = await scanDriveJunkFiles({
       suffixes,
       includeMagnetSearch: scanCategories.textMagnet,
+      includeEmptyFolders: scanCategories.emptyFolder,
+      ...(emptyFolderRootCids.length > 0 ? { emptyFolderRootCids } : {}),
       signal: controller.signal,
       onBatch: (added) => {
         if (junkController !== controller || added.length === 0)
@@ -679,7 +694,7 @@ async function startJunkScan() {
     })
     scannedDriveJunk.value = items
     junkInitialized.value = true
-    toast.success(`网盘扫描完成，共发现 ${items.length} 个非视频推广/垃圾文件`)
+    toast.success(`网盘扫描完成，共发现 ${items.length} 项待清理内容`)
   }
   catch (e) {
     if (!controller.signal.aborted)

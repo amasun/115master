@@ -18,6 +18,7 @@ import type { MarkerDoc } from '@/utils/markers/types'
 import type { ActorWorksCacheEntry } from '@/utils/superSearch'
 import { CANONICAL_ACTOR_ALIAS_GROUPS } from '@/utils/actorAliases'
 import { cleanActorName, extractActorNameVariants, normalizeActressName } from '@/utils/actressNameMatcher'
+import { getAvNumber } from '@/utils/getNumber'
 import { normalizeAvNumber } from '@/utils/jav/jav'
 import { AUTO_TAG_DEFINITIONS, detectEntryAutoTags } from './autoTags'
 import { isEpisodicSeriesFilename, parseCinemaTitle } from './cinemaTitleParser'
@@ -151,6 +152,29 @@ function resolveSeriesCollectionInfo(
   }
 }
 
+function resolveVideoAvNumber(video: IndexedVideo, folderName?: string): string | null {
+  if (
+    video.libraryCategory === 'cinema'
+    || video.customScrapeMode === 'cinema'
+    || video.customScrapeMode === 'none'
+    || video.customScrapeMode === 'folder_collection'
+  ) {
+    return null
+  }
+  if (isEpisodicSeriesFilename(video.name))
+    return null
+  const existing = video.avNumber?.trim()
+  if (existing)
+    return existing
+  const fromName = getAvNumber(video.name)
+  if (fromName)
+    return fromName
+  const trimmedFolder = folderName?.trim()
+  if (trimmedFolder && !PROTECTED_FOLDER_NAMES.has(trimmedFolder.toLowerCase()))
+    return getAvNumber(trimmedFolder)
+  return null
+}
+
 function resolveAutoCollectionCids(
   videos: IndexedVideo[],
   options?: AggregateLibraryOptions,
@@ -168,7 +192,9 @@ function resolveAutoCollectionCids(
     if (options?.excludedRootCids?.has(cid) || options?.ungroupedCids?.has(cid))
       continue
 
-    const hasAv = !isEpisodicSeriesFilename(video.name) && Boolean(video.avNumber && normalizeAvNumber(video.avNumber))
+    const folderName = options?.folderNameLookup?.(cid)
+    const resolvedAv = resolveVideoAvNumber(video, folderName)
+    const hasAv = Boolean(resolvedAv && normalizeAvNumber(resolvedAv))
     const isSectionFolderCollection = video.customScrapeMode === 'folder_collection'
     const current = stats.get(cid)
     if (current) {
@@ -230,8 +256,9 @@ function resolveMediaKey(
     }
     if (seriesInfo && (seriesCounts.get(seriesInfo.scopedKey) ?? 0) >= 2)
       return seriesInfo.scopedKey
-    if (!isEpisodic && video.avNumber) {
-      const normalized = normalizeAvNumber(video.avNumber)
+    const resolvedSectionAv = resolveVideoAvNumber(video, folderName)
+    if (resolvedSectionAv) {
+      const normalized = normalizeAvNumber(resolvedSectionAv)
       if (normalized)
         return `${sectionPrefix}jav:${normalized}`
     }
@@ -246,8 +273,9 @@ function resolveMediaKey(
   }
   if (seriesInfo && (seriesCounts.get(seriesInfo.scopedKey) ?? 0) >= 2)
     return seriesInfo.scopedKey
-  if (!isEpisodic && video.avNumber) {
-    const normalized = normalizeAvNumber(video.avNumber)
+  const resolvedAv = resolveVideoAvNumber(video, folderName)
+  if (resolvedAv) {
+    const normalized = normalizeAvNumber(resolvedAv)
     if (normalized)
       return `jav:${normalized}`
   }
@@ -344,8 +372,8 @@ export function aggregateLibraryEntries(
 
   videos.forEach((video) => {
     const mediaKey = resolveMediaKey(video, collectionCids, seriesCounts, options)
-    const isEpisodic = isEpisodicSeriesFilename(video.name)
-    const avId = isEpisodic ? undefined : (video.avNumber ?? undefined)
+    const folderName = video.cid && video.cid !== '0' ? options?.folderNameLookup?.(video.cid) : undefined
+    const avId = resolveVideoAvNumber(video, folderName) ?? undefined
     const group = groups.get(mediaKey)
     if (group) {
       group.videos.push(video)

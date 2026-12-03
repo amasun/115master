@@ -83,6 +83,7 @@ const {
   compressCustomAvatar,
   compressCustomCover,
   MAX_UPLOAD_IMAGE_BYTES,
+  searchAvatarCandidatesByKeyword,
   validateUploadImageFile,
 } = await import('../mediaPicker')
 const { loadPosterThumbUrl } = await import('../scraperRegistry')
@@ -206,5 +207,31 @@ describe('mediaPicker', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:custom-cover')
 
     vi.unstubAllGlobals()
+  })
+
+  it('searchAvatarCandidatesByKeyword 合并本地与在线头像候选并按 existingUrls 去重', async () => {
+    const { actressFaceDB } = await import('@/utils/actressFaceDB')
+    const { fetchActorProfile } = await import('../actorProfileFetcher')
+
+    vi.mocked(actressFaceDB.findActressAll).mockResolvedValueOnce([
+      { folder: '1pon', url: 'https://img.example/local.jpg' } as never,
+      { folder: '2pon', url: 'https://img.example/existing.jpg' } as never,
+    ])
+    vi.mocked(fetchActorProfile).mockResolvedValueOnce({
+      name: '三上悠亜',
+      avatarUrl: 'https://img.example/remote.jpg',
+      profileUrl: 'https://javbus.example/star/1',
+    } as never)
+
+    const results = await searchAvatarCandidatesByKeyword(
+      '三上悠亜',
+      new Map(),
+      new Set(['https://img.example/existing.jpg']),
+    )
+
+    expect(results.map(item => [item.url, item.sourceLabel])).toEqual([
+      ['https://img.example/local.jpg', '搜索「三上悠亜」· gfriends · 1pon'],
+      ['https://img.example/remote.jpg', '搜索「三上悠亜」· JavBus · 在线'],
+    ])
   })
 })

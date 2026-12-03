@@ -99,6 +99,9 @@ describe('jav 番号验真与缓存', () => {
     expect(normalizeAvNumber('LAFBD-41')).toBe('LAFBD041')
     expect(normalizeAvNumber('LAF-041')).toBe('LAF041')
     expect(normalizeAvNumber('LAF-41')).toBe('LAF041')
+    expect(normalizeAvNumber('TOKYO-HOT-N0734')).toBe('N734')
+    expect(normalizeAvNumber('n0734')).toBe('N734')
+    expect(isSameAvNumber('TOKYO-HOT-N0734', 'n0734')).toBe(true)
     expect(isSameAvNumber('SORA-636', 'SORA-636-C')).toBe(false)
     expect(isSameAvNumber('SORA-636', 'SORA-637')).toBe(false)
     testLogger.info('统一番号比较验证完成')
@@ -110,6 +113,8 @@ describe('jav 番号验真与缓存', () => {
     expect(buildAvNumberQueryVariants('LAF-41')).toEqual(['LAF-41', 'LAF-041'])
     expect(buildAvNumberQueryVariants('LAF-041')).toEqual(['LAF-041', 'LAF-41'])
     expect(buildAvNumberQueryVariants('SSIS-0001')).toEqual(['SSIS-0001', 'SSIS-001', 'SSIS-1'])
+    expect(buildAvNumberQueryVariants('TOKYO-HOT-N0734')).toEqual(['n0734', 'N0734', 'TOKYO-HOT-N0734'])
+    expect(buildAvNumberQueryVariants('N0734')).toEqual(['N0734', 'n0734'])
     expect(buildAvNumberQueryVariants('SORA-636')).toEqual(['SORA-636'])
 
     const source = new TestJav()

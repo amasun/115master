@@ -1,7 +1,8 @@
 import type { IndexedVideo, LibraryEntry } from './types'
 import { drive115 } from '@/utils/drive115Instance'
+import { PROTECTED_FOLDER_NAMES } from './safeDelete'
 
-export type JunkCategory = 'web' | 'textMagnet' | 'executable' | 'adVideo'
+export type JunkCategory = 'web' | 'textMagnet' | 'executable' | 'adVideo' | 'emptyFolder'
 export type AdVideoMatchMode = 'and' | 'or'
 
 export interface AdVideoDetectOptions {
@@ -25,6 +26,7 @@ export interface JunkFileItem {
   category: JunkCategory
   reason: string
   isVideo: boolean
+  isFolder?: boolean
 }
 
 export const JUNK_EXTENSION_GROUPS = {
@@ -299,12 +301,158 @@ function collectPageJunkItems(
 }
 
 /**
- * 按指定后缀列表（及可选磁力关键词搜索）扫描网盘垃圾文件
+ * 广度优先扫描指定根目录下的空文件夹（自动跳过根目录与系统保护目录，不可读目录视作非空）
+ */
+export async function scanDriveEmptyFolders(options: {
+  rootCids?: string[]
+  signal?: AbortSignal
+  pageDelayMs?: number
+  maxFolders?: number
+  onBatch?: (added: JunkFileItem[]) => void
+  onProgress?: (p: { scannedFolders: number, found: number }) => void
+  driveApi?: JunkScannerDriveApi
+}): Promise<JunkFileItem[]> {
+  const api = options.driveApi ?? drive115.file
+  const pageDelayMs = options.pageDelayMs ?? 120
+  const maxFolders = options.maxFolders ?? 2000
+  const rawRoots = (options.rootCids ?? ['0'])
+    .map(cid => cid.trim())
+    .filter(Boolean)
+  const rootCids = rawRoots.length > 0 ? Array.from(new Set(rawRoots)) : ['0']
+
+  interface QueueNode {
+    cid: string
+    parentCid: string
+    name: string
+    mtime: number
+    isRoot: boolean
+  }
+
+  const visited = new Set<string>()
+  const queue: QueueNode[] = rootCids.map(cid => ({
+    cid,
+    parentCid: '',
+    name: '',
+    mtime: 0,
+    isRoot: true,
+  }))
+  const results: JunkFileItem[] = []
+
+  while (queue.length > 0 && visited.size < maxFolders) {
+    throwIfAborted(options.signal)
+    const node = queue.shift()!
+    if (visited.has(node.cid))
+      continue
+    visited.add(node.cid)
+
+    let offset = 0
+    let unreadable = false
+    let totalItemsSeen = 0
+    let reportedCount = 0
+    const childFolders: QueueNode[] = []
+
+    try {
+      while (true) {
+        throwIfAborted(options.signal)
+        const res = await api.getFilesWithFallback(
+          {
+            aid: 1,
+            cid: node.cid,
+            offset,
+            limit: PAGE_LIMIT,
+            show_dir: 1,
+            cur: 1,
+            format: 'json',
+          },
+          options.signal,
+        )
+        if (res.state === false) {
+          unreadable = true
+          break
+        }
+
+        const list = Array.isArray(res.data) ? res.data : []
+        totalItemsSeen += list.length
+        const countNum = Number((res as { count?: unknown }).count)
+        if (Number.isFinite(countNum) && countNum > reportedCount)
+          reportedCount = countNum
+
+        for (const item of list) {
+          const raw = item as RawJunkDriveItem
+          if (raw.fc !== 0 && raw.fc !== '0')
+            continue
+          const childCid = raw.cid !== undefined && raw.cid !== null ? String(raw.cid).trim() : ''
+          const childName = typeof raw.n === 'string' ? raw.n : ''
+          if (!childCid || !childName || visited.has(childCid))
+            continue
+          childFolders.push({
+            cid: childCid,
+            parentCid: node.cid,
+            name: childName,
+            mtime: Number(raw.tu || raw.t) || 0,
+            isRoot: false,
+          })
+        }
+
+        if (list.length < PAGE_LIMIT)
+          break
+        offset += PAGE_LIMIT
+        await delayWithAbort(pageDelayMs, options.signal)
+      }
+    }
+    catch (error) {
+      if (isAbortLikeError(error, options.signal))
+        throw error
+      unreadable = true
+    }
+
+    if (!unreadable) {
+      const isProtected = PROTECTED_FOLDER_NAMES.has(node.name.trim().toLowerCase())
+      if (!node.isRoot && node.cid !== '0' && node.parentCid && totalItemsSeen === 0 && reportedCount === 0 && !isProtected) {
+        const emptyItem: JunkFileItem = {
+          fid: node.cid,
+          cid: node.parentCid,
+          name: node.name,
+          size: 0,
+          mtime: node.mtime,
+          suffix: '',
+          category: 'emptyFolder',
+          reason: '空文件夹（无任何文件或子目录）',
+          isVideo: false,
+          isFolder: true,
+        }
+        results.push(emptyItem)
+        options.onBatch?.([emptyItem])
+      }
+      else {
+        for (const child of childFolders) {
+          if (!visited.has(child.cid))
+            queue.push(child)
+        }
+      }
+    }
+
+    options.onProgress?.({
+      scannedFolders: visited.size,
+      found: results.length,
+    })
+
+    if (queue.length > 0 && visited.size < maxFolders)
+      await delayWithAbort(pageDelayMs, options.signal)
+  }
+
+  return results
+}
+
+/**
+ * 按指定后缀列表（及可选磁力关键词搜索、空文件夹扫描）扫描网盘垃圾文件
  */
 export async function scanDriveJunkFiles(options: {
   rootCid?: string
   suffixes: string[]
   includeMagnetSearch?: boolean
+  includeEmptyFolders?: boolean
+  emptyFolderRootCids?: string[]
   signal?: AbortSignal
   pageDelayMs?: number
   onBatch?: (added: JunkFileItem[]) => void
@@ -325,7 +473,9 @@ export async function scanDriveJunkFiles(options: {
       .filter(Boolean),
   ))
 
-  const totalSuffixes = suffixes.length + (options.includeMagnetSearch ? 1 : 0)
+  const totalSuffixes = suffixes.length
+    + (options.includeMagnetSearch ? 1 : 0)
+    + (options.includeEmptyFolders ? 1 : 0)
   const byFid = new Map<string, JunkFileItem>()
   let scannedSuffixes = 0
   let succeededTasks = 0
@@ -508,6 +658,59 @@ export async function scanDriveJunkFiles(options: {
       scannedSuffixes,
       totalSuffixes,
       currentLabel: 'magnet 搜索',
+      found: byFid.size,
+    })
+  }
+
+  if (options.includeEmptyFolders) {
+    throwIfAborted(options.signal)
+    let emptySucceeded = false
+    try {
+      const folderRoots = options.emptyFolderRootCids?.length
+        ? options.emptyFolderRootCids
+        : [rootCid]
+      await scanDriveEmptyFolders({
+        rootCids: folderRoots,
+        signal: options.signal,
+        pageDelayMs: Math.min(pageDelayMs, 120),
+        driveApi: api,
+        onBatch: (added) => {
+          const fresh: JunkFileItem[] = []
+          for (const item of added) {
+            if (!byFid.has(item.fid)) {
+              byFid.set(item.fid, item)
+              fresh.push(item)
+            }
+          }
+          if (fresh.length > 0)
+            options.onBatch?.(fresh)
+        },
+        onProgress: (p) => {
+          options.onProgress?.({
+            scannedSuffixes,
+            totalSuffixes,
+            currentLabel: `空文件夹（已查 ${p.scannedFolders} 个目录）`,
+            found: byFid.size,
+          })
+        },
+      })
+      emptySucceeded = true
+    }
+    catch (error) {
+      if (isAbortLikeError(error, options.signal))
+        throw error
+      if (firstError === undefined)
+        firstError = error
+    }
+
+    if (emptySucceeded)
+      succeededTasks += 1
+
+    scannedSuffixes += 1
+    options.onProgress?.({
+      scannedSuffixes,
+      totalSuffixes,
+      currentLabel: '空文件夹',
       found: byFid.size,
     })
   }

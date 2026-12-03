@@ -13,8 +13,10 @@ import { normalizeAvNumber } from '@/utils/jav/jav'
 import {
   clearAllScrapeMissed,
   clearScrapeMissed,
+  enrichCinemaMetaByExternalId,
   markScrapeMissed,
   needsCinemaFolderFallback,
+  needsCinemaMetaEnrichment,
   normalizeManualAvNumber,
   posterThumbCache,
   sanitizeManualAvBindings,
@@ -83,6 +85,7 @@ export function isScrapableEntry(entry: LibraryEntry): boolean {
 export function createLibraryScrape(ctx: LibraryScrapeContext) {
   let bgScrapeController: AbortController | null = null
   let viewportRebuildTimer: ReturnType<typeof setTimeout> | null = null
+  const attemptedEnrichKeys = new Set<string>()
 
   function scheduleViewportRebuild() {
     if (viewportRebuildTimer)
@@ -328,9 +331,40 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
       && !ctx.attemptedScrapeKeys.has(entry.mediaKey)
   }
 
+  function isPendingEnrichCandidate(entry: LibraryEntry): boolean {
+    return (
+      isCinemaEntry(entry)
+      && needsCinemaMetaEnrichment(entry.meta)
+      && !attemptedEnrichKeys.has(entry.mediaKey)
+      && !ctx.scrapingKeys.value.has(entry.mediaKey)
+    )
+  }
+
+  async function enrichCinemaMeta(mediaKey: string): Promise<void> {
+    const entry = ctx.libraryIndex.value.entryMap.get(mediaKey)
+    if (!entry || !isCinemaEntry(entry) || !entry.meta || !needsCinemaMetaEnrichment(entry.meta))
+      return
+    if (attemptedEnrichKeys.has(mediaKey))
+      return
+
+    attemptedEnrichKeys.add(mediaKey)
+    try {
+      const result = await enrichCinemaMetaByExternalId(entry.meta)
+      if (result.status === 'ok') {
+        applyScrapedMeta(entry, result.meta)
+        scheduleViewportRebuild()
+      }
+    }
+    catch {
+      // 详情页静默补全失败时不打断正常浏览
+    }
+  }
+
   function getNextBackgroundCandidate(): LibraryEntry | undefined {
     return ctx.filteredEntries.value.find(isPendingScrapeCandidate)
       ?? ctx.visibleEntries.value.find(isPendingScrapeCandidate)
+      ?? ctx.filteredEntries.value.find(isPendingEnrichCandidate)
+      ?? ctx.visibleEntries.value.find(isPendingEnrichCandidate)
   }
 
   async function runBackgroundScrapeLoop(controller: AbortController) {
@@ -363,10 +397,15 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
 
         const { mediaKey } = candidate
         const missRef = candidate.externalId || candidate.files[0]?.name || mediaKey
+        const isEnrichTask = candidate.meta !== null && needsCinemaMetaEnrichment(candidate.meta)
+        if (isEnrichTask)
+          attemptedEnrichKeys.add(mediaKey)
         updateScrapingKeys(mediaKey, true)
         let result: ScrapeResult
         try {
-          result = await scrapeEntryByKind(candidate)
+          result = isEnrichTask
+            ? await enrichCinemaMetaByExternalId(candidate.meta!)
+            : await scrapeEntryByKind(candidate)
         }
         catch (error) {
           result = {
@@ -398,8 +437,10 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
         }
         else if (result.status === 'not_found') {
           consecutiveBlocks = 0
-          ctx.attemptedScrapeKeys.add(mediaKey)
-          addMissedScrapeKey(mediaKey, missRef)
+          if (!isEnrichTask) {
+            ctx.attemptedScrapeKeys.add(mediaKey)
+            addMissedScrapeKey(mediaKey, missRef)
+          }
         }
         else if (result.status === 'challenge') {
           flushRebuilds()
@@ -478,6 +519,7 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
     getManualAvBinding,
     enqueueScrape,
     cancelScrape,
+    enrichCinemaMeta,
     resetManualMatch,
     rescrape,
     startBackgroundScrape,

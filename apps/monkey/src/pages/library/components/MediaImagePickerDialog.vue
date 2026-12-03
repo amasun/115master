@@ -47,6 +47,43 @@
 
       <!-- Tab 1: 多源候选 -->
       <div v-if="activeTab === 'candidates'" class="flex flex-col gap-3">
+        <form
+          v-if="target.mode === 'avatar'"
+          class="flex items-center gap-2"
+          @submit.prevent="handleSearchAvatarByKeyword"
+        >
+          <label class="bg-base-200/70 border-base-content/10 focus-within:border-primary/50 flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-full border px-3 transition-colors">
+            <Icon :name="I.SEARCH" class="text-base-content/45 shrink-0 text-sm" />
+            <input
+              v-model="avatarSearchKeyword"
+              type="text"
+              class="text-base-content placeholder:text-base-content/40 min-w-0 flex-1 bg-transparent text-xs outline-none"
+              placeholder="输入演员名称、别名或日文原名搜索头像..."
+              :disabled="searchingAvatar || submitting"
+            >
+            <button
+              v-if="avatarSearchKeyword"
+              type="button"
+              class="text-base-content/45 hover:text-base-content shrink-0"
+              aria-label="清空搜索关键词"
+              @click="avatarSearchKeyword = ''"
+            >
+              <Icon :name="I.CLOSE" class="text-xs" />
+            </button>
+          </label>
+          <Button
+            type="submit"
+            variant="soft"
+            color="primary"
+            size="xs"
+            class="shrink-0 gap-1 rounded-full px-3.5"
+            :disabled="!avatarSearchKeyword.trim() || searchingAvatar || submitting"
+          >
+            <Icon v-if="searchingAvatar" :name="I.LOADING" class="animate-spin text-xs" />
+            <span>{{ searchingAvatar ? '搜索中...' : '搜索头像' }}</span>
+          </Button>
+        </form>
+
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-base-content/60 text-xs">
             {{ loadingLocal ? '正在汇总本地多源候选...' : `共找到 ${candidates.length} 个候选源，点击选中后应用` }}
@@ -279,6 +316,7 @@ import {
   fetchCandidateBlob,
   probeRemoteAvatarCandidates,
   probeRemoteCoverCandidates,
+  searchAvatarCandidatesByKeyword,
   validateUploadImageFile,
 } from '@/utils/mediaIndex'
 
@@ -291,6 +329,8 @@ const candidates = shallowRef<ImageCandidateItem[]>([])
 const selectedId = shallowRef('')
 const loadingLocal = shallowRef(false)
 const probingRemote = shallowRef(false)
+const searchingAvatar = shallowRef(false)
+const avatarSearchKeyword = shallowRef('')
 const submitting = shallowRef(false)
 const compressing = shallowRef(false)
 const isDragging = shallowRef(false)
@@ -390,6 +430,8 @@ async function initPickerSession() {
   activeTab.value = 'candidates'
   candidates.value = []
   selectedId.value = ''
+  searchingAvatar.value = false
+  avatarSearchKeyword.value = target.value.mode === 'avatar' ? target.value.name : ''
   loadingLocal.value = true
 
   const controller = new AbortController()
@@ -475,6 +517,36 @@ async function handleProbeRemote() {
   }
   finally {
     probingRemote.value = false
+  }
+}
+
+async function handleSearchAvatarByKeyword() {
+  const kw = avatarSearchKeyword.value.trim()
+  if (!kw || target.value?.mode !== 'avatar' || searchingAvatar.value)
+    return
+
+  searchingAvatar.value = true
+  const controller = activeController ?? new AbortController()
+  activeController = controller
+  const existingUrls = new Set(candidates.value.map(item => item.url))
+
+  try {
+    const extra = await searchAvatarCandidatesByKeyword(kw, store.metaMap, existingUrls)
+    if (controller.signal.aborted)
+      return
+
+    if (extra.length === 0) {
+      toast.info(`未找到「${kw}」的新头像候选`)
+      return
+    }
+
+    candidates.value = [...extra, ...candidates.value]
+    selectedId.value = extra[0].id
+    void preloadCandidatePreviews(extra, controller.signal)
+    toast.success(`找到 ${extra.length} 个新头像候选`)
+  }
+  finally {
+    searchingAvatar.value = false
   }
 }
 

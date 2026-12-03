@@ -19,6 +19,7 @@ const {
   isAdVideo,
   JUNK_EXTENSION_GROUPS,
   normalizeAdMatchMode,
+  scanDriveEmptyFolders,
   scanDriveJunkFiles,
 } = await import('../junkScanner')
 
@@ -306,6 +307,90 @@ describe('junkScanner', () => {
 
       expect(results).toHaveLength(200)
       expect(searchFiles).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  describe('scanDriveEmptyFolders', () => {
+    it('detects empty nested folders while skipping protected, non-empty, root, and unreadable folders', async () => {
+      const getFilesWithFallback = vi.fn().mockImplementation(async ({ cid }: { cid: string }) => {
+        if (cid === '0') {
+          return {
+            state: true,
+            count: 4,
+            data: [
+              { fc: 0, cid: 'dir-empty', n: '空文件夹A', tu: 100 },
+              { fc: 0, cid: 'dir-protected', n: '云下载', tu: 101 },
+              { fc: 0, cid: 'dir-nonempty', n: '作品目录', tu: 102 },
+              { fc: 0, cid: 'dir-unreadable', n: '受限目录', tu: 103 },
+            ],
+          }
+        }
+        if (cid === 'dir-empty')
+          return { state: true, count: 0, data: [] }
+        if (cid === 'dir-protected')
+          return { state: true, count: 0, data: [] }
+        if (cid === 'dir-nonempty') {
+          return {
+            state: true,
+            count: 2,
+            data: [
+              { fc: 1, fid: 'f1', cid: 'dir-nonempty', n: 'movie.mp4', s: 1024 },
+              { fc: 0, cid: 'dir-sub-empty', n: '子空目录', tu: 200 },
+            ],
+          }
+        }
+        if (cid === 'dir-sub-empty')
+          return { state: true, count: 0, data: [] }
+        if (cid === 'dir-unreadable')
+          return { state: false, data: [] }
+        return { state: true, count: 0, data: [] }
+      })
+
+      const driveApi = {
+        getFilesWithFallback,
+        searchFiles: vi.fn().mockResolvedValue({ state: true, data: [] }),
+      } as unknown as JunkScannerDriveApi
+
+      const results = await scanDriveJunkFiles({
+        suffixes: [],
+        includeEmptyFolders: true,
+        pageDelayMs: 0,
+        driveApi,
+      })
+
+      expect(results).toEqual([
+        {
+          fid: 'dir-empty',
+          cid: '0',
+          name: '空文件夹A',
+          size: 0,
+          mtime: 100,
+          suffix: '',
+          category: 'emptyFolder',
+          reason: '空文件夹（无任何文件或子目录）',
+          isVideo: false,
+          isFolder: true,
+        },
+        {
+          fid: 'dir-sub-empty',
+          cid: 'dir-nonempty',
+          name: '子空目录',
+          size: 0,
+          mtime: 200,
+          suffix: '',
+          category: 'emptyFolder',
+          reason: '空文件夹（无任何文件或子目录）',
+          isVideo: false,
+          isFolder: true,
+        },
+      ])
+
+      const directResults = await scanDriveEmptyFolders({
+        rootCids: ['dir-empty'],
+        pageDelayMs: 0,
+        driveApi,
+      })
+      expect(directResults).toEqual([])
     })
   })
 })

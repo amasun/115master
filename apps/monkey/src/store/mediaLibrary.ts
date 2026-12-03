@@ -41,6 +41,7 @@ import {
   isAdLibraryEntry,
   MANUAL_AV_BINDINGS_STORAGE_KEY,
   needsCinemaFolderFallback,
+  needsCinemaMetaEnrichment,
   normalizeAdMatchMode,
   sanitizeCollectionCustomMeta,
   sanitizeManualAvBindings,
@@ -735,8 +736,10 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   const bgScrapePendingCount = computed(() =>
     visibleEntries.value.filter(entry =>
       isScrapableEntry(entry)
-      && entry.meta === null
-      && !missedScrapeKeys.value.has(entry.mediaKey),
+      && (
+        (entry.meta === null && !missedScrapeKeys.value.has(entry.mediaKey))
+        || ((entry.kind === 'movie' || entry.kind === 'tv') && needsCinemaMetaEnrichment(entry.meta))
+      ),
     ).length,
   )
 
@@ -744,6 +747,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     getManualAvBinding,
     enqueueScrape,
     cancelScrape,
+    enrichCinemaMeta,
     resetManualMatch,
     rescrape,
     startBackgroundScrape,
@@ -894,6 +898,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     runDuplicateAnalysis,
     enqueueScrape,
     cancelScrape,
+    enrichCinemaMeta,
     rescrape,
     manualAvBindings,
     getManualAvBinding,

@@ -21,9 +21,12 @@ export type {
   AutoTagId,
 } from './autoTags'
 export {
+  CINEMA_META_SCHEMA_VERSION,
   cinemaCache,
   DEFAULT_TMDB_API_BASE,
   DEFAULT_TMDB_IMAGE_BASE,
+  enrichCinemaMetaByExternalId,
+  needsCinemaMetaEnrichment,
   normalizeTmdbImageUrl,
   readAllCachedCinemaMeta,
   resolveTmdbApiBase,
@@ -81,6 +84,7 @@ export {
   isAdVideo,
   JUNK_EXTENSION_GROUPS,
   normalizeAdMatchMode,
+  scanDriveEmptyFolders,
   scanDriveJunkFiles,
 } from './junkScanner'
 export type {
@@ -130,6 +134,7 @@ export {
   MAX_UPLOAD_IMAGE_BYTES,
   probeRemoteAvatarCandidates,
   probeRemoteCoverCandidates,
+  searchAvatarCandidatesByKeyword,
   validateUploadImageFile,
 } from './mediaPicker'
 export type { ImageCandidateItem } from './mediaPicker'

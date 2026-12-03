@@ -159,7 +159,8 @@ export function normalizeAvNumber(avNumber?: string | null): string {
     .trim()
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '') ?? ''
-  return compact.replace(/^([A-Z0-9]*[A-Z])(\d+)$/, (_match, prefix: string, digits: string) => {
+  const normalizedPrefix = compact.replace(/^TOKYOHOT(?=[A-Z]\d{3,4}$)/, '')
+  return normalizedPrefix.replace(/^([A-Z0-9]*[A-Z])(\d+)$/, (_match, prefix: string, digits: string) => {
     const stripped = digits.replace(/^0+/, '') || '0'
     return `${prefix}${stripped.padStart(3, '0')}`
   })
@@ -181,7 +182,20 @@ export function buildAvNumberQueryVariants(avNumber: string): string[] {
     variants.push(value)
   }
 
+  const tokyoHotMatch = trimmed.match(/^TOKYO[-_\s]?HOT[-_\s]?([A-Z]\d{3,4})$/i)
+  if (tokyoHotMatch) {
+    const code = tokyoHotMatch[1]!
+    pushVariant(code.toLowerCase())
+    pushVariant(code.toUpperCase())
+  }
+
   pushVariant(trimmed)
+
+  const singleLetterTokyoMatch = trimmed.match(/^([NK])(\d{4})$/i)
+  if (singleLetterTokyoMatch) {
+    pushVariant(trimmed.toLowerCase())
+    return variants
+  }
 
   const dateMatch = trimmed.match(/^(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(\d{2})([-_])(\d{2,3})$/)
   if (dateMatch) {

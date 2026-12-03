@@ -223,6 +223,47 @@ export async function probeRemoteAvatarCandidates(
   return list
 }
 
+/** 按自定义关键词同时检索本地头像库与在线演员资料源 */
+export async function searchAvatarCandidatesByKeyword(
+  keyword: string,
+  metaMap: Map<string, UnifiedMediaMeta>,
+  existingUrls: Set<string>,
+): Promise<ImageCandidateItem[]> {
+  const trimmed = keyword.trim()
+  if (!trimmed)
+    return []
+
+  const normalizedKey = normalizeActressName(trimmed)
+  const [localResult, remoteResult] = await Promise.allSettled([
+    collectLocalAvatarCandidates(
+      { key: normalizedKey, name: trimmed, aliases: [] },
+      metaMap,
+    ),
+    probeRemoteAvatarCandidates({ name: trimmed, aliases: [] }, new Set()),
+  ])
+
+  const merged: ImageCandidateItem[] = []
+  const seenUrls = new Set(existingUrls)
+  const collect = (items: ImageCandidateItem[]) => {
+    for (const item of items) {
+      if (seenUrls.has(item.url))
+        continue
+      seenUrls.add(item.url)
+      merged.push({
+        ...item,
+        sourceLabel: `搜索「${trimmed}」· ${item.sourceLabel}`,
+      })
+    }
+  }
+
+  if (localResult.status === 'fulfilled')
+    collect(localResult.value)
+  if (remoteResult.status === 'fulfilled')
+    collect(remoteResult.value)
+
+  return merged
+}
+
 /** 通过防盗链代理或直连拉取候选图片 Blob */
 export async function fetchCandidateBlob(
   candidate: Pick<ImageCandidateItem, 'url' | 'referer'>,

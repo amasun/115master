@@ -12,6 +12,7 @@ const logger = appLogger.sub('CinemaScraper')
 const gm = new GMRequest()
 
 const CINEMA_STORE_NAME = 'cinema_meta_v1'
+export const CINEMA_META_SCHEMA_VERSION = 2
 export const DEFAULT_TMDB_API_BASE = 'https://115masterfusion-tmdb-img.xyzpark.com/3'
 export const DEFAULT_TMDB_IMAGE_BASE = 'https://115masterfusion-tmdb-img.xyzpark.com/t/p'
 const LEGACY_TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p'
@@ -361,6 +362,7 @@ async function scrapeFromTmdb(params: {
     genres,
     source: 'TMDB',
     detailUrl: `https://www.themoviedb.org/${resolvedType}/${candidate.id}`,
+    schemaVersion: CINEMA_META_SCHEMA_VERSION,
     updatedAt: Date.now(),
   }
 
@@ -576,6 +578,7 @@ async function scrapeFromDouban(params: {
     genres,
     source: 'Douban',
     detailUrl,
+    schemaVersion: CINEMA_META_SCHEMA_VERSION,
     updatedAt: Date.now(),
   }
 
@@ -657,4 +660,120 @@ export async function scrapeCinemaMetaDetailed(params: {
     const reason = error instanceof Error ? error.message : String(error ?? '网络异常')
     return { status: 'network_error', reason }
   }
+}
+
+/** 判断已缓存的院线元数据是否需要按 schemaVersion 补全增量字段 */
+export function needsCinemaMetaEnrichment(meta?: UnifiedMediaMeta | null): boolean {
+  return Boolean(
+    meta
+    && (meta.kind === 'movie' || meta.kind === 'tv')
+    && (meta.schemaVersion ?? 0) < CINEMA_META_SCHEMA_VERSION,
+  )
+}
+
+/** 按已有 externalId 直接拉取详情页增量补全缺失字段（跳过搜索阶段） */
+export async function enrichCinemaMetaByExternalId(meta: UnifiedMediaMeta): Promise<ScrapeResult> {
+  if (meta.kind !== 'movie' && meta.kind !== 'tv')
+    return { status: 'not_found' }
+
+  const tmdbMatch = meta.externalId.match(/^tmdb:(\d+)$/)
+  if (tmdbMatch) {
+    const tmdbId = tmdbMatch[1]!
+    const apiKey = userSettings.value.tmdbApiKey.trim()
+    const apiBase = resolveTmdbApiBase(userSettings.value.tmdbProxyUrl)
+    try {
+      const detailRes = await tmdbFetchJson<TmdbDetailResponse>(
+        apiBase,
+        `/${meta.kind}/${tmdbId}`,
+        { language: 'zh-CN', append_to_response: 'credits' },
+        apiKey,
+      )
+      if (detailRes.status === 429)
+        return { status: 'rate_limited', reason: 'TMDB 请求过于频繁 (HTTP 429)' }
+      if (detailRes.status !== 200 || !detailRes.data)
+        return { status: 'network_error', reason: `TMDB 详情补全失败 (HTTP ${detailRes.status})` }
+
+      const countries = extractTmdbCountries(detailRes.data)
+      const updated: UnifiedMediaMeta = {
+        ...meta,
+        ...(countries.length > 0 ? { countries } : {}),
+        schemaVersion: CINEMA_META_SCHEMA_VERSION,
+        updatedAt: Date.now(),
+      }
+      await saveCinemaMeta(updated)
+      return { status: 'ok', meta: updated }
+    }
+    catch (error) {
+      const reason = error instanceof Error ? error.message : String(error ?? 'TMDB 请求异常')
+      return { status: 'network_error', reason }
+    }
+  }
+
+  const doubanMatch = meta.externalId.match(/^douban:(\d+)$/)
+  if (doubanMatch) {
+    const subjectId = doubanMatch[1]!
+    let countries: string[] = []
+    let hitRateLimit = false
+    let hitChallenge = false
+
+    try {
+      const abstractRes = await gm.get(DOUBAN_ABSTRACT_URL, {
+        params: { subject_id: subjectId },
+        headers: {
+          Referer: 'https://movie.douban.com/',
+          Accept: 'application/json, text/plain, */*',
+        },
+        timeout: CINEMA_REQUEST_TIMEOUT_MS,
+      })
+      if (abstractRes.status === 429) {
+        hitRateLimit = true
+      }
+      else if (abstractRes.status === 403) {
+        hitChallenge = true
+      }
+      else if (abstractRes.status === 200) {
+        const abstractJson = await abstractRes.json() as DoubanAbstractResponse
+        if (abstractJson?.r === 0 && abstractJson.subject)
+          countries = parseDoubanCountries(abstractJson.subject.region)
+      }
+    }
+    catch {
+      // abstract 受限时继续尝试详情页 HTML
+    }
+
+    if (hitRateLimit)
+      return { status: 'rate_limited', reason: '豆瓣请求过于频繁 (HTTP 429)' }
+    if (hitChallenge)
+      return { status: 'challenge', reason: '豆瓣触发反爬校验 (HTTP 403)' }
+
+    if (countries.length === 0) {
+      try {
+        const detailRes = await gm.get(`${DOUBAN_SUBJECT_BASE}/${subjectId}/`, {
+          headers: { Referer: 'https://movie.douban.com/' },
+          timeout: CINEMA_REQUEST_TIMEOUT_MS,
+        })
+        if (detailRes.status === 429)
+          return { status: 'rate_limited', reason: '豆瓣请求过于频繁 (HTTP 429)' }
+        if (detailRes.status === 403)
+          return { status: 'challenge', reason: '豆瓣触发反爬校验 (HTTP 403)' }
+        if (detailRes.status === 200)
+          countries = extractDoubanHtmlCountries(await detailRes.text())
+      }
+      catch (error) {
+        const reason = error instanceof Error ? error.message : String(error ?? '豆瓣请求异常')
+        return { status: 'network_error', reason }
+      }
+    }
+
+    const updated: UnifiedMediaMeta = {
+      ...meta,
+      ...(countries.length > 0 ? { countries } : {}),
+      schemaVersion: CINEMA_META_SCHEMA_VERSION,
+      updatedAt: Date.now(),
+    }
+    await saveCinemaMeta(updated)
+    return { status: 'ok', meta: updated }
+  }
+
+  return { status: 'not_found' }
 }

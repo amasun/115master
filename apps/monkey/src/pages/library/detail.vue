@@ -551,6 +551,7 @@ import {
   isSameFolderEpisodeGroup,
   loadCachedPosterThumbUrl,
   loadCustomFullCoverUrl,
+  needsCinemaMetaEnrichment,
   normalizeCollectionTags,
 } from '@/utils/mediaIndex'
 import DetailActorsRow from './components/detail/DetailActorsRow.vue'
@@ -992,15 +993,28 @@ watch(
   { immediate: true },
 )
 
+watch(
+  () => entry.value?.mediaKey,
+  () => {
+    if (entry.value && isCinema.value && needsCinemaMetaEnrichment(entry.value.meta))
+      void store.enrichCinemaMeta(entry.value.mediaKey)
+  },
+  { immediate: true },
+)
+
 onMounted(async () => {
   await store.init()
+  if (!entry.value)
+    return
   if (
-    entry.value
-    && entry.value.meta === null
+    entry.value.meta === null
     && (entry.value.kind === 'jav' || entry.value.kind === 'movie' || entry.value.kind === 'tv')
   ) {
     store.enqueueScrape(entry.value.mediaKey)
+    return
   }
+  if (isCinema.value && needsCinemaMetaEnrichment(entry.value.meta))
+    void store.enrichCinemaMeta(entry.value.mediaKey)
 })
 
 onUnmounted(() => {
@@ -1010,13 +1024,17 @@ onUnmounted(() => {
   cleanupThumb()
 })
 
+function getManualInputFallbackName(): string {
+  return activeFile.value?.name || entry.value?.files[0]?.name || ''
+}
+
 function toggleManualAv() {
   showManualAv.value = !showManualAv.value
   scrapeHint.value = ''
   if (showManualAv.value) {
     manualAvInput.value = isCinema.value
-      ? (entry.value?.meta?.title ?? '')
-      : (manualAvBinding.value || entry.value?.externalId || '')
+      ? (entry.value?.meta?.title || getManualInputFallbackName())
+      : (getManualInputFallbackName() || manualAvBinding.value || entry.value?.externalId || '')
   }
 }
 
@@ -1024,7 +1042,7 @@ async function handleRescrape() {
   scrapeHint.value = ''
   if (!isCinema.value && !entry.value?.externalId) {
     showManualAv.value = true
-    manualAvInput.value = manualAvBinding.value || ''
+    manualAvInput.value = getManualInputFallbackName() || manualAvBinding.value || ''
     scrapeHint.value = '未能自动识别番号，请手动输入番号进行匹配'
     return
   }

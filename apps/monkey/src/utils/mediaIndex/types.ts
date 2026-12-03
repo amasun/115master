@@ -81,6 +81,7 @@ export interface UnifiedMediaMeta {
   publisher?: string
   source: string
   detailUrl?: string
+  schemaVersion?: number
   updatedAt: number
 }
 

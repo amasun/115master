@@ -49,8 +49,11 @@ vi.mock('@115master/shared', () => ({
 }))
 
 const {
+  CINEMA_META_SCHEMA_VERSION,
   DEFAULT_TMDB_API_BASE,
   DEFAULT_TMDB_IMAGE_BASE,
+  enrichCinemaMetaByExternalId,
+  needsCinemaMetaEnrichment,
   normalizeTmdbImageUrl,
   resolveTmdbApiBase,
   scrapeCinemaMetaDetailed,
@@ -402,5 +405,120 @@ describe('cinemaScraper', () => {
     expect(htmlRes.status).toBe('ok')
     if (htmlRes.status === 'ok')
       expect(htmlRes.meta.countries).toEqual(['美国', '加拿大'])
+  })
+
+  it('新刮削元数据包含 schemaVersion，且 needsCinemaMetaEnrichment 识别待补全旧缓存', async () => {
+    mockSettings.tmdbApiKey = 'test_v3_key'
+    gmGetMock.mockImplementation(async (url: string) => {
+      if (url.includes('/search/movie'))
+        return jsonResponse({ results: [{ id: 438631, title: '沙丘' }] })
+      if (url.includes('/movie/438631')) {
+        return jsonResponse({
+          id: 438631,
+          title: '沙丘',
+          production_countries: [{ iso_3166_1: 'US', name: 'United States' }],
+          genres: [],
+          credits: { cast: [], crew: [] },
+        })
+      }
+      throw new Error(`unexpected url: ${url}`)
+    })
+
+    const scraped = await scrapeCinemaMetaDetailed({
+      mediaKey: 'movie:dune:2021',
+      filename: 'Dune.2021.mp4',
+    })
+    expect(scraped.status).toBe('ok')
+    if (scraped.status === 'ok') {
+      expect(scraped.meta.schemaVersion).toBe(CINEMA_META_SCHEMA_VERSION)
+      expect(needsCinemaMetaEnrichment(scraped.meta)).toBe(false)
+    }
+
+    expect(needsCinemaMetaEnrichment({
+      mediaKey: 'movie:dune:2021',
+      kind: 'movie',
+      externalId: 'tmdb:438631',
+      title: '沙丘',
+      directors: [],
+      actors: [],
+      genres: [],
+      source: 'TMDB',
+      updatedAt: 1,
+    })).toBe(true)
+
+    expect(needsCinemaMetaEnrichment({
+      mediaKey: 'jav:SSIS001',
+      kind: 'jav',
+      externalId: 'SSIS-001',
+      title: 'JAV',
+      directors: [],
+      actors: [],
+      genres: [],
+      source: 'javdb',
+      updatedAt: 1,
+    })).toBe(false)
+  })
+
+  it('enrichCinemaMetaByExternalId 跳过搜索直接按 externalId 补全 TMDB 与豆瓣国家字段', async () => {
+    mockSettings.tmdbApiKey = 'test_v3_key'
+    gmGetMock.mockImplementation(async (url: string) => {
+      if (url.includes('/search/'))
+        throw new Error('不应触发搜索接口')
+      if (url.includes('/movie/438631')) {
+        return jsonResponse({
+          id: 438631,
+          title: '沙丘',
+          production_countries: [{ iso_3166_1: 'US', name: 'United States' }],
+          genres: [],
+          credits: { cast: [], crew: [] },
+        })
+      }
+      if (url.includes('subject_abstract')) {
+        return jsonResponse({
+          r: 0,
+          subject: {
+            id: '1292052',
+            title: '肖申克的救赎',
+            region: '美国',
+          },
+        })
+      }
+      throw new Error(`unexpected url: ${url}`)
+    })
+
+    const tmdbRes = await enrichCinemaMetaByExternalId({
+      mediaKey: 'movie:dune:2021',
+      kind: 'movie',
+      externalId: 'tmdb:438631',
+      title: '沙丘',
+      directors: [],
+      actors: [],
+      genres: [],
+      source: 'TMDB',
+      updatedAt: 1,
+    })
+    expect(tmdbRes.status).toBe('ok')
+    if (tmdbRes.status === 'ok') {
+      expect(tmdbRes.meta.countries).toEqual(['美国'])
+      expect(tmdbRes.meta.schemaVersion).toBe(CINEMA_META_SCHEMA_VERSION)
+    }
+
+    const doubanRes = await enrichCinemaMetaByExternalId({
+      mediaKey: 'movie:shawshank:1994',
+      kind: 'movie',
+      externalId: 'douban:1292052',
+      title: '肖申克的救赎',
+      directors: [],
+      actors: [],
+      genres: [],
+      source: 'Douban',
+      updatedAt: 1,
+    })
+    expect(doubanRes.status).toBe('ok')
+    if (doubanRes.status === 'ok') {
+      expect(doubanRes.meta.countries).toEqual(['美国'])
+      expect(doubanRes.meta.schemaVersion).toBe(CINEMA_META_SCHEMA_VERSION)
+    }
+    expect(cacheSetMock).toHaveBeenCalledTimes(2)
   })
 })

@@ -38,6 +38,9 @@ describe('getNumber', () => {
   it('东京热系列', () => {
     expect(getAvNumber('Tokyo-Hot-n1234')).toBe('TOKYO-HOT-N1234')
     expect(getAvNumber('tokyo hot n1234')).toBe('TOKYO-HOT-N1234')
+    expect(getAvNumber('n0734_rei_kawashima_to_na.mp4')).toBe('N0734')
+    expect(getAvNumber('k0123_sample.mp4')).toBe('K0123')
+    expect(getAvNumber('Tokyo Hot n0734 東京熱絶...')).toBe('TOKYO-HOT-N0734')
   })
 
   it('一本道系列 or Pacopacomama or 10musume系列', () => {

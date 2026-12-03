@@ -93,6 +93,10 @@ const AV_NUMBER_PATTERNS: AvNumberPattern[] = [
     format: match => `TOKYO-HOT-${match[1]!.toUpperCase()}${match[2]}`,
   },
   {
+    pattern: /(?<![a-z0-9])([nk][01]\d{3})(?![a-z0-9])/i,
+    format: match => match[1]!.toUpperCase(),
+  },
+  {
     pattern: /(?<![a-z0-9])([a-z]{1,6}\d{1,2})-(\d{3})(?![a-z0-9])/i,
     format: match => `${match[1]!.toUpperCase()}-${match[2]}`,
   },

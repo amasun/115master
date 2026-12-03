@@ -93,7 +93,7 @@ const MobileSider = defineComponent({
                 onClick={triggerCreateCustomSection}
                 title="新建自定义栏目"
               >
-                <Icon class="text-lg" name={I.ADD_LINK} />
+                <Icon class="text-lg" name={I.PLUS} />
                 <span>新建栏目</span>
               </Button>
               <Button

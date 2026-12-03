@@ -461,4 +461,20 @@ describe('libraryAggregator auto collection', () => {
     const resB = index.query(baseFilter, { excludeKeys: new Set(['jav:SSIS003']) })
     expect(resB.map(e => e.mediaKey)).toEqual(['jav:SSIS002', 'jav:SSIS001'])
   })
+
+  it('extracts standalone Tokyo-Hot n0734 from filename or folder name when avNumber is null', () => {
+    const videos = [
+      makeVideo({ fid: 'th1', cid: 'd-th1', name: 'n0734_rei_kawashima_to_na.mp4', avNumber: null }),
+      makeVideo({ fid: 'th2', cid: 'd-th2', name: 'video.mp4', avNumber: null }),
+    ]
+
+    const entries = aggregateLibraryEntries(videos, new Map(), {}, {
+      folderNameLookup: cid => (cid === 'd-th2' ? 'Tokyo Hot n0734 東京熱絶' : undefined),
+    })
+
+    expect(entries).toHaveLength(1)
+    expect(entries[0]?.mediaKey).toBe('jav:N734')
+    expect(entries[0]?.kind).toBe('jav')
+    expect(entries[0]?.files).toHaveLength(2)
+  })
 })
