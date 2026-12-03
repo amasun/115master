@@ -1,4 +1,5 @@
-import type { LibraryEntry, LibraryView, UncensoredKind } from '@/utils/mediaIndex'
+import type { AutoTagId, LibraryEntry, LibraryView, UncensoredKind } from '@/utils/mediaIndex'
+import { getAutoTagLabel } from '@/utils/mediaIndex/autoTags'
 
 /** 解析详情页面包屑末尾显示标题（院线影视/合集优先片名，避免显示 tmdb/douban 原始 ID） */
 export function resolveDetailBreadcrumbLabel(
@@ -11,7 +12,7 @@ export function resolveDetailBreadcrumbLabel(
   return entry.externalId || entry.meta?.title || entry.files[0]?.name || '作品详情'
 }
 
-export type BreadcrumbScopeKey = 'view' | 'driveLabel' | 'actor' | 'genre' | 'director' | 'publisher' | 'uncensoredKind'
+export type BreadcrumbScopeKey = 'view' | 'driveLabel' | 'autoTag' | 'actor' | 'genre' | 'director' | 'publisher' | 'uncensoredKind'
 
 export type BreadcrumbTarget
   = | { kind: 'root' }
@@ -38,6 +39,7 @@ export interface LibraryBreadcrumbContext {
   uncensoredKind?: UncensoredKind
   driveLabelId?: string
   driveLabelName?: string
+  autoTag?: AutoTagId
   detailLabel?: string
   count?: number
 }
@@ -138,6 +140,18 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
       key: `driveLabel:${ctx.driveLabelId}`,
       label,
       title: `标签：${label}`,
+      current: false,
+      target: { kind: 'scope', keep: [...kept] },
+    })
+  }
+
+  if (ctx.autoTag) {
+    const label = getAutoTagLabel(ctx.autoTag)
+    kept.push('autoTag')
+    items.push({
+      key: `autoTag:${ctx.autoTag}`,
+      label,
+      title: `智能标签：${label}`,
       current: false,
       target: { kind: 'scope', keep: [...kept] },
     })

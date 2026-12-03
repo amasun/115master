@@ -1,3 +1,4 @@
+import type { AutoTagCategory, AutoTagFacetCount, AutoTagId } from './autoTags'
 import type {
   IndexedVideo,
   IndexedVideoLabel,
@@ -7,6 +8,9 @@ import type {
 import type { CustomScrapeMode } from '@/utils/userSettings'
 
 export type {
+  AutoTagCategory,
+  AutoTagFacetCount,
+  AutoTagId,
   IndexedVideo,
   IndexedVideoLabel,
   IndexProgress,
@@ -66,6 +70,7 @@ export interface UnifiedMediaMeta {
   previews?: MediaPreview[]
   releaseDate?: string
   year?: number
+  countries?: string[]
   duration?: number
   rating?: number
   ratingCount?: number
@@ -119,6 +124,7 @@ export interface LibraryFilterState {
   publisher?: string
   year?: number
   driveLabel?: string
+  autoTag?: AutoTagId
   scrapeStatus: LibraryScrapeFilter
   onlyStarred: boolean
   onlyMarked: boolean

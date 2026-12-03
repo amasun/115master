@@ -280,19 +280,23 @@ const visibleActorCount = computed(() =>
   store.libraryIndex.actorStats.filter(actor => !store.isActorHidden(actor.key)).length,
 )
 const isTagsActive = computed(() =>
-  store.tagRailOpen || route.name === 'library-tags' || Boolean(store.filter.driveLabel),
+  store.tagRailOpen
+  || route.name === 'library-tags'
+  || Boolean(store.filter.driveLabel)
+  || Boolean(store.filter.autoTag),
 )
-const tagCount = computed(() =>
-  tagStore.tags.length > 0 ? tagStore.tags.length : store.libraryIndex.driveLabels.length,
-)
+const tagCount = computed(() => {
+  const officialCount = tagStore.tags.length > 0 ? tagStore.tags.length : store.libraryIndex.driveLabels.length
+  return officialCount + store.libraryIndex.autoTags.length
+})
 const isAllWorksActive = computed(() =>
-  isWallRoute.value && !store.tagRailOpen && store.filter.view === 'all' && !store.filter.actor && !store.filter.genre && !store.filter.publisher && !store.filter.uncensoredKind && !store.filter.driveLabel,
+  isWallRoute.value && !store.tagRailOpen && store.filter.view === 'all' && !store.filter.actor && !store.filter.genre && !store.filter.publisher && !store.filter.uncensoredKind && !store.filter.driveLabel && !store.filter.autoTag,
 )
 const isCinemaActive = computed(() =>
-  isWallRoute.value && store.filter.view === 'cinema' && !store.filter.actor && !store.filter.genre && !store.filter.publisher && !store.filter.uncensoredKind && !store.filter.driveLabel,
+  isWallRoute.value && store.filter.view === 'cinema' && !store.filter.actor && !store.filter.genre && !store.filter.publisher && !store.filter.uncensoredKind && !store.filter.driveLabel && !store.filter.autoTag,
 )
 function isSectionActive(sectionId: string): boolean {
-  return isWallRoute.value && store.filter.view === `section:${sectionId}` && !store.filter.actor && !store.filter.genre && !store.filter.publisher && !store.filter.uncensoredKind && !store.filter.driveLabel
+  return isWallRoute.value && store.filter.view === `section:${sectionId}` && !store.filter.actor && !store.filter.genre && !store.filter.publisher && !store.filter.uncensoredKind && !store.filter.driveLabel && !store.filter.autoTag
 }
 function scrapeModeLabel(mode: CustomScrapeMode): string {
   if (mode === 'jav')
@@ -442,11 +446,13 @@ function selectAllWorks() {
   store.selectPublisher(undefined)
   store.selectUncensoredKind(undefined)
   store.selectDriveLabel(undefined)
+  store.selectAutoTag(undefined)
   ensureLibraryWall('all')
 }
 
 function selectView(view: LibraryView) {
   store.selectDriveLabel(undefined)
+  store.selectAutoTag(undefined)
   ensureLibraryWall(view)
 }
 
@@ -462,7 +468,6 @@ function toggleTagRail() {
     return
   }
   store.selectActor(undefined)
-  store.selectGenre(undefined)
   if (route.name !== 'library' || route.query.tags !== '1' || route.query.view) {
     if (route.name !== 'library')
       store.scrollTop = 0

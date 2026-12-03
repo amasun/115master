@@ -124,6 +124,8 @@ interface TmdbDetailResponse {
   runtime?: number
   episode_run_time?: number[]
   vote_average?: number
+  production_countries?: Array<{ iso_3166_1?: string, name?: string }>
+  origin_country?: string[]
   genres?: Array<{ name?: string }>
   credits?: {
     cast?: Array<{
@@ -136,6 +138,84 @@ interface TmdbDetailResponse {
       job?: string
     }>
   }
+}
+
+const regionDisplayNames = (() => {
+  try {
+    return new Intl.DisplayNames(['zh-CN'], { type: 'region' })
+  }
+  catch {
+    return null
+  }
+})()
+
+const COUNTRY_NAME_ALIASES: Record<string, string> = {
+  中国香港特别行政区: '中国香港',
+  中国澳门特别行政区: '中国澳门',
+  台湾: '中国台湾',
+}
+
+function normalizeCountryName(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed)
+    return ''
+  return COUNTRY_NAME_ALIASES[trimmed] ?? trimmed
+}
+
+function resolveIsoCountryName(code?: string, fallbackName?: string): string {
+  const iso = code?.trim().toUpperCase()
+  if (iso && /^[A-Z]{2}$/.test(iso) && regionDisplayNames) {
+    try {
+      const localized = regionDisplayNames.of(iso)
+      if (localized && localized.toUpperCase() !== iso)
+        return normalizeCountryName(localized)
+    }
+    catch {
+      // 忽略无效地区码，回退原始名称
+    }
+  }
+  return normalizeCountryName(fallbackName || iso || '')
+}
+
+function extractTmdbCountries(detail?: TmdbDetailResponse): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  const push = (name: string) => {
+    if (!name || seen.has(name))
+      return
+    seen.add(name)
+    result.push(name)
+  }
+
+  for (const item of detail?.production_countries ?? [])
+    push(resolveIsoCountryName(item.iso_3166_1, item.name))
+
+  if (result.length === 0) {
+    for (const code of detail?.origin_country ?? [])
+      push(resolveIsoCountryName(code))
+  }
+
+  return result
+}
+
+function parseDoubanCountries(raw?: string): string[] {
+  if (!raw)
+    return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const part of raw.split(/[/／,，、]+/)) {
+    const normalized = normalizeCountryName(part)
+    if (!normalized || seen.has(normalized))
+      continue
+    seen.add(normalized)
+    result.push(normalized)
+  }
+  return result
+}
+
+function extractDoubanHtmlCountries(html: string): string[] {
+  const match = html.match(/<span[^>]*class=["']pl["'][^>]*>\s*制片国家\/地区\s*[:：]\s*<\/span>\s*([^<\n]+)/i)
+  return parseDoubanCountries(match?.[1])
 }
 
 function isTmdbBearerToken(key: string): boolean {
@@ -259,6 +339,7 @@ async function scrapeFromTmdb(params: {
 
   const duration = detail?.runtime ?? detail?.episode_run_time?.[0]
   const rawRating = detail?.vote_average ?? candidate.vote_average
+  const countries = extractTmdbCountries(detail)
 
   const meta: UnifiedMediaMeta = {
     mediaKey,
@@ -272,6 +353,7 @@ async function scrapeFromTmdb(params: {
     backdropUrl,
     releaseDate: releaseDate || undefined,
     year: parsedYear && Number.isFinite(parsedYear) ? parsedYear : year,
+    ...(countries.length > 0 ? { countries } : {}),
     ...(duration && duration > 0 ? { duration } : {}),
     ...(rawRating && rawRating > 0 ? { rating: Math.round(rawRating * 10) / 10 } : {}),
     directors,
@@ -306,6 +388,7 @@ interface DoubanAbstractSubject {
   actors?: string[]
   duration?: string
   types?: string[]
+  region?: string
   release_year?: string
   short_comment?: {
     content?: string
@@ -417,9 +500,10 @@ async function scrapeFromDouban(params: {
   }
 
   let ld: DoubanLdJson | null = null
+  let htmlCountries: string[] = []
   const missingCoreFromAbstract = !abstractSubject
     || (!abstractSubject.directors?.length && !abstractSubject.actors?.length && !abstractSubject.types?.length)
-  if (missingCoreFromAbstract) {
+  if (missingCoreFromAbstract || !abstractSubject?.region) {
     try {
       const detailRes = await gm.get(detailUrl, {
         headers: { Referer: 'https://movie.douban.com/' },
@@ -427,6 +511,7 @@ async function scrapeFromDouban(params: {
       })
       if (detailRes.status === 200) {
         const html = await detailRes.text()
+        htmlCountries = extractDoubanHtmlCountries(html)
         const ldMatch = html.match(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/i)
         if (ldMatch?.[1])
           ld = JSON.parse(ldMatch[1].trim()) as DoubanLdJson
@@ -468,6 +553,8 @@ async function scrapeFromDouban(params: {
 
   const resolvedTitle = cleanDoubanTitle(abstractSubject?.title || ld?.name || matched.title!)
     || matched.title!.trim()
+  const regionCountries = parseDoubanCountries(abstractSubject?.region)
+  const countries = regionCountries.length > 0 ? regionCountries : htmlCountries
 
   const meta: UnifiedMediaMeta = {
     mediaKey,
@@ -481,6 +568,7 @@ async function scrapeFromDouban(params: {
     posterUrl,
     releaseDate,
     year: parsedYear && Number.isFinite(parsedYear) ? parsedYear : undefined,
+    ...(countries.length > 0 ? { countries } : {}),
     ...(duration ? { duration } : {}),
     ...(Number.isFinite(ratingNum) && ratingNum > 0 ? { rating: ratingNum } : {}),
     directors,

@@ -249,4 +249,22 @@ describe('buildLibraryBreadcrumbs', () => {
       files: [{ name: 'SSIS-001.mp4' } as never],
     })).toBe('SSIS-001')
   })
+
+  it('builds breadcrumb for autoTag filter', () => {
+    expect(buildLibraryBreadcrumbs({
+      routeName: 'library',
+      view: 'all',
+      autoTag: 'subtitle_zh',
+      count: 15,
+    })).toEqual([
+      { key: 'root', label: '番号影视', current: false, target: { kind: 'root' } },
+      {
+        key: 'autoTag:subtitle_zh',
+        label: '中文字幕',
+        title: '智能标签：中文字幕',
+        current: true,
+        count: 15,
+      },
+    ])
+  })
 })

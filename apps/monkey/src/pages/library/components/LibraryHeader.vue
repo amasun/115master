@@ -336,6 +336,7 @@ function handleBreadcrumbClick(item: LibraryBreadcrumbItem) {
   const scopeChanged = (
     (!keep.has('view') && store.filter.view !== 'all')
     || (!keep.has('driveLabel') && Boolean(store.filter.driveLabel))
+    || (!keep.has('autoTag') && Boolean(store.filter.autoTag))
     || (!keep.has('actor') && Boolean(store.filter.actor))
     || (!keep.has('genre') && Boolean(store.filter.genre))
     || (!keep.has('director') && Boolean(store.filter.director))
@@ -347,6 +348,8 @@ function handleBreadcrumbClick(item: LibraryBreadcrumbItem) {
     store.setView('all')
   if (!keep.has('driveLabel'))
     store.selectDriveLabel(undefined)
+  if (!keep.has('autoTag'))
+    store.selectAutoTag(undefined)
   if (!keep.has('actor'))
     store.selectActor(undefined)
   if (!keep.has('genre'))
@@ -426,6 +429,7 @@ const breadcrumbs = computed(() =>
     uncensoredKind: store.filter.uncensoredKind,
     driveLabelId: store.filter.driveLabel,
     driveLabelName: activeDriveLabelName.value,
+    autoTag: store.filter.autoTag,
     detailLabel: detailLabel.value,
     count: headerCount.value,
   }),
@@ -442,6 +446,8 @@ const subFilterCount = computed(() => {
   if (store.filter.publisher)
     count += 1
   if (store.filter.driveLabel)
+    count += 1
+  if (store.filter.autoTag)
     count += 1
   if (store.filter.scrapeStatus !== 'all')
     count += 1
@@ -464,6 +470,7 @@ const hasActiveFilter = computed(() =>
     || store.filter.actor
     || store.filter.genre
     || store.filter.driveLabel
+    || store.filter.autoTag
     || (store.filter.view !== 'all' && store.filter.view !== 'cinema')
     || subFilterCount.value > 0,
   ),

@@ -1,6 +1,8 @@
 import type { LibraryQueryOptions } from './libraryEntrySorting'
 import type {
   ActorFacetStat,
+  AutoTagFacetCount,
+  AutoTagId,
   CollectionCustomMeta,
   DriveLabelFacetCount,
   FacetCount,
@@ -17,6 +19,7 @@ import type { ActorWorksCacheEntry } from '@/utils/superSearch'
 import { CANONICAL_ACTOR_ALIAS_GROUPS } from '@/utils/actorAliases'
 import { cleanActorName, extractActorNameVariants, normalizeActressName } from '@/utils/actressNameMatcher'
 import { normalizeAvNumber } from '@/utils/jav/jav'
+import { AUTO_TAG_DEFINITIONS, detectEntryAutoTags } from './autoTags'
 import { isEpisodicSeriesFilename, parseCinemaTitle } from './cinemaTitleParser'
 import { detectEntryUncensoredKind, isLtxFileName } from './deduplicator'
 import { isAdLibraryEntry } from './junkScanner'
@@ -54,6 +57,7 @@ export interface LibraryIndex {
   byPublisher: Map<string, Set<string>>
   byUncensored: Map<UncensoredKind, Set<string>>
   byDriveLabel: Map<string, Set<string>>
+  byAutoTag: Map<AutoTagId, Set<string>>
   actors: FacetCount[]
   actorStats: ActorFacetStat[]
   genres: FacetCount[]
@@ -61,6 +65,7 @@ export interface LibraryIndex {
   directors: FacetCount[]
   publishers: FacetCount[]
   driveLabels: DriveLabelFacetCount[]
+  autoTags: AutoTagFacetCount[]
   query: (filter: LibraryFilterState, options?: LibraryQueryOptions) => LibraryEntry[]
 }
 
@@ -512,6 +517,7 @@ export function buildLibraryIndex(
   const byPublisher = new Map<string, Set<string>>()
   const byUncensored = new Map<UncensoredKind, Set<string>>()
   const byDriveLabel = new Map<string, Set<string>>()
+  const byAutoTag = new Map<AutoTagId, Set<string>>()
   const driveLabelMeta = new Map<string, { id: string, name: string, color?: string }>()
 
   entries.forEach((entry) => {
@@ -540,6 +546,8 @@ export function buildLibraryIndex(
 
     if (entry.uncensoredKind)
       addToIndex(byUncensored, entry.uncensoredKind, entry.mediaKey)
+
+    detectEntryAutoTags(entry).forEach(tagId => addToIndex(byAutoTag, tagId, entry.mediaKey))
 
     if (!entry.meta)
       return
@@ -691,6 +699,13 @@ export function buildLibraryIndex(
     })
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
 
+  const autoTags: AutoTagFacetCount[] = AUTO_TAG_DEFINITIONS.reduce<AutoTagFacetCount[]>((acc, def) => {
+    const count = byAutoTag.get(def.id)?.size ?? 0
+    if (count > 0)
+      acc.push({ ...def, count })
+    return acc
+  }, [])
+
   const QUERY_CACHE_LIMIT = 32
   const queryCache = new Map<string, LibraryEntry[]>()
   const excludeKeyIds = new WeakMap<ReadonlySet<string>, number>()
@@ -719,6 +734,7 @@ export function buildLibraryIndex(
       filter.publisher ?? '',
       filter.year ?? '',
       filter.driveLabel ?? '',
+      filter.autoTag ?? '',
       filter.scrapeStatus,
       filter.onlyStarred,
       filter.onlyMarked,
@@ -759,6 +775,8 @@ export function buildLibraryIndex(
       facetSets.push(byYear.get(filter.year))
     if (filter.driveLabel)
       facetSets.push(byDriveLabel.get(filter.driveLabel))
+    if (filter.autoTag)
+      facetSets.push(byAutoTag.get(filter.autoTag))
     if (filter.uncensoredKind)
       facetSets.push(byUncensored.get(filter.uncensoredKind))
     if (filter.onlyLtx)
@@ -825,6 +843,7 @@ export function buildLibraryIndex(
     byPublisher,
     byUncensored,
     byDriveLabel,
+    byAutoTag,
     actors,
     actorStats,
     genres,
@@ -832,6 +851,7 @@ export function buildLibraryIndex(
     directors,
     publishers,
     driveLabels,
+    autoTags,
     query,
   }
 }

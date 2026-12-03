@@ -1,7 +1,14 @@
+import type { GenreGroup } from '../genreGroups'
 import type { Tag } from '@/store/tagList'
-import type { DriveLabelFacetCount } from '@/utils/mediaIndex'
+import type { AutoTagFacetCount, DriveLabelFacetCount } from '@/utils/mediaIndex'
 import { describe, expect, it } from 'vitest'
-import { filterTagRailItems, mergeTagRailItems, resolveDriveLabelName } from '../tagRail'
+import {
+  filterAutoTagFacets,
+  filterGenreGroups,
+  filterTagRailItems,
+  mergeTagRailItems,
+  resolveDriveLabelName,
+} from '../tagRail'
 
 const BLANK = 'blank'
 
@@ -55,5 +62,63 @@ describe('tagRail helpers', () => {
     expect(resolveDriveLabelName('t1', [{ id: 't1', name: '新名称', color: BLANK, sort: 0 }], libraryLabels)).toBe('新名称')
     expect(resolveDriveLabelName('t4', driveTags, libraryLabels)).toBe('仅索引标签')
     expect(resolveDriveLabelName('unknown-id', driveTags, libraryLabels)).toBe('unknown-id')
+  })
+
+  it('filters auto tag facets by label, category, description, or keywords', () => {
+    const facets: AutoTagFacetCount[] = [
+      {
+        id: 'subtitle_zh',
+        label: '中文字幕',
+        category: 'quality',
+        categoryLabel: '画质与字幕',
+        dotClass: 'bg-emerald-400',
+        description: '文件名含中字/-C标记',
+        keywords: ['chs', 'cht'],
+        count: 8,
+      },
+      {
+        id: 'res_4k',
+        label: '4K 超清',
+        category: 'quality',
+        categoryLabel: '画质与字幕',
+        dotClass: 'bg-violet-400',
+        description: '4K / 2160P',
+        keywords: ['uhd'],
+        count: 3,
+      },
+    ]
+
+    expect(filterAutoTagFacets(facets, '')).toHaveLength(2)
+    expect(filterAutoTagFacets(facets, 'chs').map(f => f.id)).toEqual(['subtitle_zh'])
+    expect(filterAutoTagFacets(facets, '2160p').map(f => f.id)).toEqual(['res_4k'])
+  })
+
+  it('filters genre groups by group label or item name', () => {
+    const groups: GenreGroup[] = [
+      {
+        key: 'outfit',
+        label: '服装',
+        items: [
+          { name: '黑丝', count: 5 },
+          { name: '制服', count: 3 },
+        ],
+      },
+      {
+        key: 'role',
+        label: '角色',
+        items: [
+          { name: '女教师', count: 4 },
+        ],
+      },
+    ]
+
+    expect(filterGenreGroups(groups, '服装')).toEqual([groups[0]])
+    expect(filterGenreGroups(groups, '丝')).toEqual([
+      {
+        key: 'outfit',
+        label: '服装',
+        items: [{ name: '黑丝', count: 5 }],
+      },
+    ])
   })
 })

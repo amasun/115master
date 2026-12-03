@@ -3,6 +3,7 @@ import type { MarkerDoc } from '@/utils/markers/types'
 import type {
   AdVideoDetectOptions,
   AdVideoMatchMode,
+  AutoTagId,
   CollectionCustomMeta,
   DuplicateGroup,
   IndexedVideo,
@@ -95,6 +96,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     publisher: undefined,
     year: undefined,
     driveLabel: undefined,
+    autoTag: undefined,
     scrapeStatus: 'all',
     onlyStarred: false,
     onlyMarked: false,
@@ -548,6 +550,10 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     filter.driveLabel = !labelId || filter.driveLabel === labelId ? undefined : labelId
   }
 
+  function selectAutoTag(tagId?: AutoTagId) {
+    filter.autoTag = !tagId || filter.autoTag === tagId ? undefined : tagId
+  }
+
   function selectUncensoredKind(kind?: UncensoredKind) {
     filter.uncensoredKind = !kind || filter.uncensoredKind === kind ? undefined : kind
   }
@@ -590,6 +596,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     filter.publisher = undefined
     filter.year = undefined
     filter.driveLabel = undefined
+    filter.autoTag = undefined
     filter.scrapeStatus = 'all'
     filter.onlyStarred = false
     filter.onlyMarked = false
@@ -913,6 +920,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     selectGenre,
     selectPublisher,
     selectDriveLabel,
+    selectAutoTag,
     selectUncensoredKind,
     setTagRailOpen,
     toggleTagRail,

@@ -443,9 +443,9 @@ export async function persistPosterThumb(mediaKey: string, original: Blob): Prom
   const compressed = await runThumbCompress(
     () =>
       imageUtil.compress(original, {
-        maxWidth: 480,
-        maxHeight: 480,
-        quality: 0.75,
+        maxWidth: 960,
+        maxHeight: 960,
+        quality: 0.85,
         type: 'image/webp',
       }).catch(() => original),
     { yieldWhenWaited: true },

@@ -205,7 +205,7 @@
 
           <!-- 主封面与核心元数据 -->
           <div class="flex flex-col gap-6 md:flex-row md:items-stretch lg:gap-8">
-            <!-- 主封面（自定义封面优先，否则 WebP 缩略图瞬时占位 + 高清原图异步升级） -->
+            <!-- 主封面（自定义高清封面优先，否则直接复用海报墙 WebP 缓存图） -->
             <div
               class="group bg-base-300/70 relative shrink-0 overflow-hidden rounded-2xl shadow-lg"
               :class="isCinema ? 'aspect-[2/3] h-[340px] w-auto self-start sm:h-[380px] md:h-[400px]' : 'aspect-[3/2] w-full self-start md:h-[320px] md:w-auto lg:h-[400px]'"
@@ -216,31 +216,20 @@
                 :alt="displayTitle"
                 class="relative z-1 size-full object-cover"
               >
-              <template v-else>
-                <img
-                  v-if="thumbUrl"
-                  :src="thumbUrl"
-                  :alt="displayTitle"
-                  class="absolute inset-0 size-full object-cover"
-                >
-                <Image
-                  v-if="coverLoader"
-                  :src="entry.meta?.coverUrl || thumbUrl || ''"
-                  :alt="displayTitle"
-                  :loader="coverLoader"
-                  :fallback="coverFallback"
-                  class="relative z-1 size-full"
-                  fit="cover"
-                />
-                <div
-                  v-else-if="!thumbUrl"
-                  class="text-base-content/35 flex size-full flex-col items-center justify-center gap-2"
-                >
-                  <Icon :name="isCollection ? I.FOLDER_OPEN : I.LIBRARY" class="text-4xl" />
-                  <span v-if="isCollection" class="text-primary text-xs font-medium">合集 · {{ entry.files.length }} 个视频</span>
-                  <span v-else-if="entry.externalId" class="font-mono text-xs">{{ entry.externalId }}</span>
-                </div>
-              </template>
+              <img
+                v-else-if="thumbUrl"
+                :src="thumbUrl"
+                :alt="displayTitle"
+                class="relative z-1 size-full object-cover"
+              >
+              <div
+                v-else
+                class="text-base-content/35 flex size-full flex-col items-center justify-center gap-2"
+              >
+                <Icon :name="isCollection ? I.FOLDER_OPEN : I.LIBRARY" class="text-4xl" />
+                <span v-if="isCollection" class="text-primary text-xs font-medium">合集 · {{ entry.files.length }} 个视频</span>
+                <span v-else-if="entry.externalId" class="font-mono text-xs">{{ entry.externalId }}</span>
+              </div>
               <button
                 type="button"
                 title="更换封面"
@@ -392,6 +381,10 @@
                     <Icon :name="I.CALENDAR" class="text-base-content/50 text-base" />
                     <span>{{ entry.meta.releaseDate }}</span>
                   </span>
+                  <span v-if="countriesDisplay" class="flex items-center gap-1.5" title="制片国家/地区">
+                    <Icon :name="I.GLOBE" class="text-base-content/50 text-base" />
+                    <span>{{ countriesDisplay }}</span>
+                  </span>
                   <span v-if="durationDisplay" class="flex items-center gap-1.5">
                     <Icon :name="I.HISTORY" class="text-base-content/50 text-base" />
                     <span>{{ durationDisplay }}</span>
@@ -539,10 +532,10 @@
 <script setup lang="ts">
 import type { IconValue } from '@/icons'
 import type { LibraryFileItem, PosterThumbResource, UncensoredKind } from '@/utils/mediaIndex'
-import { Button, Empty, Image } from '@115master/ui'
+import { Button, Empty } from '@115master/ui'
 import { format } from '@115master/utils'
 import { useTitle } from '@vueuse/core'
-import { computed, h, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
@@ -551,7 +544,6 @@ import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
-import { createGMImageFallbackLoader } from '@/utils/imageLoader'
 import {
   dedupeEntryDisplayTags,
   getCoverCandidates,
@@ -783,17 +775,16 @@ const durationDisplay = computed(() => {
   return ''
 })
 
+const countriesDisplay = computed(() => {
+  if (entry.value?.kind !== 'movie' && entry.value?.kind !== 'tv')
+    return ''
+  const list = entry.value?.meta?.countries?.filter(Boolean)
+  return list?.length ? list.join(' / ') : ''
+})
+
 useTitle(computed(() => `${displayTitle.value} · 影视库`))
 
 const coverCandidates = computed(() => getCoverCandidates(entry.value?.meta))
-
-const coverLoader = computed(() => {
-  if (coverCandidates.value.length === 0)
-    return undefined
-  return createGMImageFallbackLoader(coverCandidates.value, {
-    transform: { maxWidth: 1440, maxHeight: 1440 },
-  })
-})
 
 const heroImageSrc = computed(() => customCoverUrl.value || thumbUrl.value || entry.value?.meta?.coverUrl || '')
 
@@ -915,17 +906,6 @@ const heroSettingsMenuGroups = computed<HeroSettingsMenuItem[][]>(() => {
 
   return [primaryGroup, secondaryGroup]
 })
-
-function coverFallback() {
-  if (thumbUrl.value) {
-    return h('img', {
-      src: thumbUrl.value,
-      alt: displayTitle.value,
-      class: 'size-full object-cover',
-    })
-  }
-  return h('div', { class: 'size-full bg-base-300/40' })
-}
 
 function cleanupCustomCover() {
   customCoverResource?.dispose()

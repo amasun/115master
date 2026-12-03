@@ -287,4 +287,120 @@ describe('cinemaScraper', () => {
     expect(result.status).toBe('network_error')
     expect(cacheSetMock).not.toHaveBeenCalled()
   })
+
+  it('提取 TMDB production_countries 与 origin_country 为中文国家/地区', async () => {
+    mockSettings.tmdbApiKey = 'test_v3_key'
+
+    gmGetMock.mockImplementation(async (url: string) => {
+      if (url.includes('/search/movie'))
+        return jsonResponse({ results: [{ id: 438631, title: '沙丘' }] })
+      if (url.includes('/movie/438631')) {
+        return jsonResponse({
+          id: 438631,
+          title: '沙丘',
+          production_countries: [
+            { iso_3166_1: 'US', name: 'United States of America' },
+            { iso_3166_1: 'GB', name: 'United Kingdom' },
+          ],
+          genres: [],
+          credits: { cast: [], crew: [] },
+        })
+      }
+      if (url.includes('/search/tv'))
+        return jsonResponse({ results: [{ id: 100, name: '孤独的美食家' }] })
+      if (url.includes('/tv/100')) {
+        return jsonResponse({
+          id: 100,
+          name: '孤独的美食家',
+          origin_country: ['JP'],
+          genres: [],
+          credits: { cast: [], crew: [] },
+        })
+      }
+      throw new Error(`unexpected url: ${url}`)
+    })
+
+    const movieRes = await scrapeCinemaMetaDetailed({
+      mediaKey: 'movie:dune:2021',
+      filename: 'Dune.2021.mp4',
+    })
+    expect(movieRes.status).toBe('ok')
+    if (movieRes.status === 'ok')
+      expect(movieRes.meta.countries).toEqual(['美国', '英国'])
+
+    const tvRes = await scrapeCinemaMetaDetailed({
+      mediaKey: 'tv:kodoku',
+      filename: '孤独的美食家.S01E01.mp4',
+    })
+    expect(tvRes.status).toBe('ok')
+    if (tvRes.status === 'ok')
+      expect(tvRes.meta.countries).toEqual(['日本'])
+  })
+
+  it('从豆瓣 abstract.region 与详情 HTML 兜底解析制片国家/地区', async () => {
+    mockSettings.tmdbApiKey = ''
+
+    gmGetMock.mockImplementation(async (url: string) => {
+      if (url.includes('115masterfusion-tmdb-img.xyzpark.com'))
+        return jsonResponse({ results: [] })
+      if (url.includes('subject_suggest'))
+        return jsonResponse([{ id: '1292052', title: '肖申克的救赎', year: '1994' }])
+      if (url.includes('subject_abstract')) {
+        return jsonResponse({
+          r: 0,
+          subject: {
+            id: '1292052',
+            title: '肖申克的救赎',
+            directors: ['弗兰克·德拉邦特'],
+            actors: ['蒂姆·罗宾斯'],
+            types: ['剧情'],
+            region: '美国 / 英国',
+          },
+        })
+      }
+      throw new Error(`unexpected url: ${url}`)
+    })
+
+    const abstractRes = await scrapeCinemaMetaDetailed({
+      mediaKey: 'movie:shawshank:1994',
+      filename: '肖申克的救赎.1994.mp4',
+    })
+    expect(abstractRes.status).toBe('ok')
+    if (abstractRes.status === 'ok')
+      expect(abstractRes.meta.countries).toEqual(['美国', '英国'])
+
+    gmGetMock.mockImplementation(async (url: string) => {
+      if (url.includes('115masterfusion-tmdb-img.xyzpark.com'))
+        return jsonResponse({ results: [] })
+      if (url.includes('subject_suggest'))
+        return jsonResponse([{ id: '25662329', title: '疯狂动物城', year: '2016' }])
+      if (url.includes('subject_abstract')) {
+        return jsonResponse({
+          r: 0,
+          subject: {
+            id: '25662329',
+            title: '疯狂动物城',
+            directors: ['拜伦·霍华德'],
+            actors: ['金妮弗·古德温'],
+            types: ['动画'],
+          },
+        })
+      }
+      if (url.includes('movie.douban.com/subject/25662329/')) {
+        return {
+          status: 200,
+          text: async () => '<div id="info"><span class="pl">制片国家/地区:</span> 美国 / 加拿大<br/></div>',
+        }
+      }
+      throw new Error(`unexpected url: ${url}`)
+    })
+
+    const htmlRes = await scrapeCinemaMetaDetailed({
+      mediaKey: 'movie:zootopia:2016',
+      filename: '疯狂动物城.2016.mp4',
+    })
+    expect(htmlRes.status).toBe('ok')
+    if (htmlRes.status === 'ok')
+      expect(htmlRes.meta.countries).toEqual(['美国', '加拿大'])
+  })
 })

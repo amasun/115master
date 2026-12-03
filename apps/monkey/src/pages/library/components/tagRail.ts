@@ -1,7 +1,9 @@
+import type { GenreGroup } from './genreGroups'
 import type { Tag } from '@/store/tagList'
-import type { DriveLabelFacetCount } from '@/utils/mediaIndex'
+import type { AutoTagFacetCount, DriveLabelFacetCount } from '@/utils/mediaIndex'
 
 export type TagRailMode = 'filter' | 'manage'
+export type TagRailTab = 'all' | 'official' | 'auto'
 
 export interface TagRailItem {
   id: string
@@ -101,4 +103,53 @@ export function resolveDriveLabelName(
   return driveTags.find(tag => tag.id === labelId)?.name
     ?? libraryLabels.find(label => label.id === labelId)?.name
     ?? labelId
+}
+
+/**
+ * 按搜索关键词过滤智能特征标签。
+ */
+export function filterAutoTagFacets(
+  facets: AutoTagFacetCount[],
+  keyword: string,
+): AutoTagFacetCount[] {
+  const kw = keyword.trim().toLowerCase()
+  if (!kw)
+    return facets
+  return facets.filter((item) => {
+    if (item.label.toLowerCase().includes(kw))
+      return true
+    if (item.categoryLabel.toLowerCase().includes(kw))
+      return true
+    if (item.description.toLowerCase().includes(kw))
+      return true
+    return item.keywords.some(k => k.toLowerCase().includes(kw))
+  })
+}
+
+/**
+ * 按搜索关键词过滤题材分组（命中组名时保留整组，否则仅保留命中项）。
+ */
+export function filterGenreGroups(
+  groups: GenreGroup[],
+  keyword: string,
+): GenreGroup[] {
+  const kw = keyword.trim().toLowerCase()
+  if (!kw)
+    return groups
+  const result: GenreGroup[] = []
+  for (const group of groups) {
+    if (group.label.toLowerCase().includes(kw)) {
+      result.push(group)
+      continue
+    }
+    const matchedItems = group.items.filter(item => item.name.toLowerCase().includes(kw))
+    if (matchedItems.length > 0) {
+      result.push({
+        key: group.key,
+        label: group.label,
+        items: matchedItems,
+      })
+    }
+  }
+  return result
 }

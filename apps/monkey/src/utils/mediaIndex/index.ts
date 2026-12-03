@@ -7,6 +7,24 @@ export {
 } from './actorProfileFetcher'
 export type { ActorProfile, FetchActorProfileOptions } from './actorProfileFetcher'
 export {
+  AUTO_TAG_DEFINITIONS,
+  BLURAY_RE,
+  detectEntryAutoTags,
+  getAutoTagDefinition,
+  getAutoTagLabel,
+  groupAutoTagFacets,
+  RES_4K_RE,
+  RES_1080P_RE,
+  SUBTITLE_ZH_RE,
+} from './autoTags'
+export type {
+  AutoTagCategory,
+  AutoTagDefinition,
+  AutoTagFacetCount,
+  AutoTagGroup,
+  AutoTagId,
+} from './autoTags'
+export {
   cinemaCache,
   DEFAULT_TMDB_API_BASE,
   DEFAULT_TMDB_IMAGE_BASE,

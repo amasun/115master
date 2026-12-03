@@ -73,6 +73,7 @@ export const I = {
   STATISTICS_INFO: 'ph:chart-bar-bold',
   SHORTCUTS: 'ph:keyboard-bold',
   ABOUT: 'ph:info-bold',
+  GLOBE: 'ph:globe-bold',
   COLOR_ADJUST: 'ph:palette-bold',
   LOADING: 'ph:circle-notch-bold',
   ERROR: 'ph:bug-bold',
