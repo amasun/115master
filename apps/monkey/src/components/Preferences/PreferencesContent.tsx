@@ -164,6 +164,7 @@ const PreferencesContent = defineComponent({
 
   setup(_, { emit }) {
     const mode = useDriveListMode()
+    const enableFilelistPreview = useUserSetting('enableFilelistPreview')
     const previewCount = useUserSetting('filelistPreviewCount')
     const playerOpenMode = useUserSetting('playerOpenMode')
     const compactAvInfo = useUserSetting('compactAvInfo')
@@ -444,8 +445,18 @@ const PreferencesContent = defineComponent({
 
           <Card title="功能增强" hint="各功能可单独开关，立即生效" icon={I.EXTENSION}>
             <div class="-mx-1 flex flex-col divide-y divide-[var(--pref-border-subtle)]">
+              <SettingToggle
+                icon={I.FILE_VIDEO}
+                label="视频分段截图"
+                description="在详情页与 115 原生文件列表生成时间轴分段截图；关闭后同步停用"
+                modelValue={enableFilelistPreview.value}
+                onUpdate:modelValue={value => enableFilelistPreview.value = value}
+              />
               <label
-                class="hover:bg-base-content/[0.06] flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors"
+                class={[
+                  'hover:bg-base-content/[0.06] flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors',
+                  !enableFilelistPreview.value && 'opacity-50',
+                ]}
                 for="filelist-preview-count"
               >
                 <div class="flex min-w-0 items-center gap-2.5">
@@ -459,6 +470,7 @@ const PreferencesContent = defineComponent({
                   id="filelist-preview-count"
                   class="select select-bordered select-xs pref-input-2 w-20 shrink-0 rounded-md"
                   value={previewCount.value}
+                  disabled={!enableFilelistPreview.value}
                   onChange={event => previewCount.value = Number((event.target as HTMLSelectElement).value)}
                 >
                   {[4, 5, 6, 8].map(n => <option key={n} value={n}>{`${n} 张`}</option>)}

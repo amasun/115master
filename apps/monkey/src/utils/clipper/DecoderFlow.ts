@@ -64,6 +64,8 @@ export class DecoderFlow {
   private reader: ChunkReader | undefined
   private error: Error | undefined
   private wakeResolver: (() => void) | null = null
+  private isReadingChunk = false
+  private demuxerFlushed = false
   constructor(
     options: DecoderFlowOptions,
   ) {
@@ -145,9 +147,14 @@ export class DecoderFlow {
       const elapsed = Date.now() - startTime
       const timeout = this._checkTimeout(startTime, timeoutMs)
 
-      // 如果解码器未配置，主动尝试读取数据（每100ms尝试一次）
-      if (this.videoDecoder?.state === 'unconfigured' && Date.now() - lastAutoReadTime > 100) {
-        this.logger.debug(`解码器未配置，主动尝试读取数据`)
+      // 当未产出目标帧且队列空闲时，主动触发读取下一块或刷新 EOF
+      if (
+        !this.frame
+        && !this.isReadingChunk
+        && this.sampleQueue.length === 0
+        && (this.videoDecoder?.decodeQueueSize ?? 0) === 0
+        && Date.now() - lastAutoReadTime > 80
+      ) {
         await this.autoReadChunk()
         lastAutoReadTime = Date.now()
       }
@@ -265,8 +272,13 @@ export class DecoderFlow {
       },
       onDone: () => {
         this.logger.debug('解复用完成, 刷新解码器')
-        if (this.videoDecoder) {
-          this.videoDecoder.flush()
+        if (this.videoDecoder?.state === 'configured') {
+          this.videoDecoder.flush().catch(() => {}).finally(() => {
+            this._notifyWake()
+          })
+        }
+        else {
+          this._notifyWake()
         }
       },
     })
@@ -411,9 +423,27 @@ export class DecoderFlow {
    * 自动读取分块
    */
   private async autoReadChunk() {
+    if (this.isReadingChunk || !this.isRunning || this.frame) {
+      return
+    }
+
+    if (this.reader?.isDoned) {
+      if (!this.demuxerFlushed) {
+        this.demuxerFlushed = true
+        this.logger.debug('autoReadChunk 数据已读完，触发解复用器与解码器 EOF 刷新')
+        this.pushData(new ArrayBuffer(0), true)
+        if (this.videoDecoder?.state === 'configured') {
+          await this.videoDecoder.flush().catch(() => {})
+        }
+        this._notifyWake()
+      }
+      return
+    }
+
     const decodeQueueSize = this.videoDecoder?.decodeQueueSize ?? 0
     const shouldRead = (
       decodeQueueSize === 0
+      && this.sampleQueue.length === 0
       && !this.frame
       && this.isRunning
       && this.reader
@@ -421,6 +451,7 @@ export class DecoderFlow {
     )
 
     if (shouldRead && this.reader) {
+      this.isReadingChunk = true
       try {
         this.logger.debug(`autoReadChunk 开始读取, decodeQueueSize: ${decodeQueueSize}`)
         const arrayBuffer = await this.reader.next()
@@ -430,6 +461,13 @@ export class DecoderFlow {
         }
         else {
           this.logger.warn(`autoReadChunk 读取返回 undefined, reader.isDoned: ${this.reader.isDoned}`)
+          if (this.reader.isDoned && !this.demuxerFlushed) {
+            this.demuxerFlushed = true
+            this.pushData(new ArrayBuffer(0), true)
+            if (this.videoDecoder?.state === 'configured') {
+              await this.videoDecoder.flush().catch(() => {})
+            }
+          }
         }
       }
       catch (error) {
@@ -438,6 +476,10 @@ export class DecoderFlow {
           error,
         )
         throw this.error
+      }
+      finally {
+        this.isReadingChunk = false
+        this._notifyWake()
       }
     }
   }

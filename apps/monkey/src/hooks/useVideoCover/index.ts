@@ -291,18 +291,27 @@ export async function getVideoCover(
       .filter(index => slots[index] === null)
     const maxConcurrent = Math.max(1, options?.maxConcurrent ?? 2)
     let cursor = 0
+    let firstError: unknown = null
 
     const worker = async () => {
       while (cursor < missingIndices.length) {
         throwIfAborted(signal)
         const index = missingIndices[cursor++]!
         const time = times[index]!
-        const raw = await generateVideoCoverRaw(clipper, time)
-        if (signal?.aborted)
-          break
-        videoCoverCache.set(getCacheKey(sha1, time), raw)
-        slots[index] = toDisplayableData(raw)
-        options?.onProgress?.([...slots])
+        try {
+          const raw = await generateVideoCoverRaw(clipper, time)
+          if (signal?.aborted)
+            break
+          videoCoverCache.set(getCacheKey(sha1, time), raw)
+          slots[index] = toDisplayableData(raw)
+          options?.onProgress?.([...slots])
+        }
+        catch (error) {
+          if (signal?.aborted)
+            throw error
+          if (firstError === null)
+            firstError = error
+        }
         if (options?.yieldBetweenFrames && cursor < missingIndices.length)
           await delayWithAbort(0, signal)
       }
@@ -313,7 +322,11 @@ export async function getVideoCover(
     )
     throwIfAborted(signal)
 
-    return slots as VideoCover[]
+    const ready = slots.filter((item): item is VideoCover => item !== null)
+    if (ready.length === 0 && firstError !== null)
+      throw firstError
+
+    return ready
   }
   finally {
     signal?.removeEventListener('abort', onAbort)

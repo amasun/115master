@@ -5,7 +5,7 @@ import { DecoderFlow } from './DecoderFlow'
 import { HlsIO } from './io/HlsIO'
 
 /** 超时时间 */
-const TIMEOUT_MS = 5000
+const TIMEOUT_MS = 12000
 
 /**
  * M3U8 视频剪辑器构造选项

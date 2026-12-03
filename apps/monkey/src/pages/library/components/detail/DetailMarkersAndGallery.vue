@@ -1,7 +1,7 @@
 <template>
   <template v-if="activeFile">
     <!-- 时间分段截图（优先命中本机 video_cover_cache_v1 历史缓存） -->
-    <section class="flex flex-col gap-3">
+    <section v-if="enableFilelistPreview" class="flex flex-col gap-3">
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-base-content text-base font-semibold">
           时间分段截图
@@ -151,6 +151,7 @@ const emit = defineEmits<{
 }>()
 
 const store = useMediaLibraryStore()
+const enableFilelistPreview = useUserSetting('enableFilelistPreview')
 const previewCountSetting = useUserSetting('filelistPreviewCount')
 
 const timelineCovers = shallowRef<VideoCover[]>([])
@@ -233,7 +234,7 @@ async function loadTimelineCovers(file?: LibraryFileItem) {
   timelineSlots.value = []
   timelineError.value = null
 
-  if (!file) {
+  if (!file || !enableFilelistPreview.value) {
     timelineLoading.value = false
     return
   }
@@ -339,6 +340,7 @@ watch(
     () => props.activeFile?.pickCode ?? '',
     () => props.activeFile?.sha1 ?? '',
     () => props.activeFile?.duration ?? 0,
+    enableFilelistPreview,
     previewSlotCount,
   ],
   () => {
