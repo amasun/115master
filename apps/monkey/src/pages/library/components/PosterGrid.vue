@@ -508,13 +508,18 @@ async function editCardMediaNote(entry: LibraryEntry) {
     return
   const res = await store.setMediaNote(entry.mediaKey, draft.value, {
     syncToDriveFileIds: syncToDrive.value ? entry.files.map(file => file.fid) : [],
+    background: true,
+    onSynced: (syncRes) => {
+      if (syncRes.truncated)
+        toast.warning('本地备注已保存，但超出 115 文件备注长度上限未能同步远端')
+      else if (syncRes.failedCount > 0)
+        toast.warning('本地备注已保存，部分文件同步 115 备注失败')
+      else if (syncRes.syncedCount > 0)
+        toast.success('已同步片名备注至 115 文件备注')
+    },
   })
-  if (res.truncated)
-    toast.warning('本地备注已保存，但超出 115 文件备注长度上限未能同步远端')
-  else if (res.failedCount > 0)
-    toast.warning('本地备注已保存，部分文件同步 115 备注失败')
-  else if (syncToDrive.value && res.syncedCount > 0)
-    toast.success('已保存片名备注并同步至 115 文件备注')
+  if (res.queued)
+    toast.info('已保存片名备注，正在后台同步至 115 备注')
   else
     toast.success(draft.value.trim() ? '已保存片名备注' : '已清除片名备注')
 }
@@ -617,7 +622,7 @@ async function handleBatchMove() {
 }
 
 async function handleBatchTag() {
-  await fileActions.tagFilesBatch(selectedFiles.value)
+  await fileActions.tagFilesBatch(selectedFiles.value, () => exitSelectionMode())
 }
 
 async function handleBatchStar() {

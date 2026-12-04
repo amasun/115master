@@ -3,6 +3,7 @@ import type { MediaImagePickerTarget } from './types'
 import type { ActorFacetStat, LibraryIndex } from '@/utils/mediaIndex'
 import { actressFaceDB } from '@/utils/actressFaceDB'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
+import { enqueueBackgroundDriveTask } from '@/utils/driveBackgroundQueue'
 import { pullUserNoteFromFileDesc, pushUserNoteToFileDesc } from '@/utils/markers/descCodec'
 import {
   compressCustomAvatar,
@@ -185,8 +186,12 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
   async function setMediaNote(
     mediaKey: string,
     note: string,
-    options?: { syncToDriveFileIds?: string[] },
-  ): Promise<{ syncedCount: number, failedCount: number, truncated?: boolean }> {
+    options?: {
+      syncToDriveFileIds?: string[]
+      background?: boolean
+      onSynced?: (res: { syncedCount: number, failedCount: number, truncated?: boolean }) => void
+    },
+  ): Promise<{ syncedCount: number, failedCount: number, truncated?: boolean, queued?: boolean }> {
     if (!mediaKey)
       return { syncedCount: 0, failedCount: 0 }
     const trimmed = note.trim()
@@ -201,21 +206,35 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     if (fileIds.length === 0)
       return { syncedCount: 0, failedCount: 0 }
 
-    let syncedCount = 0
-    let failedCount = 0
-    let truncated = false
-    for (const fileId of fileIds) {
-      const res = await pushUserNoteToFileDesc(fileId, trimmed)
-      if (res.ok) {
-        syncedCount += 1
+    const syncFiles = async () => {
+      let syncedCount = 0
+      let failedCount = 0
+      let truncated = false
+      for (const fileId of fileIds) {
+        const res = await pushUserNoteToFileDesc(fileId, trimmed)
+        if (res.ok) {
+          syncedCount += 1
+        }
+        else {
+          failedCount += 1
+          if (res.truncated)
+            truncated = true
+        }
       }
-      else {
-        failedCount += 1
-        if (res.truncated)
-          truncated = true
-      }
+      return { syncedCount, failedCount, truncated }
     }
-    return { syncedCount, failedCount, truncated }
+
+    if (options?.background) {
+      void enqueueBackgroundDriveTask('同步片名备注到 115', async () => {
+        const result = await syncFiles()
+        options.onSynced?.(result)
+      })
+      return { syncedCount: 0, failedCount: 0, queued: true }
+    }
+
+    const result = await syncFiles()
+    options?.onSynced?.(result)
+    return result
   }
 
   async function syncMediaNoteFromDrive(mediaKey: string, fileId: string): Promise<string | null> {

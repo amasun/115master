@@ -513,7 +513,9 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
 
   const {
     applyFileStar,
+    applyFilesStar,
     applyFileLabels,
+    applyFilesLabels,
     applyFileRename,
     applyFileMove,
     applyMovedFiles,
@@ -655,7 +657,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     else
       delete next[cid.trim()]
     customCollections.value = next
-    rebuildEntries()
+    rebuildEntries({ preserveDuplicates: true })
   }
 
   function isCollectionUngrouped(cid: string): boolean {
@@ -909,7 +911,9 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     stopBackgroundScrape,
     retryMissedScrapes,
     applyFileStar,
+    applyFilesStar,
     applyFileLabels,
+    applyFilesLabels,
     applyFileRename,
     applyFileMove,
     applyMovedFiles,

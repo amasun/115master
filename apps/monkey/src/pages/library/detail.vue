@@ -653,14 +653,19 @@ async function saveMediaNote() {
       : []
     const res = await store.setMediaNote(mediaKey.value, mediaNoteDraft.value, {
       syncToDriveFileIds: fileIds,
+      background: true,
+      onSynced: (syncRes) => {
+        if (syncRes.truncated)
+          toast.warning('本地备注已保存，但超出 115 文件备注长度上限未能同步远端')
+        else if (syncRes.failedCount > 0)
+          toast.warning('本地备注已保存，部分文件同步 115 备注失败')
+        else if (syncRes.syncedCount > 0)
+          toast.success('已同步片名备注至 115 文件备注')
+      },
     })
     editingMediaNote.value = false
-    if (res.truncated)
-      toast.warning('本地备注已保存，但超出 115 文件备注长度上限未能同步远端')
-    else if (res.failedCount > 0)
-      toast.warning('本地备注已保存，部分文件同步 115 备注失败')
-    else if (mediaNoteSyncToDrive.value && res.syncedCount > 0)
-      toast.success('已保存片名备注并同步至 115 文件备注')
+    if (res.queued)
+      toast.info('已保存片名备注，正在后台同步至 115 备注')
     else
       toast.success(mediaNoteDraft.value.trim() ? '已保存片名备注' : '已清除片名备注')
   }

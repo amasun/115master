@@ -165,16 +165,31 @@
             </span>
           </div>
 
-          <Button
-            v-if="group.mediaKey"
-            size="xs"
-            variant="ghost"
-            class="rounded-full text-xs text-[#A1A1AA] hover:text-[#F4F4F5]"
-            @click="emit('openDetail', group.mediaKey)"
-          >
-            <span>查看详情</span>
-            <Icon :name="I.RIGHT" class="text-xs" />
-          </Button>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <Button
+              v-if="group.files.length > 1"
+              size="xs"
+              variant="soft"
+              color="secondary"
+              class="gap-1 rounded-full text-xs"
+              :disabled="syncingGroupIds.has(group.id)"
+              title="合并组内所有文件的打点并同步写入全部 115 文件备注"
+              @click="handleSyncGroupMarkers(group)"
+            >
+              <Icon :name="I.MARKER" class="text-xs" />
+              <span>{{ syncingGroupIds.has(group.id) ? '同步中...' : '同步打点' }}</span>
+            </Button>
+            <Button
+              v-if="group.mediaKey"
+              size="xs"
+              variant="ghost"
+              class="rounded-full text-xs text-[#A1A1AA] hover:text-[#F4F4F5]"
+              @click="emit('openDetail', group.mediaKey)"
+            >
+              <span>查看详情</span>
+              <Icon :name="I.RIGHT" class="text-xs" />
+            </Button>
+          </div>
         </div>
 
         <div class="flex flex-col gap-1.5">
@@ -334,12 +349,14 @@ import { Button, Empty } from '@115master/ui'
 import { format } from '@115master/utils'
 import { useStorage } from '@vueuse/core'
 import { computed, ref, shallowRef, watch } from 'vue'
+import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
 import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
 import { openNativeFolder } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
+import { syncMarkersAcrossFiles } from '@/utils/markers'
 import { selectSmartRedundantFids } from '@/utils/mediaIndex'
 import {
   buildPaginationItems,
@@ -358,8 +375,54 @@ const emit = defineEmits<{
 }>()
 
 const store = useMediaLibraryStore()
+const dialog = useAppDialog()
 const toast = useToast()
 const folderPaths = useFolderPathLabels()
+
+const syncingGroupIds = ref(new Set<string>())
+
+async function handleSyncGroupMarkers(group: (typeof duplicateGroups.value)[number]) {
+  if (syncingGroupIds.value.has(group.id) || group.files.length < 2)
+    return
+
+  if (group.suspectedMultiPart) {
+    const confirmed = await dialog.confirm({
+      title: '疑似分段文件确认',
+      content: '该重复组可能包含 CD1/CD2 分段视频，合并同步后所有文件将写入相同的打点时间点，确定继续吗？',
+      confirmText: '继续同步',
+      cancelText: '取消',
+    })
+    if (!confirmed)
+      return
+  }
+
+  const next = new Set(syncingGroupIds.value)
+  next.add(group.id)
+  syncingGroupIds.value = next
+
+  try {
+    const res = await syncMarkersAcrossFiles(group.files)
+    for (const [pickCode, doc] of Object.entries(res.docs))
+      store.applyMarkerDoc(pickCode, doc)
+
+    if (res.mergedCount === 0) {
+      toast.info('该重复组所有文件均暂无可同步的打点')
+      return
+    }
+    if (res.failedFiles === 0 && res.truncatedFiles === 0) {
+      toast.success(`已合并 ${res.mergedCount} 个打点并同步至 ${res.totalFiles} 个文件备注`)
+      return
+    }
+    toast.warning(
+      `已合并 ${res.mergedCount} 个打点（写入 ${res.syncedFiles}，已一致 ${res.skippedFiles}，失败 ${res.failedFiles}，超长跳过 ${res.truncatedFiles}）`,
+    )
+  }
+  finally {
+    const after = new Set(syncingGroupIds.value)
+    after.delete(group.id)
+    syncingGroupIds.value = after
+  }
+}
 
 const dupFilterKind = ref<'all' | DuplicateKind>('all')
 const dupSortBy = ref<'reclaimable_desc' | 'size_desc' | 'size_asc' | 'duration_desc' | 'duration_asc' | 'count_desc'>('reclaimable_desc')

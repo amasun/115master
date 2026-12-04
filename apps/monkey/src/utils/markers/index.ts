@@ -25,6 +25,16 @@ export {
   syncMarkersFromFileDesc,
 } from './descCodec'
 
+export {
+  mergeMarkersAcrossFiles,
+  syncMarkersAcrossFiles,
+} from './syncDuplicates'
+
+export type {
+  SyncMarkersAcrossFilesResult,
+  SyncMarkerTargetFile,
+} from './syncDuplicates'
+
 export type {
   AddMarkerInput,
   CreateDocMeta,

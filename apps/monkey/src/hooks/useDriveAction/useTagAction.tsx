@@ -21,6 +21,10 @@ interface TagApplyFailure {
 export interface TagBatchOptions {
   /** 标签写回后回调（至少有一项成功时触发） */
   onApplied?: (applied: FileTagChange[], failedIds: string[]) => Promise<void> | void
+  /** 为 true 时点击“应用”后立即关闭弹窗，网盘写回在后台异步执行 */
+  background?: boolean
+  /** 后台模式提交入队时触发（用于立即退出多选等 UI 状态） */
+  onQueued?: (changes: FileTagChange[]) => void
 }
 
 /**
@@ -107,6 +111,26 @@ export function useTagAction() {
       const changes = resolveFileTagChanges(files, pickerState.checked)
       if (changes.length === 0)
         return false
+
+      if (options?.background !== false) {
+        options?.onQueued?.(changes)
+        void (async () => {
+          try {
+            const failed = await applyAll(changes)
+            const failedIds = failed.map(f => f.id)
+            const failedSet = new Set(failedIds)
+            await reportResult(failed, nameById)
+            const applied = changes.filter(change => !failedSet.has(change.fileId))
+            if (applied.length > 0)
+              await options?.onApplied?.(applied, failedIds)
+          }
+          catch (e) {
+            await reportError(e)
+          }
+        })()
+        return
+      }
+
       pickerState.submitting = true
       try {
         const failed = await applyAll(changes)

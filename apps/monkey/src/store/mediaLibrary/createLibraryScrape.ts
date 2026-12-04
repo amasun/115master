@@ -92,7 +92,14 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
       clearTimeout(viewportRebuildTimer)
     viewportRebuildTimer = setTimeout(() => {
       viewportRebuildTimer = null
-      ctx.rebuildEntries()
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(() => {
+          ctx.rebuildEntries({ preserveDuplicates: true })
+        }, { timeout: 1000 })
+      }
+      else {
+        ctx.rebuildEntries({ preserveDuplicates: true })
+      }
     }, 350)
   }
 
@@ -314,7 +321,7 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
       const patched = applyScrapedMeta(entry, result.meta, true)
       await posterThumbCache.remove(mediaKey).catch(() => {})
       ctx.bumpCustomCoverVersion(mediaKey)
-      ctx.rebuildEntries()
+      ctx.rebuildEntries({ preserveDuplicates: true })
       return patched
     }
     finally {
@@ -377,7 +384,7 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
         return
       pendingRebuilds = 0
       lastRebuildAt = Date.now()
-      ctx.rebuildEntries()
+      ctx.rebuildEntries({ preserveDuplicates: true })
     }
 
     try {

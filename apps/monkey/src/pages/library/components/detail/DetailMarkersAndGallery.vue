@@ -336,6 +336,17 @@ watch(() => props.mediaKey, () => {
 })
 
 watch(
+  () => store.markerDocs[props.activeFile?.pickCode ?? ''],
+  (doc) => {
+    if (!props.activeFile || !doc)
+      return
+    activeMarkers.value = doc.markers
+      .filter(marker => !marker.deleted)
+      .sort((a, b) => a.time - b.time)
+  },
+)
+
+watch(
   [
     () => props.activeFile?.pickCode ?? '',
     () => props.activeFile?.sha1 ?? '',

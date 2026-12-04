@@ -247,6 +247,7 @@ import { cloneDeep } from 'lodash'
 import { computed, h, nextTick, onMounted, ref, shallowRef, toValue, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import iinaIcon from '@/assets/icons/iina-icon.png'
+import { useToast } from '@/components'
 import { ACTION_GROUPS } from '@/components/XPlayer/components/Shortcuts/shortcuts.const'
 import XPlayer from '@/components/XPlayer/index.vue'
 import { controlStyles } from '@/components/XPlayer/styles/common'
@@ -258,6 +259,7 @@ import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { subtitlePreference } from '@/utils/cache/subtitlePreference'
 import { clsx } from '@/utils/clsx'
 import { drive115 } from '@/utils/drive115Instance'
+import { enqueueBackgroundDriveTask } from '@/utils/driveBackgroundQueue'
 import { getAvNumber } from '@/utils/getNumber'
 import { appLogger } from '@/utils/logger'
 import { isMac, isWindows } from '@/utils/platform'
@@ -520,22 +522,28 @@ const FileActions = computed<FileActionMenuTypes.FileAction[]>(() => [
       /** 源目录（移动后 DataFileInfo 会刷新，需提前捕获） */
       const sourceCid = params.cid.value || DataFileInfo.state.parent_id || '0'
 
-      /** 复用 masterapp 的移动功能（文件浏览器对话框 + 移动 API） */
-      const { success } = await moveAction.moveBatch(sourceCid, [fileItem])
-      if (!success) {
+      /** 先选择目标目录，关闭弹窗后在后台队列执行移动与列表刷新 */
+      const pid = await moveAction.moveDialog(sourceCid)
+      if (!pid) {
         return
       }
 
-      /** 刷新文件信息，获取新的 parent_id */
-      await DataFileInfo.execute(0, params.pickCode.value ?? '')
+      const toast = useToast()
+      const targetPickCode = params.pickCode.value ?? ''
+      toast.info('已加入后台移动，完成后自动更新')
+      void enqueueBackgroundDriveTask('移动视频文件', async () => {
+        const success = await moveAction.moveCore(pid, [fileItem])
+        if (!success)
+          return
 
-      /** 使用新的 parent_id 刷新播放列表，获取新路径 */
-      const newParentId = DataFileInfo.state.parent_id
-      if (newParentId) {
-        await DataPlaylist.execute(0, newParentId)
-        /** 更新 cid */
-        params.cid.value = newParentId
-      }
+        await DataFileInfo.execute(0, targetPickCode)
+        const newParentId = DataFileInfo.state.parent_id
+        if (newParentId) {
+          await DataPlaylist.execute(0, newParentId)
+          params.cid.value = newParentId
+        }
+        toast.success('已移动到目标目录')
+      })
 
       /** 显示成功提示 */
       ctx.hud?.show({

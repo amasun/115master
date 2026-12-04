@@ -20,8 +20,8 @@ export function useMoveAction() {
     return result ? result.cid : false
   }
 
-  /** 获取移动进度（最大 100 次 ≈ 5 分钟，超限判定失败） */
-  async function moveGetProgress(move_proid: string, retries = 100): Promise<number> {
+  /** 获取移动进度（前 3 次 1.2s 快速轮询，之后 2.5s，最大 120 次 ≈ 5 分钟） */
+  async function moveGetProgress(move_proid: string, retries = 120): Promise<number> {
     if (retries <= 0)
       throw new Error('移动进度查询超时')
     const res = await drive115.file.getFilesMoveProgress({
@@ -29,7 +29,8 @@ export function useMoveAction() {
     })
     if (res.progress === 100)
       return res.progress
-    await promise.promiseDelay(3000)
+    const delayMs = retries > 117 ? 1200 : 2500
+    await promise.promiseDelay(delayMs)
     return moveGetProgress(move_proid, retries - 1)
   }
 
@@ -98,6 +99,7 @@ export function useMoveAction() {
 
   return {
     moveDialog,
+    moveCore,
     moveBatch,
     dragMove,
     improve,

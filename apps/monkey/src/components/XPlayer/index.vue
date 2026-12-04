@@ -35,7 +35,6 @@
           <slot name="headerRight" v-bind="{ ctx }" />
         </template>
       </ControlsHeader>
-      <SubtitleInfo />
       <ControlsMask />
       <ControlsBar />
     </Controls>
@@ -98,7 +97,6 @@ import ControlsBar from './components/Controls/ControlBar.vue'
 import ControlsHeader from './components/Controls/ControlHeader.vue'
 import ControlsMask from './components/Controls/ControlMask.vue'
 import Controls from './components/Controls/index.vue'
-import SubtitleInfo from './components/Controls/SubtitleInfo.vue'
 import HUD from './components/HUD/index.vue'
 import Loading from './components/Loading/index.vue'
 import PlayAnimation from './components/PlayAnimation/index.vue'

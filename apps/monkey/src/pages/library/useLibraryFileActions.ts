@@ -1,17 +1,22 @@
 import type { Share } from '@115master/drive115'
 import type { ActionMenuGroup } from '@115master/ui'
+import type { FileTagChange } from '@/utils/fileTag'
 import type { IndexedVideoLabel, LibraryFileItem } from '@/utils/mediaIndex'
+import { Api } from '@115master/drive115'
+import { string } from '@115master/utils'
 import { h, ref } from 'vue'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
+import { composeRenamedName } from '@/hooks/useDriveAction/helpers'
 import { useEd2kAction } from '@/hooks/useDriveAction/useEd2kAction'
-import { useFileAction } from '@/hooks/useDriveAction/useFileAction'
 import { useMoveAction } from '@/hooks/useDriveAction/useMoveAction'
 import { useTagAction } from '@/hooks/useDriveAction/useTagAction'
 import { I } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
 import { actionIcon } from '@/utils/action'
+import { drive115 } from '@/utils/drive115Instance'
+import { enqueueBackgroundDriveTask } from '@/utils/driveBackgroundQueue'
 import { safeDeleteFiles } from '@/utils/mediaIndex'
 import { buildNativeFolderUrl } from '@/utils/userSettings'
 
@@ -56,36 +61,61 @@ export function useLibraryFileActions() {
   const tagStore = useTagStore()
   const dialog = useAppDialog()
   const toast = useToast()
-  const fileAction = useFileAction()
   const tagAction = useTagAction()
   const ed2kAction = useEd2kAction()
   const moveAction = useMoveAction()
 
+  function mapTagChangesToUpdates(applied: FileTagChange[]) {
+    return applied.map((change) => {
+      const labels: IndexedVideoLabel[] = change.labelIds.map((id) => {
+        const found = tagStore.tags.find(tag => tag.id === id)
+        return {
+          id,
+          name: found?.name ?? id,
+          ...(found?.color ? { color: found.color } : {}),
+        }
+      })
+      return { fid: change.fileId, labels }
+    })
+  }
+
   async function toggleStar(file: LibraryFileItem): Promise<boolean> {
-    const ok = await fileAction.starBatch([toDriveFileItem(file)])
-    if (!ok)
-      return false
-    const next = !file.starred
-    await store.applyFileStar(file.fid, next)
+    const prev = Boolean(file.starred)
+    const next = !prev
+    await store.applyFilesStar([file.fid], next)
     toast.success(next ? '已星标收藏' : '已取消星标')
+
+    void enqueueBackgroundDriveTask(next ? '星标收藏' : '取消星标', async () => {
+      try {
+        const res = await drive115.file.starFiles({
+          file_id: [file.fid],
+          star: next ? Api.FileApi.Req.MarkStatus.Mark : Api.FileApi.Req.MarkStatus.Unmark,
+        })
+        if (!res.state) {
+          await store.applyFilesStar([file.fid], prev)
+          toast.error(res.message || '星标同步失败，已恢复原状态')
+        }
+      }
+      catch {
+        await store.applyFilesStar([file.fid], prev)
+        toast.error('星标同步失败，已恢复原状态')
+      }
+    })
     return true
   }
 
   async function editTags(file: LibraryFileItem): Promise<void> {
     await tagAction.tagBatch([toDriveFileItem(file)], {
+      background: true,
+      onQueued: () => {
+        toast.info('正在后台更新标签...')
+      },
       onApplied: async (applied) => {
-        const change = applied.find(item => item.fileId === file.fid)
-        if (!change)
-          return
-        const labels: IndexedVideoLabel[] = change.labelIds.map((id) => {
-          const found = tagStore.tags.find(tag => tag.id === id)
-          return {
-            id,
-            name: found?.name ?? id,
-            ...(found?.color ? { color: found.color } : {}),
-          }
-        })
-        await store.applyFileLabels(file.fid, labels)
+        const updates = mapTagChangesToUpdates(applied)
+        if (updates.length > 0) {
+          await store.applyFilesLabels(updates)
+          toast.success('已更新标签')
+        }
       },
     })
   }
@@ -95,21 +125,58 @@ export function useLibraryFileActions() {
   }
 
   async function renameFile(file: LibraryFileItem, hooks?: LibraryFileActionHooks): Promise<boolean> {
-    const nextName = await fileAction.renameItem(toDriveFileItem(file))
-    if (!nextName)
+    const dialogRes = await dialog.prompt({
+      title: '重命名',
+      inputLabel: '文件名',
+      placeholder: '请输入文件名',
+      defaultValue: string.removeFileExtension(file.name),
+      multiline: true,
+      rows: 3,
+    })
+    if (!dialogRes)
       return false
-    await store.applyFileRename(file.fid, nextName)
-    toast.success('已重命名')
-    hooks?.onRenamed?.(file, nextName)
+    if (/[\r\n]/.test(dialogRes)) {
+      await dialog.alert({
+        title: '提示',
+        content: '文件名不支持换行',
+      })
+      return false
+    }
+
+    const nextName = composeRenamedName(file.name, dialogRes)
+    toast.info('正在后台重命名...')
+    void enqueueBackgroundDriveTask(`重命名 ${file.name}`, async () => {
+      try {
+        const res = await drive115.file.batchRenameFiles({
+          [`files_new_name[${file.fid}]`]: dialogRes,
+        })
+        if (!res.state) {
+          toast.error(res.message || '重命名失败')
+          return
+        }
+        await store.applyFileRename(file.fid, nextName)
+        toast.success('已重命名')
+        hooks?.onRenamed?.(file, nextName)
+      }
+      catch {
+        toast.error('重命名失败，请稍后重试')
+      }
+    })
     return true
   }
 
   async function moveFile(file: LibraryFileItem): Promise<boolean> {
-    const res = await moveAction.moveBatch(file.cid || '0', [toDriveFileItem(file)])
-    if (!res.success)
+    const pid = await moveAction.moveDialog(file.cid || '0')
+    if (!pid)
       return false
-    await store.applyFileMove(file.fid, res.pid)
-    toast.success('已移动到目标目录')
+    toast.info('已加入后台移动，完成后自动更新')
+    void enqueueBackgroundDriveTask(`移动 ${file.name}`, async () => {
+      const ok = await moveAction.moveCore(pid, [toDriveFileItem(file)])
+      if (!ok)
+        return
+      await store.applyMovedFiles([{ fid: file.fid, targetCid: pid }])
+      toast.success('已移动到目标目录')
+    })
     return true
   }
 
@@ -117,30 +184,34 @@ export function useLibraryFileActions() {
     if (files.length === 0)
       return false
     const defaultCid = files[0]?.cid || '0'
-    const res = await moveAction.moveBatch(defaultCid, files.map(toDriveFileItem))
-    if (!res.success || !res.pid)
+    const pid = await moveAction.moveDialog(defaultCid)
+    if (!pid)
       return false
-    await store.applyMovedFiles(files.map(file => ({ fid: file.fid, targetCid: res.pid })))
-    toast.success(`已移动 ${files.length} 个文件到目标目录`)
+    const snapshot = [...files]
+    toast.info(`已将 ${snapshot.length} 个文件加入后台移动，可继续操作`)
+    void enqueueBackgroundDriveTask(`批量移动 ${snapshot.length} 个文件`, async () => {
+      const ok = await moveAction.moveCore(pid, snapshot.map(toDriveFileItem))
+      if (!ok)
+        return
+      await store.applyMovedFiles(snapshot.map(file => ({ fid: file.fid, targetCid: pid })))
+      toast.success(`已移动 ${snapshot.length} 个文件到目标目录`)
+    })
     return true
   }
 
-  async function tagFilesBatch(files: LibraryFileItem[]): Promise<void> {
+  async function tagFilesBatch(files: LibraryFileItem[], onQueued?: () => void): Promise<void> {
     if (files.length === 0)
       return
     await tagAction.tagBatch(files.map(toDriveFileItem), {
+      background: true,
+      onQueued: () => {
+        toast.info(`已加入后台打标签（${files.length} 个文件）`)
+        onQueued?.()
+      },
       onApplied: async (applied) => {
-        for (const change of applied) {
-          const labels: IndexedVideoLabel[] = change.labelIds.map((id) => {
-            const found = tagStore.tags.find(tag => tag.id === id)
-            return {
-              id,
-              name: found?.name ?? id,
-              ...(found?.color ? { color: found.color } : {}),
-            }
-          })
-          await store.applyFileLabels(change.fileId, labels)
-        }
+        const updates = mapTagChangesToUpdates(applied)
+        if (updates.length > 0)
+          await store.applyFilesLabels(updates)
         toast.success(`已为 ${applied.length} 个文件更新标签`)
       },
     })
@@ -149,12 +220,35 @@ export function useLibraryFileActions() {
   async function starFilesBatch(files: LibraryFileItem[], nextStar = true): Promise<boolean> {
     if (files.length === 0)
       return false
-    const ok = await fileAction.starBatch(files.map(toDriveFileItem))
-    if (!ok)
-      return false
-    for (const file of files)
-      await store.applyFileStar(file.fid, nextStar)
+    const prevStates = files.map(file => ({ fid: file.fid, starred: Boolean(file.starred) }))
+    const fids = prevStates.map(item => item.fid)
+    await store.applyFilesStar(fids, nextStar)
     toast.success(nextStar ? `已星标 ${files.length} 个文件` : `已取消 ${files.length} 个星标`)
+
+    void enqueueBackgroundDriveTask(nextStar ? '批量星标' : '批量取消星标', async () => {
+      const rollback = async () => {
+        const trueFids = prevStates.filter(item => item.starred).map(item => item.fid)
+        const falseFids = prevStates.filter(item => !item.starred).map(item => item.fid)
+        if (trueFids.length > 0)
+          await store.applyFilesStar(trueFids, true)
+        if (falseFids.length > 0)
+          await store.applyFilesStar(falseFids, false)
+      }
+      try {
+        const res = await drive115.file.starFiles({
+          file_id: fids,
+          star: nextStar ? Api.FileApi.Req.MarkStatus.Mark : Api.FileApi.Req.MarkStatus.Unmark,
+        })
+        if (!res.state) {
+          await rollback()
+          toast.error(res.message || '批量星标同步失败，已恢复原状态')
+        }
+      }
+      catch {
+        await rollback()
+        toast.error('批量星标同步失败，已恢复原状态')
+      }
+    })
     return true
   }
 
@@ -184,17 +278,22 @@ export function useLibraryFileActions() {
     if (!confirmed)
       return false
 
-    const result = await safeDeleteFiles(files, {
-      deleteEmptyParent: deleteEmptyParent.value,
-      allIndexedVideos: store.videos,
+    const snapshot = [...files]
+    const shouldDeleteEmptyParent = deleteEmptyParent.value
+    toast.info(`正在后台将 ${snapshot.length} 个文件移入回收站...`)
+    void enqueueBackgroundDriveTask(`批量删除 ${snapshot.length} 个文件`, async () => {
+      const result = await safeDeleteFiles(snapshot, {
+        deleteEmptyParent: shouldDeleteEmptyParent,
+        allIndexedVideos: store.videos,
+      })
+      if (result.deletedFileIds.length > 0)
+        await store.applyFilesDelete(result.deletedFileIds)
+      if (result.failedFileIds.length > 0)
+        toast.warning(`已删除 ${result.deletedFileIds.length} 个，失败 ${result.failedFileIds.length} 个`)
+      else
+        toast.success(`已将 ${result.deletedFileIds.length} 个文件移入回收站`)
     })
-    if (result.deletedFileIds.length > 0)
-      await store.applyFilesDelete(result.deletedFileIds)
-    if (result.failedFileIds.length > 0)
-      toast.warning(`已删除 ${result.deletedFileIds.length} 个，失败 ${result.failedFileIds.length} 个`)
-    else
-      toast.success(`已将 ${result.deletedFileIds.length} 个文件移入回收站`)
-    return result.deletedFileIds.length > 0
+    return true
   }
 
   async function deleteFile(file: LibraryFileItem, hooks?: LibraryFileActionHooks): Promise<boolean> {
@@ -225,26 +324,30 @@ export function useLibraryFileActions() {
     if (!confirmed)
       return false
 
-    const result = await safeDeleteFiles([file], {
-      deleteEmptyParent: deleteEmptyParent.value,
-      allIndexedVideos: store.videos,
+    const shouldDeleteEmptyParent = deleteEmptyParent.value
+    toast.info('正在后台移入回收站...')
+    void enqueueBackgroundDriveTask(`删除 ${file.name}`, async () => {
+      const result = await safeDeleteFiles([file], {
+        deleteEmptyParent: shouldDeleteEmptyParent,
+        allIndexedVideos: store.videos,
+      })
+
+      if (result.deletedFileIds.length === 0) {
+        toast.error('删除文件失败，请稍后重试')
+        return
+      }
+
+      await store.applyFilesDelete(result.deletedFileIds)
+
+      if (result.deletedFolders.length > 0)
+        toast.success('已移入回收站，并安全清理空/独立父目录')
+      else if (shouldDeleteEmptyParent && result.skippedFolders.length > 0)
+        toast.info(`已删除文件；父目录未删除（${result.skippedFolders[0].reason}）`)
+      else
+        toast.success('已移入回收站')
+
+      hooks?.onDeleted?.(file)
     })
-
-    if (result.deletedFileIds.length === 0) {
-      toast.error('删除文件失败，请稍后重试')
-      return false
-    }
-
-    await store.applyFilesDelete(result.deletedFileIds)
-
-    if (result.deletedFolders.length > 0)
-      toast.success('已移入回收站，并安全清理空/独立父目录')
-    else if (deleteEmptyParent.value && result.skippedFolders.length > 0)
-      toast.info(`已删除文件；父目录未删除（${result.skippedFolders[0].reason}）`)
-    else
-      toast.success('已移入回收站')
-
-    hooks?.onDeleted?.(file)
     return true
   }
 

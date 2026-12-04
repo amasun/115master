@@ -53,16 +53,30 @@
           </option>
         </select>
       </div>
-      <Button
-        v-else-if="entry.files.length > 1"
-        size="xs"
-        :variant="dedupeMode ? 'soft' : 'ghost'"
-        :color="dedupeMode ? 'primary' : 'default'"
-        class="rounded-full"
-        @click="toggleDetailDedupeMode"
-      >
-        {{ dedupeMode ? '退出去重' : '去重管理' }}
-      </Button>
+      <div v-else-if="entry.files.length > 1" class="flex items-center gap-1.5">
+        <Button
+          v-if="!isEpisodeEntry"
+          size="xs"
+          variant="soft"
+          color="secondary"
+          class="gap-1 rounded-full"
+          :disabled="syncingMarkers"
+          title="合并所有版本的打点并同步写入全部 115 文件备注"
+          @click="handleSyncMarkersAcrossFiles"
+        >
+          <Icon :name="I.MARKER" class="text-xs" />
+          <span>{{ syncingMarkers ? '同步中...' : '同步打点' }}</span>
+        </Button>
+        <Button
+          size="xs"
+          :variant="dedupeMode ? 'soft' : 'ghost'"
+          :color="dedupeMode ? 'primary' : 'default'"
+          class="rounded-full"
+          @click="toggleDetailDedupeMode"
+        >
+          {{ dedupeMode ? '退出去重' : '去重管理' }}
+        </Button>
+      </div>
     </div>
 
     <div class="flex flex-col gap-2">
@@ -130,6 +144,13 @@
               <span>{{ format.fileSize(file.size) }}</span>
               <span v-if="file.duration > 0">{{ formatTime(file.duration) }}</span>
               <span v-if="file.mtime > 0">{{ format.dateTime(file.mtime) }}</span>
+              <span
+                v-if="getFileMarkerCount(file.pickCode) > 0"
+                class="text-secondary inline-flex items-center gap-1"
+              >
+                <Icon :name="I.MARKER" class="text-xs" />
+                <span>{{ getFileMarkerCount(file.pickCode) }} 个打点</span>
+              </span>
             </div>
           </div>
         </div>
@@ -220,7 +241,9 @@ import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
+import { enqueueBackgroundDriveTask } from '@/utils/driveBackgroundQueue'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
+import { syncMarkersAcrossFiles } from '@/utils/markers'
 import {
   detectFileUncensoredKind,
   getUncensoredBadgeMeta,
@@ -259,6 +282,12 @@ const dedupeMode = shallowRef(false)
 const keepFileFids = ref(new Set<string>())
 const dedupeDeleteEmptyParent = shallowRef(false)
 const dedupeDeleting = shallowRef(false)
+const syncingMarkers = shallowRef(false)
+
+function getFileMarkerCount(pickCode: string): number {
+  const doc = store.markerDocs[pickCode]
+  return doc?.markers?.filter(m => !m.deleted).length ?? 0
+}
 
 const dedupeScoredFiles = computed(() => {
   const files = props.entry.files
@@ -308,6 +337,44 @@ const isDetailMultiPart = computed(() => {
 const detailFilesToDelete = computed(() =>
   props.entry.files.filter(file => !keepFileFids.value.has(file.fid)),
 )
+
+async function handleSyncMarkersAcrossFiles() {
+  if (syncingMarkers.value || props.entry.files.length < 2)
+    return
+
+  if (isDetailMultiPart.value) {
+    const confirmed = await dialog.confirm({
+      title: '疑似分段文件确认',
+      content: '检测到文件可能为 CD1/CD2 分段视频，合并同步后所有分段将写入相同的打点时间点，确定继续吗？',
+      confirmText: '继续同步',
+      cancelText: '取消',
+    })
+    if (!confirmed)
+      return
+  }
+
+  syncingMarkers.value = true
+  try {
+    const res = await syncMarkersAcrossFiles(props.entry.files)
+    for (const [pickCode, doc] of Object.entries(res.docs))
+      store.applyMarkerDoc(pickCode, doc)
+
+    if (res.mergedCount === 0) {
+      toast.info('所有版本均暂无可同步的打点')
+      return
+    }
+    if (res.failedFiles === 0 && res.truncatedFiles === 0) {
+      toast.success(`已合并 ${res.mergedCount} 个打点并同步至 ${res.totalFiles} 个文件备注`)
+      return
+    }
+    toast.warning(
+      `已合并 ${res.mergedCount} 个打点（写入 ${res.syncedFiles}，已一致 ${res.skippedFiles}，失败 ${res.failedFiles}，超长跳过 ${res.truncatedFiles}）`,
+    )
+  }
+  finally {
+    syncingMarkers.value = false
+  }
+}
 
 function getFileUncensoredBadge(fileName: string) {
   const allowNativeCode = props.entry.kind !== 'movie' && props.entry.kind !== 'tv'
@@ -368,17 +435,21 @@ async function executeDetailDedupe() {
       return
   }
 
-  dedupeDeleting.value = true
-  try {
-    const res = await safeDeleteFiles(targets, {
-      deleteEmptyParent: dedupeDeleteEmptyParent.value,
+  const snapshotTargets = [...targets]
+  const shouldDeleteEmptyParent = dedupeDeleteEmptyParent.value
+  const targetMediaKey = props.entry.mediaKey
+  dedupeMode.value = false
+  toast.info(`正在后台清理 ${snapshotTargets.length} 个冗余版本...`)
+
+  void enqueueBackgroundDriveTask(`详情页去重清理 ${snapshotTargets.length} 个版本`, async () => {
+    const res = await safeDeleteFiles(snapshotTargets, {
+      deleteEmptyParent: shouldDeleteEmptyParent,
       allIndexedVideos: store.videos,
     })
     if (res.deletedFileIds.length > 0) {
       await store.applyFilesDelete(res.deletedFileIds)
       emit('resetActiveFile')
-      dedupeMode.value = false
-      if (!store.getEntry(props.entry.mediaKey)) {
+      if (!store.getEntry(targetMediaKey)) {
         toast.success('已清理全部选中版本，返回影视库')
         void router.push({ name: 'library' })
         return
@@ -394,10 +465,7 @@ async function executeDetailDedupe() {
       toast.success(parts.join('，'))
     else
       toast.error('清理失败，未成功删除文件')
-  }
-  finally {
-    dedupeDeleting.value = false
-  }
+  })
 }
 
 const fileMenuTarget = shallowRef<LibraryFileItem | undefined>(undefined)
