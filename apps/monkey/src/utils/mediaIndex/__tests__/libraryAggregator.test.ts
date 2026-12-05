@@ -477,4 +477,42 @@ describe('libraryAggregator auto collection', () => {
     expect(entries[0]?.kind).toBe('jav')
     expect(entries[0]?.files).toHaveLength(2)
   })
+
+  it('patchEntry updates entryMap, entries, and invalidates queryCache without full rebuild', () => {
+    const videos = [
+      makeVideo({ fid: 'p1', cid: 'd1', name: 'SSIS-101.mp4', avNumber: 'SSIS-101', mtime: 100 }),
+      makeVideo({ fid: 'p2', cid: 'd2', name: 'SSIS-102.mp4', avNumber: 'SSIS-102', mtime: 200 }),
+    ]
+    const entries = aggregateLibraryEntries(videos, new Map(), {})
+    const index = buildLibraryIndex(entries)
+
+    const filter = {
+      view: 'all' as const,
+      keyword: '',
+      scrapeStatus: 'unscraped' as const,
+      onlyStarred: false,
+      onlyMarked: false,
+      sortBy: 'mtime' as const,
+      sortAsc: false,
+    }
+    expect(index.query(filter).map(e => e.mediaKey)).toEqual(['jav:SSIS102', 'jav:SSIS101'])
+
+    const existing = index.entryMap.get('jav:SSIS101')!
+    const patchedMeta: UnifiedMediaMeta = {
+      mediaKey: 'jav:SSIS101',
+      kind: 'jav',
+      externalId: 'SSIS-101',
+      title: 'Updated Title',
+      directors: [],
+      actors: [],
+      genres: [],
+      source: 'jav',
+      updatedAt: 500,
+    }
+    const ok = index.patchEntry({ ...existing, meta: patchedMeta })
+    expect(ok).toBe(true)
+    expect(index.entryMap.get('jav:SSIS101')?.meta?.title).toBe('Updated Title')
+    expect(index.query(filter).map(e => e.mediaKey)).toEqual(['jav:SSIS102'])
+    expect(index.patchEntry({ ...existing, mediaKey: 'jav:NONEXISTENT' })).toBe(false)
+  })
 })

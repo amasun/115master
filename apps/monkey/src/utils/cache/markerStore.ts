@@ -2,6 +2,7 @@ import type { MarkerDoc } from '@/utils/markers/types'
 import { CacheCore } from '@115master/shared'
 import { appLogger } from '@/utils/logger'
 import { STORE_NAME } from './const'
+import { readAllCacheEntries } from './readAllEntries'
 
 /** 打点存储 storeName */
 const STORE_PREFIX = 'markers'
@@ -77,14 +78,13 @@ export class MarkerStore extends CacheCore<MarkerDoc> {
   async getAllDocs(): Promise<Record<string, MarkerDoc>> {
     try {
       const result: Record<string, MarkerDoc> = {}
-      await this.storage.iterate<{ value?: MarkerDoc }, void>((item: { value?: MarkerDoc } | null, key: string) => {
-        if (item?.value?.pickCode) {
+      const entries = await readAllCacheEntries(this)
+      for (const [key, item] of entries) {
+        if (item?.value?.pickCode)
           result[item.value.pickCode] = item.value
-        }
-        else if (item?.value) {
+        else if (item?.value)
           result[key] = item.value
-        }
-      })
+      }
       return result
     }
     catch (error) {

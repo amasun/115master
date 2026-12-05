@@ -1,4 +1,3 @@
-import type { CacheValue } from '@115master/shared'
 import type {
   MediaActor,
   MediaCoverCandidate,
@@ -9,6 +8,7 @@ import type { JavInfo } from '@/utils/jav/jav'
 import { format, image as imageUtil } from '@115master/utils'
 import { dedupeMediaActors } from '@/utils/actressNameMatcher'
 import { javCache } from '@/utils/cache/javCache'
+import { readAllCacheEntries } from '@/utils/cache/readAllEntries'
 import { createJavInfoSources, isFd2PpvAvNumber } from '@/utils/jav'
 import { buildAvNumberQueryVariants, Jav, normalizeAvNumber } from '@/utils/jav/jav'
 import { loadJavInfo } from '@/utils/jav/loadInfo'
@@ -147,12 +147,13 @@ export async function readAllCachedJavMeta(): Promise<Map<string, UnifiedMediaMe
   const scoreMap = new Map<string, number>()
 
   try {
-    await javCache.storage.iterate<CacheValue<JavInfo>, void>((entry: CacheValue<JavInfo> | null, key: string) => {
+    const entries = await readAllCacheEntries(javCache)
+    for (const [key, entry] of entries) {
       const info = entry?.value
       if (!info?.avNumber)
-        return
+        continue
       if (!info.title && !info.cover?.url && !info.coverSingle?.url && !info.actors?.length)
-        return
+        continue
 
       const meta = javInfoToUnifiedMeta(info.avNumber, info, entry?.updatedAt || Date.now())
       const score = scoreJavInfo(info, key.startsWith('Fusion:'))
@@ -162,7 +163,7 @@ export async function readAllCachedJavMeta(): Promise<Map<string, UnifiedMediaMe
         result.set(meta.mediaKey, meta)
         scoreMap.set(meta.mediaKey, score)
       }
-    })
+    }
   }
   catch (error) {
     logger.warn('读取本地番号元数据缓存失败', error)

@@ -4,6 +4,17 @@ import localforage from 'localforage'
 import { DEFAULT_STORE_NAME } from './const.ts'
 import { QuotaManager } from './quotaManager.ts'
 
+interface LocalForageDbInfo {
+  db?: IDBDatabase
+}
+
+function readRequest<R>(request: IDBRequest<R>): Promise<R> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'))
+  })
+}
+
 /**
  * 缓存核心类
  * @description 基于 localforage 的通用缓存基类，支持 TTL/version、大小估算与配额超限自动清理
@@ -52,6 +63,57 @@ export class CacheCore<T> {
       this.storeName,
       logger,
     )
+  }
+
+  /**
+   * 批量读取当前仓库全部缓存条目（优先使用原生 IndexedDB getAll/getAllKeys，不支持时回退 iterate）
+   */
+  async getAllEntries(): Promise<Array<[string, CacheValue<T>]>> {
+    try {
+      if (typeof this.storage.ready === 'function')
+        await this.storage.ready()
+
+      const db = (this.storage as LocalForage & { _dbInfo?: LocalForageDbInfo })._dbInfo?.db
+      if (
+        db
+        && typeof db.transaction === 'function'
+        && db.objectStoreNames?.contains(this.storeName)
+      ) {
+        const tx = db.transaction(this.storeName, 'readonly')
+        const store = tx.objectStore(this.storeName)
+        if (typeof store.getAll === 'function' && typeof store.getAllKeys === 'function') {
+          const txFailure = new Promise<never>((_resolve, reject) => {
+            tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'))
+            tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'))
+          })
+          const [keys, values] = await Promise.race([
+            Promise.all([
+              readRequest(store.getAllKeys()),
+              readRequest(store.getAll() as IDBRequest<Array<CacheValue<T> | undefined>>),
+            ]),
+            txFailure,
+          ])
+          const count = Math.min(keys.length, values.length)
+          const entries: Array<[string, CacheValue<T>]> = []
+          for (let i = 0; i < count; i += 1) {
+            const value = values[i]
+            if (value !== undefined && value !== null)
+              entries.push([String(keys[i]), value])
+          }
+          return entries
+        }
+      }
+    }
+    catch {
+      // 原生批量读取不可用或异常时，回退 localforage.iterate
+    }
+
+    const fallback: Array<[string, CacheValue<T>]> = []
+    await this.storage.iterate<CacheValue<T>, void>((entry, key) => {
+      if (entry !== undefined && entry !== null)
+        fallback.push([key, entry])
+    })
+    return fallback
   }
 
   /**

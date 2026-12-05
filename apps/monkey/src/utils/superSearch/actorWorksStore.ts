@@ -1,8 +1,8 @@
-import type { CacheValue } from '@115master/shared'
 import type { ActorWorksCacheEntry } from './types'
 import { CacheCore } from '@115master/shared'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 import { STORE_NAME } from '@/utils/cache/const'
+import { readAllCacheEntries } from '@/utils/cache/readAllEntries'
 import { appLogger } from '@/utils/logger'
 
 const ACTOR_WORKS_STORE_NAME = 'actor_works_v1'
@@ -81,15 +81,16 @@ export async function removeCachedActorWorks(actorName: string): Promise<void> {
 export async function getAllCachedActorWorks(now = Date.now()): Promise<ActorWorksCacheEntry[]> {
   const deduped = new Map<string, ActorWorksCacheEntry>()
   try {
-    await cache.storage.iterate<CacheValue<ActorWorksCacheEntry> | null, void>((entry: CacheValue<ActorWorksCacheEntry> | null) => {
+    const entries = await readAllCacheEntries(cache)
+    for (const [, entry] of entries) {
       const value = entry?.value
       if (!value || !value.name)
-        return
+        continue
       if (now - value.cachedAt >= ACTOR_WORKS_TTL_MS)
-        return
+        continue
       const key = normalizeActorKey(value.actorKey || value.name)
       if (!key)
-        return
+        continue
 
       const existing = deduped.get(key)
       if (
@@ -99,7 +100,7 @@ export async function getAllCachedActorWorks(now = Date.now()): Promise<ActorWor
       ) {
         deduped.set(key, value)
       }
-    })
+    }
   }
   catch (error) {
     logger.warn('读取全量演员作品表缓存失败', error)

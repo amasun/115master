@@ -1,8 +1,8 @@
-import type { CacheValue } from '@115master/shared'
 import type { ScrapeResult } from './scraperRegistry'
 import type { MediaActor, UnifiedMediaMeta } from './types'
 import { CacheCore } from '@115master/shared'
 import { STORE_NAME } from '@/utils/cache/const'
+import { readAllCacheEntries } from '@/utils/cache/readAllEntries'
 import { appLogger } from '@/utils/logger'
 import { GMRequest } from '@/utils/request/gmRequest'
 import { userSettings } from '@/utils/userSettings'
@@ -48,7 +48,8 @@ export function normalizeTmdbImageUrl(url?: string): string | undefined {
 export async function readAllCachedCinemaMeta(): Promise<Map<string, UnifiedMediaMeta>> {
   const result = new Map<string, UnifiedMediaMeta>()
   try {
-    await cinemaCache.storage.iterate<CacheValue<UnifiedMediaMeta>, void>((entry: CacheValue<UnifiedMediaMeta> | null) => {
+    const entries = await readAllCacheEntries(cinemaCache)
+    for (const [, entry] of entries) {
       const meta = entry?.value
       if (meta?.mediaKey && meta.title) {
         const normalizedActors = meta.actors?.map(actor => ({
@@ -63,7 +64,7 @@ export async function readAllCachedCinemaMeta(): Promise<Map<string, UnifiedMedi
           ...(normalizedActors ? { actors: normalizedActors } : {}),
         })
       }
-    })
+    }
   }
   catch (error) {
     logger.warn('读取本地院线影视元数据缓存失败', error)

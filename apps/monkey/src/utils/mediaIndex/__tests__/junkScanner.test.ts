@@ -96,6 +96,21 @@ describe('junkScanner', () => {
       expect(isAdVideo(unknownDurationSmall, { maxDurationSec: 90, maxSizeMB: 50, matchMode: 'or' })).toBe(true)
     })
 
+    it('excludes .iso disc images and >500MB large files even in OR mode', () => {
+      const shortIso = makeVideo({ fid: 'iso1', name: 'MKD-S39.ISO', duration: 82, size: 400 * 1024 * 1024 })
+      const adKeywordIso = makeVideo({ fid: 'iso2', name: '澳门推广.iso', duration: 10, size: 5 * 1024 * 1024 })
+      const multiGbShortVideo = makeVideo({ fid: 'big1', name: 'HNDS-024.mp4', duration: 6, size: 2.72 * 1024 ** 3 })
+      const underLimitShort = makeVideo({ fid: 'ok1', name: 'trailer.mp4', duration: 30, size: 450 * 1024 * 1024 })
+
+      for (const mode of ['and', 'or'] as const) {
+        expect(isAdVideo(shortIso, { maxDurationSec: 600, maxSizeMB: 10, matchMode: mode })).toBe(false)
+        expect(isAdVideo(adKeywordIso, { maxDurationSec: 600, maxSizeMB: 10, matchMode: mode })).toBe(false)
+        expect(isAdVideo(multiGbShortVideo, { maxDurationSec: 600, maxSizeMB: 10, matchMode: mode })).toBe(false)
+      }
+
+      expect(isAdVideo(underLimitShort, { maxDurationSec: 600, maxSizeMB: 10, matchMode: 'or' })).toBe(true)
+    })
+
     it('clamps ad duration and size thresholds while rejecting invalid inputs', () => {
       expect(clampAdMaxDurationSec(undefined)).toBe(90)
       expect(clampAdMaxDurationSec('')).toBe(90)

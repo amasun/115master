@@ -19,7 +19,8 @@ import {
   readActiveScrapeMissKeys,
   readAllCachedCinemaMeta,
   readAllCachedJavMeta,
-  readAllCustomMediaKeys,
+  readAllCustomAvatars,
+  readCustomCoverKeys,
   requestPersistentStorage,
   sanitizeManualAvBindings,
   syncDriveVideoIndex,
@@ -59,6 +60,8 @@ export interface LibrarySyncContext {
   customCoverKeys: ShallowRef<Set<string>>
   customAvatarUrls: ShallowRef<Record<string, string>>
   rebuildEntries: (options?: { preserveDuplicates?: boolean }) => void
+  rebuildEntriesAsync?: (options?: { preserveDuplicates?: boolean }) => Promise<void>
+  rebuildIndexOnly?: () => void
   enqueueScrape: (mediaKey: string) => void
   logger: { error: (...args: unknown[]) => void }
 }
@@ -138,7 +141,10 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
       ctx.metaMap.value = mergedMeta
       ctx.actorWorks.value = cachedActorWorks
       ctx.markerDocs.value = markers
-      ctx.rebuildEntries()
+      if (ctx.rebuildEntriesAsync)
+        await ctx.rebuildEntriesAsync()
+      else
+        ctx.rebuildEntries()
     }
     catch (error) {
       if (controller.signal.aborted)
@@ -200,6 +206,58 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
     }, initialDelayMs)
   }
 
+  function hasMetaMapChanged(
+    prev: Map<string, UnifiedMediaMeta>,
+    next: Map<string, UnifiedMediaMeta>,
+  ): boolean {
+    if (prev.size !== next.size)
+      return true
+    for (const [key, nextMeta] of next.entries()) {
+      const prevMeta = prev.get(key)
+      if (!prevMeta || prevMeta.updatedAt !== nextMeta.updatedAt)
+        return true
+    }
+    return false
+  }
+
+  function hasActorWorksChanged(
+    prev: ActorWorksCacheEntry[],
+    next: ActorWorksCacheEntry[],
+  ): boolean {
+    if (prev.length !== next.length)
+      return true
+    for (let i = 0; i < next.length; i += 1) {
+      const prevItem = prev[i]
+      const nextItem = next[i]
+      if (
+        !prevItem
+        || prevItem.actorKey !== nextItem.actorKey
+        || prevItem.cachedAt !== nextItem.cachedAt
+        || prevItem.avNumbers.length !== nextItem.avNumbers.length
+      ) {
+        return true
+      }
+    }
+    return false
+  }
+
+  function hasMarkerDocsChanged(
+    prev: Record<string, MarkerDoc>,
+    next: Record<string, MarkerDoc>,
+  ): boolean {
+    const prevKeys = Object.keys(prev)
+    const nextKeys = Object.keys(next)
+    if (prevKeys.length !== nextKeys.length)
+      return true
+    for (const key of nextKeys) {
+      const prevDoc = prev[key]
+      const nextDoc = next[key]
+      if (!prevDoc || prevDoc.updatedAt !== nextDoc.updatedAt || prevDoc.markers.length !== nextDoc.markers.length)
+        return true
+    }
+    return false
+  }
+
   async function refreshLocalContext() {
     if (refreshPromise)
       return refreshPromise
@@ -215,10 +273,28 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
         if (!mergedMeta.has(key))
           mergedMeta.set(key, meta)
       })
-      ctx.metaMap.value = mergedMeta
-      ctx.actorWorks.value = cachedActorWorks
-      ctx.markerDocs.value = markers
-      if (ctx.videos.value.length > 0)
+      const metaChanged = hasMetaMapChanged(ctx.metaMap.value, mergedMeta)
+      const actorsChanged = hasActorWorksChanged(ctx.actorWorks.value, cachedActorWorks)
+      const markersChanged = hasMarkerDocsChanged(ctx.markerDocs.value, markers)
+
+      if (!metaChanged && !actorsChanged && !markersChanged)
+        return
+
+      if (metaChanged)
+        ctx.metaMap.value = mergedMeta
+      if (actorsChanged)
+        ctx.actorWorks.value = cachedActorWorks
+      if (markersChanged)
+        ctx.markerDocs.value = markers
+      if (ctx.videos.value.length === 0)
+        return
+      if (!metaChanged && !markersChanged && actorsChanged && ctx.rebuildIndexOnly) {
+        ctx.rebuildIndexOnly()
+        return
+      }
+      if (ctx.rebuildEntriesAsync)
+        await ctx.rebuildEntriesAsync()
+      else
         ctx.rebuildEntries()
     })().finally(() => {
       refreshPromise = null
@@ -355,8 +431,12 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
         }
       }
     }
-    if (ctx.videos.value.length > 0)
-      ctx.rebuildEntries()
+    if (ctx.videos.value.length > 0) {
+      if (ctx.rebuildEntriesAsync)
+        await ctx.rebuildEntriesAsync()
+      else
+        ctx.rebuildEntries()
+    }
   }
 
   function ensureNativeDeleteSyncListener() {
@@ -368,6 +448,48 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
         return
       void reloadFromCache()
     })
+  }
+
+  function scheduleDeferredHydration() {
+    const runHydration = async () => {
+      try {
+        const [cachedActorWorks, avatars] = await Promise.all([
+          getAllCachedActorWorks(),
+          readAllCustomAvatars(),
+        ])
+
+        const nextAvatarUrls: Record<string, string> = {}
+        avatars.forEach((record, key) => {
+          if (record.blob instanceof Blob && record.blob.size > 0)
+            nextAvatarUrls[key] = URL.createObjectURL(record.blob)
+        })
+        Object.values(ctx.customAvatarUrls.value).forEach(url => URL.revokeObjectURL(url))
+        ctx.customAvatarUrls.value = nextAvatarUrls
+
+        if (cachedActorWorks.length > 0) {
+          ctx.actorWorks.value = cachedActorWorks
+          if (ctx.entries.value.length > 0) {
+            if (ctx.rebuildIndexOnly)
+              ctx.rebuildIndexOnly()
+            else
+              ctx.rebuildEntries({ preserveDuplicates: true })
+          }
+        }
+      }
+      catch (error) {
+        ctx.logger.error('后台水合演员作品与自定义头像失败', error)
+      }
+    }
+
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => {
+        void runHydration()
+      }, { timeout: 1500 })
+      return
+    }
+    setTimeout(() => {
+      void runHydration()
+    }, 0)
   }
 
   async function init(options?: { refreshIfInitialized?: boolean }) {
@@ -384,28 +506,18 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
     initPromise = (async () => {
       try {
         void requestPersistentStorage()
-        const [snapshot, cachedMeta, cachedActorWorks, markers, activeMissKeys, customMedia] = await Promise.all([
+        const [snapshot, cachedMeta, markers, activeMissKeys, customCoverKeys] = await Promise.all([
           loadVideoIndexSnapshot(),
           loadAllCachedMeta(),
-          getAllCachedActorWorks(),
           markerStore.getAllDocs(),
           readActiveScrapeMissKeys(),
-          readAllCustomMediaKeys(),
+          readCustomCoverKeys(),
         ])
 
         ctx.metaMap.value = cachedMeta
-        ctx.actorWorks.value = cachedActorWorks
         ctx.markerDocs.value = markers
         ctx.missedScrapeKeys.value = activeMissKeys
-        ctx.customCoverKeys.value = customMedia.coverKeys
-
-        const nextAvatarUrls: Record<string, string> = {}
-        customMedia.avatars.forEach((record, key) => {
-          if (record.blob instanceof Blob && record.blob.size > 0)
-            nextAvatarUrls[key] = URL.createObjectURL(record.blob)
-        })
-        Object.values(ctx.customAvatarUrls.value).forEach(url => URL.revokeObjectURL(url))
-        ctx.customAvatarUrls.value = nextAvatarUrls
+        ctx.customCoverKeys.value = customCoverKeys
 
         if (snapshot && snapshot.items.length > 0) {
           ctx.videos.value = snapshot.items
@@ -415,7 +527,10 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
             lastFullSyncAt: snapshot.lastFullSyncAt,
             lastSyncAt: snapshot.lastSyncAt,
           }
-          ctx.rebuildEntries()
+          if (ctx.rebuildEntriesAsync)
+            await ctx.rebuildEntriesAsync()
+          else
+            ctx.rebuildEntries()
         }
         else {
           if (normalizeIndexRootFolders(ctx.indexRootFolders.value).length === 0) {
@@ -431,6 +546,7 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
         }
 
         ctx.initialized.value = true
+        scheduleDeferredHydration()
       }
       finally {
         ctx.initializing.value = false

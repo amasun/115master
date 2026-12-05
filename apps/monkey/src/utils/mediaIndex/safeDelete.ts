@@ -1,5 +1,6 @@
 import type { IndexedVideo } from './types'
 import { drive115 } from '@/utils/drive115Instance'
+import { PROTECTED_FOLDER_NAMES } from './protectedFolders'
 
 export interface SafeDeleteFileInput {
   fid: string
@@ -46,32 +47,7 @@ export interface EvaluateParentFolderParams {
   remainingIndexedVideosCount?: number
 }
 
-export const PROTECTED_FOLDER_NAMES = new Set([
-  '根目录',
-  '我的接收',
-  '云下载',
-  '来自：分享',
-  '视频',
-  '电影',
-  '电视剧',
-  '动漫',
-  '综艺',
-  '纪录片',
-  '音乐',
-  '图片',
-  '文档',
-  '下载',
-  'downloads',
-  'download',
-  'videos',
-  'video',
-  'movies',
-  'movie',
-  'tv',
-  'jav',
-  '115',
-  'root',
-])
+export { PROTECTED_FOLDER_NAMES } from './protectedFolders'
 
 export const VIDEO_EXTENSIONS = new Set([
   'mp4',

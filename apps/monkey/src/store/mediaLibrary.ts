@@ -30,7 +30,8 @@ import { folderPathResolver } from '@/utils/driveFolderPath'
 import { appLogger } from '@/utils/logger'
 import {
   aggregateLibraryEntries,
-  analyzeDuplicateGroupsAsync,
+  aggregateLibraryEntriesAsync,
+  analyzeDuplicateGroupsInWorker,
   buildLibraryIndex,
   clampAdMaxDurationSec,
   clampAdMaxSizeMB,
@@ -38,7 +39,9 @@ import {
   DEFAULT_LIBRARY_AD_MATCH_MODE,
   DEFAULT_LIBRARY_AD_MAX_DURATION_SEC,
   DEFAULT_LIBRARY_AD_MAX_SIZE_MB,
+  detectEntryUncensoredKind,
   isAdLibraryEntry,
+  isLtxFileName,
   MANUAL_AV_BINDINGS_STORAGE_KEY,
   needsCinemaFolderFallback,
   needsCinemaMetaEnrichment,
@@ -184,6 +187,8 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   let dupController: AbortController | null = null
   let dupIdleTimer: ReturnType<typeof setTimeout> | null = null
   let folderRebuildTimer: ReturnType<typeof setTimeout> | null = null
+  let deferredIndexTimer: ReturnType<typeof setTimeout> | null = null
+  let rebuildSeq = 0
 
   const actorAndNotes = createLibraryActorAndNotes({
     libraryIndex,
@@ -242,7 +247,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     duplicateAnalyzing.value = true
 
     try {
-      const result = await analyzeDuplicateGroupsAsync(
+      const result = await analyzeDuplicateGroupsInWorker(
         videos.value,
         entries.value,
         markerDocs.value,
@@ -320,19 +325,18 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       rebuildEntries({ preserveDuplicates: true })
   }
 
-  function rebuildEntries(options: { preserveDuplicates?: boolean } = {}) {
-    if (folderRebuildTimer) {
-      clearTimeout(folderRebuildTimer)
-      folderRebuildTimer = null
-    }
+  function buildAggregateOptions() {
     const excludedRootCids = new Set(getConfiguredIndexRootCids(indexRootFolders.value))
-    const nextEntries = aggregateLibraryEntries(videos.value, metaMap.value, markerDocs.value, {
+    return {
       excludedRootCids,
       ungroupedCids: ungroupedCollectionCidSet.value,
       customCollections: customCollections.value,
       manualAvBindings: manualAvBindings.value,
-      folderNameLookup: cid => folderPathResolver.getCached(cid)?.name,
-    })
+      folderNameLookup: (cid: string) => folderPathResolver.getCached(cid)?.name,
+    }
+  }
+
+  function commitEntries(nextEntries: LibraryEntry[], options: { preserveDuplicates?: boolean } = {}) {
     const nextIndex = buildLibraryIndex(nextEntries, actorWorks.value)
     entries.value = nextEntries
     libraryIndex.value = nextIndex
@@ -371,6 +375,114 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       folderPathResolver.prefetch(missingFolderCids)
   }
 
+  function clearDeferredIndexTimer() {
+    if (deferredIndexTimer) {
+      clearTimeout(deferredIndexTimer)
+      deferredIndexTimer = null
+    }
+  }
+
+  function rebuildEntries(options: { preserveDuplicates?: boolean } = {}) {
+    rebuildSeq += 1
+    clearDeferredIndexTimer()
+    if (folderRebuildTimer) {
+      clearTimeout(folderRebuildTimer)
+      folderRebuildTimer = null
+    }
+    const nextEntries = aggregateLibraryEntries(
+      videos.value,
+      metaMap.value,
+      markerDocs.value,
+      buildAggregateOptions(),
+    )
+    commitEntries(nextEntries, options)
+  }
+
+  async function rebuildEntriesAsync(options: { preserveDuplicates?: boolean } = {}) {
+    const seq = ++rebuildSeq
+    clearDeferredIndexTimer()
+    if (folderRebuildTimer) {
+      clearTimeout(folderRebuildTimer)
+      folderRebuildTimer = null
+    }
+    const nextEntries = await aggregateLibraryEntriesAsync(
+      videos.value,
+      metaMap.value,
+      markerDocs.value,
+      buildAggregateOptions(),
+    )
+    if (seq !== rebuildSeq)
+      return
+    commitEntries(nextEntries, options)
+  }
+
+  function rebuildIndexOnly() {
+    clearDeferredIndexTimer()
+    if (entries.value.length === 0)
+      return
+    libraryIndex.value = buildLibraryIndex(entries.value, actorWorks.value)
+  }
+
+  function scheduleDeferredIndexRefresh(delayMs = 3000) {
+    clearDeferredIndexTimer()
+    deferredIndexTimer = setTimeout(() => {
+      deferredIndexTimer = null
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(() => {
+          rebuildIndexOnly()
+        }, { timeout: 1500 })
+      }
+      else {
+        rebuildIndexOnly()
+      }
+    }, delayMs)
+  }
+
+  function patchEntryMeta(mediaKey: string, meta: UnifiedMediaMeta): boolean {
+    const existing = libraryIndex.value.entryMap.get(mediaKey)
+    if (!existing)
+      return false
+    const entryIndex = entries.value.findIndex(item => item.mediaKey === mediaKey)
+    if (entryIndex < 0)
+      return false
+
+    const nextKind = existing.kind === 'collection'
+      ? 'collection'
+      : (existing.kind === 'movie' || existing.kind === 'tv')
+          ? existing.kind
+          : (meta.kind ?? existing.kind)
+    const nextExternalId = existing.kind === 'collection'
+      ? undefined
+      : (meta.externalId ?? existing.externalId)
+    const nextUncensoredKind = detectEntryUncensoredKind({
+      kind: nextKind,
+      externalId: nextExternalId,
+      files: existing.files,
+      meta,
+      driveLabels: existing.driveLabels,
+    })
+    const nextIsLtx = nextUncensoredKind === 'ltx' || existing.files.some(file => isLtxFileName(file.name))
+
+    const nextEntry: LibraryEntry = {
+      ...existing,
+      kind: nextKind,
+      externalId: nextExternalId,
+      meta,
+      ...(nextIsLtx ? { isLtx: true } : {}),
+      ...(nextUncensoredKind ? { uncensoredKind: nextUncensoredKind } : {}),
+    }
+    if (!nextIsLtx)
+      delete nextEntry.isLtx
+    if (!nextUncensoredKind)
+      delete nextEntry.uncensoredKind
+
+    const nextEntries = entries.value.slice()
+    nextEntries[entryIndex] = nextEntry
+    entries.value = nextEntries
+    libraryIndex.value.patchEntry(nextEntry)
+    return true
+  }
+
   function scheduleFolderRebuild(delayMs = 450, resetExisting = true) {
     if (!resetExisting && folderRebuildTimer)
       return
@@ -378,30 +490,51 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       clearTimeout(folderRebuildTimer)
     folderRebuildTimer = setTimeout(() => {
       folderRebuildTimer = null
-      rebuildEntries({ preserveDuplicates: true })
+      void rebuildEntriesAsync({ preserveDuplicates: true })
     }, delayMs)
   }
 
   watch(
     () => folderPathResolver.version.value,
     () => {
-      const hasResolvableEntry = entries.value.some((item) => {
+      const patchedCollections = new Map<number, LibraryEntry>()
+      let hasResolvableCinema = false
+
+      entries.value.forEach((item, index) => {
         if (item.kind === 'collection') {
           const cid = item.mediaKey.slice('collection:'.length)
           const cachedName = folderPathResolver.getCached(cid)?.name?.trim()
           if (!cachedName)
-            return false
+            return
           const customTitle = customCollections.value[cid]?.title?.trim()
-          return !customTitle && item.meta?.title !== cachedName
+          if (!customTitle && item.meta && item.meta.title !== cachedName) {
+            patchedCollections.set(index, {
+              ...item,
+              meta: {
+                ...item.meta,
+                title: cachedName,
+              },
+            })
+          }
+          return
         }
-        if (isCinemaEntry(item) && item.meta === null) {
+        if (!hasResolvableCinema && isCinemaEntry(item) && item.meta === null) {
           const primaryFile = item.files[0]
           if (primaryFile && needsCinemaFolderFallback(primaryFile.name))
-            return Boolean(folderPathResolver.getCached(primaryFile.cid)?.name?.trim())
+            hasResolvableCinema = Boolean(folderPathResolver.getCached(primaryFile.cid)?.name?.trim())
         }
-        return false
       })
-      if (hasResolvableEntry) {
+
+      if (patchedCollections.size > 0) {
+        const nextEntries = entries.value.slice()
+        patchedCollections.forEach((updated, index) => {
+          nextEntries[index] = updated
+          libraryIndex.value.patchEntry(updated)
+        })
+        entries.value = nextEntries
+      }
+
+      if (hasResolvableCinema) {
         if (!folderPathResolver.isBusy())
           scheduleFolderRebuild(450, true)
         else
@@ -774,6 +907,8 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     bgScrapePendingCount,
     scrapeScheduler,
     rebuildEntries,
+    patchEntryMeta,
+    scheduleDeferredIndexRefresh,
     bumpCustomCoverVersion,
     logger,
   })
@@ -811,6 +946,8 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     customCoverKeys,
     customAvatarUrls,
     rebuildEntries,
+    rebuildEntriesAsync,
+    rebuildIndexOnly,
     enqueueScrape,
     logger,
   })

@@ -579,3 +579,83 @@ describe('constants', () => {
     expect(META_STORE_NAME).toBe('meta')
   })
 })
+
+describe('cacheCore.getAllEntries', () => {
+  it('uses native IndexedDB getAllKeys and getAll when _dbInfo.db is available', async () => {
+    const cache = createCache<string>({ storeName: 'fast_store' })
+    const makeRequest = <R>(result: R) => {
+      const req = {
+        result,
+        error: null,
+        onsuccess: null as null | (() => void),
+        onerror: null as null | (() => void),
+      }
+      queueMicrotask(() => req.onsuccess?.())
+      return req
+    }
+    const store = {
+      getAllKeys: vi.fn(() => makeRequest(['k1', 'k2', 'k3'])),
+      getAll: vi.fn(() => makeRequest([
+        { value: 'v1', createdAt: 1, updatedAt: 1 },
+        null,
+        { value: 'v3', createdAt: 3, updatedAt: 3 },
+      ])),
+    }
+    const tx = {
+      objectStore: vi.fn(() => store),
+      onerror: null as null | (() => void),
+      onabort: null as null | (() => void),
+    }
+    const mockDb = {
+      objectStoreNames: { contains: vi.fn((name: string) => name === 'fast_store') },
+      transaction: vi.fn(() => tx),
+    }
+    const storageWithDb = mockStorage as typeof mockStorage & {
+      ready?: () => Promise<void>
+      _dbInfo?: { db?: unknown }
+    }
+    storageWithDb.ready = vi.fn().mockResolvedValue(undefined)
+    storageWithDb._dbInfo = { db: mockDb }
+
+    const entries = await cache.getAllEntries()
+
+    expect(mockDb.transaction).toHaveBeenCalledWith('fast_store', 'readonly')
+    expect(mockStorage.iterate).not.toHaveBeenCalled()
+    expect(entries).toEqual([
+      ['k1', { value: 'v1', createdAt: 1, updatedAt: 1 }],
+      ['k3', { value: 'v3', createdAt: 3, updatedAt: 3 }],
+    ])
+
+    delete storageWithDb.ready
+    delete storageWithDb._dbInfo
+  })
+
+  it('falls back to storage.iterate when native _dbInfo.db is unavailable or throws', async () => {
+    const cache = createCache<string>({ storeName: 'fallback_store' })
+    const storageWithDb = mockStorage as typeof mockStorage & {
+      ready?: () => Promise<void>
+      _dbInfo?: { db?: unknown }
+    }
+    storageWithDb.ready = vi.fn().mockResolvedValue(undefined)
+    storageWithDb._dbInfo = {
+      db: {
+        objectStoreNames: { contains: () => true },
+        transaction: () => {
+          throw new Error('tx failed')
+        },
+      },
+    }
+    mockStorage.iterate.mockImplementation(async (cb: (entry: unknown, key: string) => void) => {
+      cb({ value: 'a', createdAt: 1, updatedAt: 1 }, 'k1')
+      cb(null, 'k2')
+    })
+
+    const entries = await cache.getAllEntries()
+
+    expect(mockStorage.iterate).toHaveBeenCalledTimes(1)
+    expect(entries).toEqual([['k1', { value: 'a', createdAt: 1, updatedAt: 1 }]])
+
+    delete storageWithDb.ready
+    delete storageWithDb._dbInfo
+  })
+})

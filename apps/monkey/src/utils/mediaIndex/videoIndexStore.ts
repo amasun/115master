@@ -1,5 +1,6 @@
 import { CacheCore } from '@115master/shared'
 import { STORE_NAME } from '@/utils/cache/const'
+import { readAllCacheEntries } from '@/utils/cache/readAllEntries'
 import { appLogger } from '@/utils/logger'
 import {
   clearVideoIndexSnapshot,
@@ -128,6 +129,64 @@ export async function removeCustomAvatar(actorKey: string): Promise<void> {
   await customMediaCache.remove(customAvatarKey(actorKey))
 }
 
+export async function readCustomCoverKeys(): Promise<Set<string>> {
+  const coverKeys = new Set<string>()
+  try {
+    if (typeof customMediaCache.storage.keys === 'function') {
+      const keys = await customMediaCache.storage.keys()
+      for (const key of keys) {
+        if (key.startsWith('cover:')) {
+          const mediaKey = key.slice('cover:'.length)
+          if (mediaKey)
+            coverKeys.add(mediaKey)
+        }
+      }
+      return coverKeys
+    }
+
+    const entries = await readAllCacheEntries(customMediaCache)
+    for (const [, entry] of entries) {
+      const value = entry?.value
+      if (value?.kind === 'cover' && value.mediaKey)
+        coverKeys.add(value.mediaKey)
+    }
+  }
+  catch {
+    // 忽略自定义封面键遍历异常
+  }
+  return coverKeys
+}
+
+export async function readAllCustomAvatars(): Promise<Map<string, CustomAvatarRecord>> {
+  const avatars = new Map<string, CustomAvatarRecord>()
+  try {
+    if (typeof customMediaCache.storage.keys === 'function') {
+      const keys = await customMediaCache.storage.keys()
+      const avatarKeys = keys.filter((key: string) => key.startsWith('avatar:'))
+      if (avatarKeys.length > 0) {
+        const records = await Promise.all(avatarKeys.map((key: string) => customMediaCache.get(key).catch(() => null)))
+        for (const cached of records) {
+          const value = cached?.value
+          if (value?.kind === 'avatar' && value.actorKey)
+            avatars.set(value.actorKey, value)
+        }
+      }
+      return avatars
+    }
+
+    const entries = await readAllCacheEntries(customMediaCache)
+    for (const [, entry] of entries) {
+      const value = entry?.value
+      if (value?.kind === 'avatar' && value.actorKey)
+        avatars.set(value.actorKey, value)
+    }
+  }
+  catch {
+    // 忽略自定义头像读取异常
+  }
+  return avatars
+}
+
 export async function readAllCustomMediaKeys(): Promise<{
   coverKeys: Set<string>
   avatars: Map<string, CustomAvatarRecord>
@@ -236,17 +295,16 @@ export async function readActiveScrapeMissKeys(now = Date.now()): Promise<Set<st
   const active = new Set<string>()
   const expired: string[] = []
   try {
-    await scrapeMissCache.storage.iterate<{ value?: ScrapeMissEntry } | null, void>(
-      (entry: { value?: ScrapeMissEntry } | null, key: string) => {
-        const value = entry?.value
-        if (!value)
-          return
-        if (value.expiresAt > now && value.ruleVersion === SCRAPE_MISS_RULE_VERSION)
-          active.add(key)
-        else
-          expired.push(key)
-      },
-    )
+    const entries = await readAllCacheEntries(scrapeMissCache)
+    for (const [key, entry] of entries) {
+      const value = entry?.value
+      if (!value)
+        continue
+      if (value.expiresAt > now && value.ruleVersion === SCRAPE_MISS_RULE_VERSION)
+        active.add(key)
+      else
+        expired.push(key)
+    }
     expired.forEach(key => void scrapeMissCache.remove(key))
   }
   catch {

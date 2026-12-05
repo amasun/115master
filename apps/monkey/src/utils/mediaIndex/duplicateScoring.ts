@@ -1,6 +1,6 @@
 import type { IndexedVideo, LibraryFileItem } from './types'
 import type { MarkerDoc } from '@/utils/markers/types'
-import { normalizeAvNumber } from '@/utils/jav/jav'
+import { normalizeAvNumber } from '@/utils/jav/avNumber'
 import { isLadaFileName, isLtxFileName, UNCENSORED_SUFFIX_RE } from './uncensoredDetector'
 
 export type DuplicateKind = 'sha1' | 'avNumber' | 'edition' | 'similar'

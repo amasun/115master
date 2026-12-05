@@ -1,7 +1,7 @@
 import type { DuplicateFileCandidate, DuplicateGroup, DuplicateKind } from './duplicateScoring'
 import type { IndexedVideo, LibraryEntry } from './types'
 import type { MarkerDoc } from '@/utils/markers/types'
-import { normalizeAvNumber } from '@/utils/jav/jav'
+import { normalizeAvNumber } from '@/utils/jav/avNumber'
 import { isEpisodicSeriesFilename, parseCinemaTitle } from './cinemaTitleParser'
 import {
   compareCandidates,

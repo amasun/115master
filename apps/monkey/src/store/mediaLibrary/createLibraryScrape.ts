@@ -66,6 +66,8 @@ export interface LibraryScrapeContext {
   bgScrapePendingCount: ComputedRef<number>
   scrapeScheduler: Scheduler<ScrapeResult>
   rebuildEntries: (options?: { preserveDuplicates?: boolean }) => void
+  patchEntryMeta?: (mediaKey: string, meta: UnifiedMediaMeta) => boolean
+  scheduleDeferredIndexRefresh?: (delayMs?: number) => void
   bumpCustomCoverVersion: (mediaKey: string) => void
   logger: { warn: (...args: unknown[]) => void }
 }
@@ -241,7 +243,11 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
       updateViewportScrapingKeys(mediaKey, false)
       if (result.status === 'ok') {
         removeMissedScrapeKey(mediaKey)
-        applyScrapedMeta(entry, result.meta)
+        const patched = applyScrapedMeta(entry, result.meta)
+        if (ctx.patchEntryMeta?.(entry.mediaKey, patched)) {
+          ctx.scheduleDeferredIndexRefresh?.(3000)
+          return
+        }
         scheduleViewportRebuild()
         return
       }

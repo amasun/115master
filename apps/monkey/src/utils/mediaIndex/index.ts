@@ -103,6 +103,10 @@ export type {
   YearFacetCount,
 } from './libraryAggregator'
 export {
+  aggregateLibraryEntriesAsync,
+  analyzeDuplicateGroupsInWorker,
+} from './libraryComputeClient'
+export {
   MANUAL_AV_BINDINGS_STORAGE_KEY,
   normalizeManualAvNumber,
   sanitizeManualAvBindings,
@@ -206,7 +210,9 @@ export {
   markScrapeMissed,
   posterThumbCache,
   readActiveScrapeMissKeys,
+  readAllCustomAvatars,
   readAllCustomMediaKeys,
+  readCustomCoverKeys,
   removeCustomAvatar,
   removeCustomCover,
   requestPersistentStorage,

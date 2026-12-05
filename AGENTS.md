@@ -5,7 +5,7 @@
 ```bash
 pnpm install              # Node >= 20.12, pnpm 9.x
 pnpm dev                  # turbo 并行启动所有 packages 的 dev
-pnpm build                # turbo 并行 build
+pnpm build                # 仅 CI 使用；本地禁止执行（不要在本地构建 *.user.js 产物）
 pnpm push                 # 事务：rebase 同步并推送当前分支，由 GitHub Actions 自动构建（支持 --build / --release / --allow-dirty / git push 参数）
 pnpm ship                 # 一键事务：自动暂存提交（支持 -m "msg"）、rebase 并推送 v2（默认跳过本地构建，交由 CI 自动构建）
 pnpm type-check           # vue-tsc / tsc --noEmit (全包)
@@ -60,7 +60,8 @@ drive115 / subtitle-source → shared, utils
 ## Git
 
 - 默认保持线性历史：合并走 fast-forward / rebase，不产生 merge commit，除非用户明确要求。
-- **推送与 CI 自动构建**：所有推送统一使用 `pnpm push` / `pnpm ship`（`scripts/push-and-build.mjs`），单条命令内先自动 `git pull --rebase` 同步远端提交（含 CI 回写的版本提交），再直接推送远端，由 GitHub Actions 自动完成构建与发版（默认不再执行本地 `pnpm build`；如需本地预构建校验可显式追加 `--build`）。
+- **本地永远不要构建产物 `user.js`**：禁止在本地执行 `pnpm build`、`pnpm --filter @115master/monkey build`、`pnpm push --build` 或任何会生成 `apps/monkey/dist/*.user.js` / `*.meta.js` 的构建命令；userscript 产物统一交由 GitHub Actions CI 自动构建。本地代码校验仅使用 `pnpm type-check`、`pnpm test`、`pnpm lint`。
+- **推送与 CI 自动构建**：所有推送统一使用 `pnpm push` / `pnpm ship`（`scripts/push-and-build.mjs`），单条命令内先自动 `git pull --rebase` 同步远端提交（含 CI 回写的版本提交），再直接推送远端，由 GitHub Actions 自动完成构建与发版。
 - **v2 自动发版**：`.github/workflows/release.yml` 已监听 `v2` 分支的业务代码推送（`apps/monkey/**`、`packages/**`、`pnpm-lock.yaml`，排除纯文档与 Story）；当 `v2` 收到新代码推送且当前 `v<version>` tag 已存在时，CI 会自动递增 patch 版本号、构建并发布新 GitHub Release（附带最新 `115master-fusion.{user,meta}.js`）。日常开发走 `pnpm push` 推送到 `v2` 即可自动出新版；如需手动触发可追加 `--release`。
 - **按用户指令手动推送**：每次功能/修复改动完成并做完本地验证即可，**不要自动执行 `pnpm push` 或 `pnpm ship`**；仅当用户明确要求推送、提交或发版时，再执行 `pnpm ship -m "<提交说明>"` 完成暂存提交、rebase 并推送到 `v2`（交由 GitHub Actions 自动构建）。
 

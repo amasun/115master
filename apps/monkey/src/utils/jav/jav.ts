@@ -1,6 +1,7 @@
 import { javCache } from '@/utils/cache/javCache'
 import { appLogger } from '@/utils/logger'
 import { GMRequest } from '@/utils/request/gmRequest'
+import { normalizeAvNumber } from './avNumber'
 
 const logger = appLogger.sub('Jav')
 
@@ -152,19 +153,7 @@ export interface JavInfo {
   comments?: Comment[]
 }
 
-/** 把番号统一为只含大写字母和数字的比较键，并将字母前缀后数字规范为至少三位。 */
-export function normalizeAvNumber(avNumber?: string | null): string {
-  const compact = avNumber
-    ?.normalize('NFKC')
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '') ?? ''
-  const normalizedPrefix = compact.replace(/^TOKYOHOT(?=[A-Z]\d{3,4}$)/, '')
-  return normalizedPrefix.replace(/^([A-Z0-9]*[A-Z])(\d+)$/, (_match, prefix: string, digits: string) => {
-    const stripped = digits.replace(/^0+/, '') || '0'
-    return `${prefix}${stripped.padStart(3, '0')}`
-  })
-}
+export { normalizeAvNumber } from './avNumber'
 
 /** 生成兼容不规范命名的番号检索变体列表（保留原格式优先，按需回退）。 */
 export function buildAvNumberQueryVariants(avNumber: string): string[] {

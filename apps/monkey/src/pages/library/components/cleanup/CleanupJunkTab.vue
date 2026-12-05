@@ -94,7 +94,7 @@
                 : 'text-base-content/65 hover:text-base-content'"
               aria-label="匹配方式：或 (OR)"
               :aria-pressed="store.adFilterOptions.matchMode === 'or'"
-              title="或 (OR)：满足时长或体积任一上限"
+              title="或 (OR)：满足时长或体积任一上限（默认排除 .iso 与 >500MB 大文件）"
               @click="store.commitAdThresholds({ matchMode: 'or' })"
             >
               或 (OR)
@@ -122,7 +122,7 @@
           <span>在影视库展示墙隐藏</span>
         </label>
         <span class="text-base-content/50">
-          {{ adScanning ? '正在分析广告短视频...' : `本地索引检出 ${adVideoItems.length} 个疑似广告短视频（已排除星标 · 与展示墙共用阈值）` }}
+          {{ adScanning ? '正在分析广告短视频...' : `本地索引检出 ${adVideoItems.length} 个疑似广告短视频（已排除星标、.iso 及 >500MB 大文件 · 与展示墙共用阈值）` }}
         </span>
       </div>
 

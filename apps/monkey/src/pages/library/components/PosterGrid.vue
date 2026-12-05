@@ -20,9 +20,9 @@
     >
       <Icon :name="I.LOADING" class="animate-spin text-3xl text-[#B6F508]" />
       <p class="text-sm font-medium text-[#F4F4F5]">
-        正在同步 115 网盘全盘视频索引...
+        {{ store.indexing ? '正在同步 115 网盘全盘视频索引...' : '正在加载本地影视库缓存...' }}
       </p>
-      <p v-if="store.indexProgress.fetched > 0" class="text-xs text-[#71717A] tabular-nums">
+      <p v-if="store.indexing && store.indexProgress.fetched > 0" class="text-xs text-[#71717A] tabular-nums">
         已扫描 {{ store.indexProgress.fetched }} / {{ store.indexProgress.total || '...' }} 部视频
       </p>
     </div>
