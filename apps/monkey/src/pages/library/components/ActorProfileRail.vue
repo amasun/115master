@@ -82,27 +82,72 @@
             >
               本库作品年份 {{ activeYearRange }}
             </p>
-            <div v-if="displayAliasEntries.length > 0" class="mt-1 flex flex-col gap-1 lg:items-center">
-              <span class="text-base-content/45 text-[10px]">曾用名</span>
-              <div class="flex flex-wrap gap-1 lg:justify-center">
-                <span
-                  v-for="item in displayAliasEntries"
-                  :key="item.name"
-                  class="bg-base-content/8 text-base-content/75 inline-flex max-w-36 items-center gap-1 rounded-full px-2 py-0.5 text-[10px]"
-                  :title="item.removable ? `${item.name}（手动合并曾用名，点击 × 可拆出）` : item.name"
-                >
-                  <span class="truncate">{{ item.name }}</span>
+            <div class="mt-1 flex w-full flex-col gap-1 lg:items-center">
+              <span v-if="displayAliasEntries.length > 0" class="text-base-content/45 text-[10px]">曾用名</span>
+              <div class="flex flex-wrap items-center gap-1 lg:justify-center">
+                <template v-for="item in displayAliasEntries" :key="item.name">
                   <button
-                    v-if="item.removable"
+                    v-if="item.mergeableActor"
                     type="button"
-                    class="text-base-content/50 hover:text-error inline-flex shrink-0 cursor-pointer items-center justify-center"
-                    :aria-label="`拆出曾用名 ${item.name}`"
-                    title="拆出此曾用名"
-                    @click.stop="handleUnmergeAlias(item.name)"
+                    class="border-primary/40 bg-primary/15 text-primary hover:bg-primary/25 inline-flex max-w-40 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors"
+                    :title="`点击将本库独立演员「${item.mergeableActor.name}」（${item.mergeableActor.count} 部作品）合并到「${displayName}」`"
+                    @click.stop="handleMergeSuggestedActor(item.mergeableActor)"
                   >
-                    <Icon :name="I.CLOSE" class="size-2.5" />
+                    <span class="truncate">{{ item.name }}</span>
+                    <span class="shrink-0 opacity-80">· 可合并</span>
                   </button>
-                </span>
+                  <span
+                    v-else
+                    class="bg-base-content/8 text-base-content/75 inline-flex max-w-36 items-center gap-1 rounded-full px-2 py-0.5 text-[10px]"
+                    :title="item.removable ? `${item.name}（手动合并曾用名，点击 × 可拆出）` : item.name"
+                  >
+                    <span class="truncate">{{ item.name }}</span>
+                    <button
+                      v-if="item.removable"
+                      type="button"
+                      class="text-base-content/50 hover:text-error inline-flex shrink-0 cursor-pointer items-center justify-center"
+                      :aria-label="`拆出曾用名 ${item.name}`"
+                      title="拆出此曾用名"
+                      @click.stop="handleUnmergeAlias(item.name)"
+                    >
+                      <Icon :name="I.CLOSE" class="size-2.5" />
+                    </button>
+                  </span>
+                </template>
+                <button
+                  v-if="!addingAlias"
+                  type="button"
+                  class="text-base-content/50 hover:text-primary hover:border-primary/40 border-base-content/15 inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-dashed px-2 py-0.5 text-[10px] transition-colors"
+                  title="手动添加曾用名标签（多个可用逗号分隔）"
+                  @click="startAddAlias"
+                >
+                  <span>+ 曾用名</span>
+                </button>
+              </div>
+              <div v-if="addingAlias" class="mt-1 flex w-full items-center gap-1">
+                <input
+                  v-model="aliasDraft"
+                  type="text"
+                  class="input input-xs input-bordered bg-base-100/70 min-w-0 flex-1 rounded-xl"
+                  placeholder="输入曾用名（逗号分隔可填多个）"
+                  autofocus
+                  @keydown.enter.prevent="saveManualAliases"
+                  @keydown.esc.prevent="cancelAddAlias"
+                >
+                <button
+                  type="button"
+                  class="btn btn-primary btn-xs shrink-0 rounded-lg"
+                  @click="saveManualAliases"
+                >
+                  添加
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs shrink-0 rounded-lg"
+                  @click="cancelAddAlias"
+                >
+                  取消
+                </button>
               </div>
             </div>
 
@@ -336,7 +381,7 @@
 </template>
 
 <script setup lang="ts">
-import type { ActorProfile } from '@/utils/mediaIndex'
+import type { ActorFacetStat, ActorProfile } from '@/utils/mediaIndex'
 import { Api } from '@115master/drive115'
 import { Button } from '@115master/ui'
 import { format } from '@115master/utils'
@@ -398,9 +443,13 @@ const editingNote = shallowRef(false)
 const noteDraft = shallowRef('')
 const duplicateDialogOpen = shallowRef(false)
 const mergeDialogOpen = shallowRef(false)
+const addingAlias = shallowRef(false)
+const aliasDraft = shallowRef('')
 
 watch(actorKey, () => {
   editingNote.value = false
+  addingAlias.value = false
+  aliasDraft.value = ''
   duplicateDialogOpen.value = false
   mergeDialogOpen.value = false
 })
@@ -531,11 +580,69 @@ const displayAliasEntries = computed(() => {
   const manualKeySet = new Set(
     (customMergeGroup.value?.aliases ?? []).map(item => normalizeActorMergeKey(item)),
   )
-  return displayAliases.value.map(name => ({
-    name,
-    removable: manualKeySet.has(normalizeActorMergeKey(name)),
-  }))
+  const currentKey = actorKey.value
+  const stats = store.libraryIndex.actorStats
+
+  return displayAliases.value.map((name) => {
+    const removable = manualKeySet.has(normalizeActorMergeKey(name))
+    let mergeableActor: ActorFacetStat | undefined
+    if (!removable) {
+      const aliasKey = normalizeActorMergeKey(name)
+      mergeableActor = stats.find(stat =>
+        stat.key !== currentKey
+        && (
+          stat.key === aliasKey
+          || stat.name === name
+          || normalizeActorMergeKey(stat.name) === aliasKey
+          || stat.aliases.some(item => normalizeActorMergeKey(item) === aliasKey)
+        ),
+      )
+    }
+    return {
+      name,
+      removable,
+      mergeableActor,
+    }
+  })
 })
+
+function startAddAlias() {
+  aliasDraft.value = ''
+  addingAlias.value = true
+}
+
+function cancelAddAlias() {
+  addingAlias.value = false
+  aliasDraft.value = ''
+}
+
+function saveManualAliases() {
+  const list = aliasDraft.value
+    .split(/[,，、\n]/)
+    .map(item => item.trim())
+    .filter(Boolean)
+  if (list.length === 0) {
+    cancelAddAlias()
+    return
+  }
+  const merged = store.mergeActors(displayName.value, list)
+  cancelAddAlias()
+  if (merged)
+    toast.success(`已为「${displayName.value}」添加曾用名标签`)
+}
+
+async function handleMergeSuggestedActor(target: ActorFacetStat) {
+  const confirmed = await dialog.confirm({
+    title: '合并曾用名演员',
+    content: `本库中存在独立演员「${target.name}」（${target.count} 部作品），确定将其合并到「${displayName.value}」名下吗？`,
+    confirmText: '确认合并',
+    cancelText: '取消',
+  })
+  if (!confirmed)
+    return
+  store.mergeActors(displayName.value, [target.name, ...target.aliases])
+  toast.success(`已将「${target.name}」合并到「${displayName.value}」`)
+}
 
 async function handleUnmergeAlias(aliasName: string) {
   const group = customMergeGroup.value

@@ -422,7 +422,12 @@ function isMaleActor(actor: ActorFacetStat): boolean {
   const override = genderOverrides.value[actor.key]
   if (override !== undefined)
     return override === 0
-  return actor.sex === 0 && !store.actorAvatars[actor.name]
+  return (
+    actor.sex === 0
+    && !store.actorAvatars[actor.name]
+    && !store.actorAvatars[actor.key]
+    && !store.customAvatarUrls[actor.key]
+  )
 }
 
 function setActorGender(actor: ActorFacetStat, sex: 0 | 1) {

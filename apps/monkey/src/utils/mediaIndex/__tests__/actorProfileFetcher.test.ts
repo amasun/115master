@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import {
+  mergeActorProfileAliases,
   parseAvBaseActorProfile,
   parseJavBusActorProfile,
   parseMinnanoActorProfile,
@@ -219,5 +220,32 @@ describe('parseMinnanoActorProfile', () => {
       source: 'minnano-av',
       updatedAt: 1700000000004,
     })
+  })
+})
+
+describe('mergeActorProfileAliases', () => {
+  it('merges extra aliases and missing fields onto JavBus base profile without duplicating canonical name', () => {
+    const base = {
+      actorKey: '三上悠亜',
+      name: '三上悠亜',
+      height: '159cm',
+      aliases: [],
+      source: 'javbus' as const,
+      updatedAt: 100,
+    }
+    const extra = {
+      actorKey: '三上悠亜',
+      name: '鬼頭桃菜',
+      birthday: '1993-08-16',
+      aliases: ['三上悠亜', '松崎桃菜'],
+      source: 'avbase' as const,
+      updatedAt: 200,
+    }
+
+    const merged = mergeActorProfileAliases(base, extra)
+    expect(merged.aliases).toEqual(['鬼頭桃菜', '松崎桃菜'])
+    expect(merged.birthday).toBe('1993-08-16')
+    expect(merged.height).toBe('159cm')
+    expect(merged.aliasesEnriched).toBe(true)
   })
 })

@@ -497,7 +497,7 @@
           v-if="entry.meta?.actors?.length"
           :actors="entry.meta.actors"
           :media-key="entry.mediaKey"
-          :is-cinema="isCinema"
+          :is-cinema="isCinemaCover"
           @open-actor="openActorInLibrary"
         />
 
@@ -1167,15 +1167,19 @@ async function handleResetManualMatch() {
 }
 
 function goBackToLibrary() {
+  if (isCinemaCover.value) {
+    void router.push({ name: 'library', query: { view: 'cinema' } })
+    return
+  }
   void router.push({ name: 'library' })
 }
 
 function openActorInLibrary(name: string) {
-  if (isCinema.value) {
+  if (isCinemaCover.value) {
     store.setView('cinema')
     store.filter.actor = name
     store.scrollTop = 0
-    void router.push({ name: 'library' })
+    void router.push({ name: 'library', query: { view: 'cinema' } })
     return
   }
   store.resetFilters()
@@ -1185,6 +1189,13 @@ function openActorInLibrary(name: string) {
 }
 
 function openGenreInLibrary(name: string) {
+  if (isCinemaCover.value) {
+    store.setView('cinema')
+    store.filter.genre = name
+    store.scrollTop = 0
+    void router.push({ name: 'library', query: { view: 'cinema' } })
+    return
+  }
   store.resetFilters()
   store.selectGenre(name)
   store.scrollTop = 0
@@ -1202,6 +1213,13 @@ const displayTags = computed(() =>
 )
 
 function openDirectorInLibrary(name: string) {
+  if (isCinemaCover.value) {
+    store.setView('cinema')
+    store.filter.director = name
+    store.scrollTop = 0
+    void router.push({ name: 'library', query: { view: 'cinema' } })
+    return
+  }
   store.resetFilters()
   store.filter.director = name
   store.scrollTop = 0
@@ -1209,6 +1227,13 @@ function openDirectorInLibrary(name: string) {
 }
 
 function openPublisherInLibrary(name: string) {
+  if (isCinemaCover.value) {
+    store.setView('cinema')
+    store.filter.publisher = name
+    store.scrollTop = 0
+    void router.push({ name: 'library', query: { view: 'cinema' } })
+    return
+  }
   store.resetFilters()
   store.filter.publisher = name
   store.scrollTop = 0

@@ -380,9 +380,12 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     if (key && ctx.actorAvatars.value[key])
       return ctx.actorAvatars.value[key]!
     for (const alias of actor.aliases ?? []) {
-      const matched = ctx.actorAvatars.value[alias]
-      if (matched)
-        return matched
+      const direct = ctx.actorAvatars.value[alias]
+      if (direct)
+        return direct
+      const aliasKey = normalizeActressName(alias)
+      if (aliasKey && ctx.actorAvatars.value[aliasKey])
+        return ctx.actorAvatars.value[aliasKey]!
     }
     return actor.avatarUrl || ''
   }
@@ -581,6 +584,36 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
       }
     }
 
+    const targetName = created?.canonical ?? canonicalName.trim()
+    const avatarCandidates = Array.from(new Set([
+      targetName,
+      canonicalName.trim(),
+      canonicalKey,
+      ...sourceNames,
+      ...oldKeys,
+      ...sourceNames.map(normalizeActorMergeKey),
+    ].filter(Boolean)))
+    const inheritedAvatarUrl = avatarCandidates
+      .map(key => ctx.actorAvatars.value[key])
+      .find(url => Boolean(url))
+    if (inheritedAvatarUrl) {
+      const nextAvatars = { ...ctx.actorAvatars.value }
+      let avatarUpdated = false
+      if (targetName && !nextAvatars[targetName]) {
+        nextAvatars[targetName] = inheritedAvatarUrl
+        avatarUpdated = true
+      }
+      if (!nextAvatars[canonicalKey]) {
+        nextAvatars[canonicalKey] = inheritedAvatarUrl
+        avatarUpdated = true
+      }
+      if (avatarUpdated)
+        ctx.actorAvatars.value = nextAvatars
+    }
+
+    ctx.checkedAvatarActors.delete(targetName)
+    ctx.checkedAvatarActors.delete(canonicalName.trim())
+
     if (ctx.filter.actor) {
       const currentFilterKey = normalizeActorMergeKey(ctx.filter.actor)
       const mergedKeys = new Set([canonicalKey, ...oldKeys, ...sourceNames.map(normalizeActorMergeKey)])
@@ -589,6 +622,8 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     }
 
     ctx.rebuildIndexOnly()
+    if (targetName && !ctx.actorAvatars.value[targetName])
+      void matchSpecificActorAvatars([targetName])
     return created
   }
 

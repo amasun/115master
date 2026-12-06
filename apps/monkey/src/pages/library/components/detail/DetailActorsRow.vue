@@ -231,16 +231,6 @@ const actorMenuGroups = computed<ActionMenuGroup[]>(() => {
           leading: actorActionIcon(I.LIBRARY),
           onSelect: () => emit('openActor', target.name),
         },
-        {
-          id: 'change-actor-avatar',
-          label: '更换头像',
-          leading: actorActionIcon(I.RENAME),
-          onSelect: () => store.openAvatarPicker({
-            name: target.name,
-            avatarUrl: target.avatarUrl,
-            scope: 'cinema',
-          }),
-        },
       ],
     ]
   }

@@ -26,6 +26,7 @@ export interface ActorProfile {
   birthplace?: string
   hobby?: string
   aliases: string[]
+  aliasesEnriched?: boolean
   profileUrl?: string
   source: 'javbus' | 'avbase' | 'minnano-av'
   updatedAt: number
@@ -569,6 +570,48 @@ export interface FetchActorProfileOptions {
   signal?: AbortSignal
 }
 
+/** 合并主资料与补充资料的曾用名及缺失个人字段 */
+export function mergeActorProfileAliases(
+  base: ActorProfile,
+  extra: ActorProfile | null,
+): ActorProfile {
+  if (!extra)
+    return { ...base, aliasesEnriched: true }
+
+  const baseKey = normalizeKey(base.name)
+  const seenKeys = new Set<string>(baseKey ? [baseKey] : [])
+  const mergedAliases: string[] = []
+
+  const pushAlias = (raw?: string) => {
+    const cleaned = cleanActorName(raw ?? '')
+    const key = cleaned ? normalizeKey(cleaned) : ''
+    if (!cleaned || !key || seenKeys.has(key))
+      return
+    seenKeys.add(key)
+    mergedAliases.push(cleaned)
+  }
+
+  base.aliases.forEach(pushAlias)
+  pushAlias(extra.name)
+  extra.aliases.forEach(pushAlias)
+
+  return {
+    ...base,
+    avatarUrl: base.avatarUrl || extra.avatarUrl,
+    birthday: base.birthday || extra.birthday,
+    age: base.age || extra.age,
+    height: base.height || extra.height,
+    cup: base.cup || extra.cup,
+    bust: base.bust || extra.bust,
+    waist: base.waist || extra.waist,
+    hips: base.hips || extra.hips,
+    birthplace: base.birthplace || extra.birthplace,
+    hobby: base.hobby || extra.hobby,
+    aliases: mergedAliases,
+    aliasesEnriched: true,
+  }
+}
+
 /** 读取或联网拉取演员个人资料（带 30 天本地 IndexedDB 缓存） */
 export async function fetchActorProfile(
   actorName: string,
@@ -578,11 +621,16 @@ export async function fetchActorProfile(
   if (!actorKey)
     return null
 
+  let cachedProfile: ActorProfile | null = null
   if (!options.forceRefresh) {
     try {
       const cached = await actorProfileCache.get(actorKey)
-      if (cached?.value && Date.now() - cached.value.updatedAt < PROFILE_TTL_MS)
-        return cached.value
+      if (cached?.value && Date.now() - cached.value.updatedAt < PROFILE_TTL_MS) {
+        const val = cached.value
+        if (val.source !== 'javbus' || val.aliases.length > 0 || val.aliasesEnriched)
+          return val
+        cachedProfile = val
+      }
     }
     catch {
       // 忽略缓存读取异常
@@ -590,11 +638,28 @@ export async function fetchActorProfile(
   }
 
   const names = Array.from(new Set([actorName, ...(options.aliases ?? [])].map(s => s.trim()).filter(Boolean)))
-  const profile = (
-    await fetchJavBusProfile(actorKey, actorName, names, options)
-    || await fetchAvBaseProfile(actorKey, actorName, names, options.signal)
-    || await fetchMinnanoProfile(actorKey, actorName, names, options.signal)
-  )
+  let profile = cachedProfile ?? await fetchJavBusProfile(actorKey, actorName, names, options)
+
+  if (profile) {
+    if (profile.source === 'javbus' && profile.aliases.length === 0 && !options.signal?.aborted) {
+      const avBaseExtra = await fetchAvBaseProfile(actorKey, actorName, names, options.signal)
+      profile = mergeActorProfileAliases(profile, avBaseExtra)
+      if (profile.aliases.length === 0 && !options.signal?.aborted) {
+        const minnanoExtra = await fetchMinnanoProfile(actorKey, actorName, names, options.signal)
+        profile = mergeActorProfileAliases(profile, minnanoExtra)
+      }
+    }
+    else if (!profile.aliasesEnriched) {
+      profile = { ...profile, aliasesEnriched: true }
+    }
+  }
+  else {
+    const fallback = (
+      await fetchAvBaseProfile(actorKey, actorName, names, options.signal)
+      || await fetchMinnanoProfile(actorKey, actorName, names, options.signal)
+    )
+    profile = fallback ? { ...fallback, aliasesEnriched: true } : null
+  }
 
   if (profile && !options.signal?.aborted)
     await actorProfileCache.set(actorKey, profile)
