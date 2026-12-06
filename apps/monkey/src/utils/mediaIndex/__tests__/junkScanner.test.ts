@@ -145,6 +145,28 @@ describe('junkScanner', () => {
       expect(isAdVideo(normalFeature, { maxDurationSec: 60, maxSizeMB: 50, matchMode: 'and' })).toBe(false)
     })
 
+    it('excludes confirmed non-ad short video naming patterns while still catching explicit ad keywords', () => {
+      const nonAdShortVideos = [
+        makeVideo({ fid: 'vid1', name: 'VID_20240713_021421_921.mp4', duration: 11, size: 1.99 * 1024 * 1024 }),
+        makeVideo({ fid: 'v75', name: 'V (75).mp4', duration: 22, size: 1.99 * 1024 * 1024 }),
+        makeVideo({ fid: 'cc1', name: '2048.cc-1782407800276373504-2024-04-22 21-55-28.mp4', duration: 28, size: 1.99 * 1024 * 1024 }),
+        makeVideo({ fid: 'cc2', name: '2048.cc-mp4_ (208).mp4', duration: 36, size: 1.98 * 1024 * 1024 }),
+      ]
+
+      for (const video of nonAdShortVideos) {
+        for (const mode of ['and', 'or'] as const)
+          expect(isAdVideo(video, { maxDurationSec: 90, maxSizeMB: 50, matchMode: mode })).toBe(false)
+      }
+
+      const adWithPrefix = makeVideo({
+        fid: 'cc-ad',
+        name: '2048.cc-澳门推广.mp4',
+        duration: 20,
+        size: 2 * 1024 * 1024,
+      })
+      expect(isAdVideo(adWithPrefix, { maxDurationSec: 90, maxSizeMB: 50, matchMode: 'and' })).toBe(true)
+    })
+
     it('clamps ad duration and size thresholds while rejecting invalid inputs', () => {
       expect(clampAdMaxDurationSec(undefined)).toBe(90)
       expect(clampAdMaxDurationSec('')).toBe(90)

@@ -53,6 +53,17 @@ const AD_DOMAIN_PATTERNS = [
   /(?:^|[^a-z0-9])a57x(?:[^a-z0-9]|$)/i,
 ] as const
 const DISC_IMAGE_EXT_RE = /\.iso$/i
+const NON_AD_SHORT_VIDEO_PATTERNS = [
+  /^(?:VID|IMG|MOV|PXL|DSC|MVI|DCIM|WX_CAMERA|MMEXPORT)[_-]\d{6,}/i,
+  /^2048\.cc[-_]/i,
+  /^[a-z]\s*\(\d+\)\.[a-z0-9]{2,5}$/i,
+] as const
+
+/** 判断文件名是否属于已确认非广告的常规短视频命名（实拍前缀、2048.cc 搬运、单字母编号等） */
+export function isExcludedNonAdShortVideoName(name: string): boolean {
+  const trimmed = name.trim()
+  return NON_AD_SHORT_VIDEO_PATTERNS.some(pattern => pattern.test(trimmed))
+}
 
 /** 判断文件名是否命中垃圾/广告视频关键词或域名模式（兼容简繁体） */
 export function hasAdVideoKeyword(name: string): boolean {
@@ -121,6 +132,9 @@ export function isAdVideo(
 
   if (hasAdVideoKeyword(video.name))
     return true
+
+  if (isExcludedNonAdShortVideoName(video.name))
+    return false
 
   const hardMaxSizeBytes = Math.max(AD_SAFE_MAX_SIZE_MB, maxSizeMB) * 1024 * 1024
   if (video.size > hardMaxSizeBytes)
