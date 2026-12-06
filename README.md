@@ -133,6 +133,16 @@ Fusion 维护：[@daoran9](https://github.com/daoran9)
 
 - 爱发电主页：<https://ifdian.net/a/amasun>
 
+## Star History
+
+<a href="https://www.star-history.com/#amasun/115master&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=amasun/115master&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=amasun/115master&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=amasun/115master&type=Date" />
+  </picture>
+</a>
+
 ## 许可
 
 [MIT](LICENSE) 许可证。
