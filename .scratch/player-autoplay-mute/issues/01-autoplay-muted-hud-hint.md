@@ -1,6 +1,6 @@
 # 播放器自动播放被静音时缺少用户提示
 
-Status: needs-triage
+Status: resolved
 Priority: low
 
 ## 背景

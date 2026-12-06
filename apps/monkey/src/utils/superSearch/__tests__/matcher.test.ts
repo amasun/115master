@@ -315,4 +315,52 @@ describe('searchIndexedVideos', () => {
     expect(ofResults[0]!.avNumber).toBeNull()
     expect(ofResults[0]!.creator).toEqual({ name: 'mia_2024', handle: 'mia_2024' })
   })
+
+  it('支持融合 cinema_meta_v1 院线元数据按片名、原名、导演与演员检索并返回 cinemaMeta', () => {
+    const cinemaVideos: IndexedVideo[] = [
+      {
+        fid: 'c1',
+        cid: 'cinema-dir',
+        pickCode: 'pc-c1',
+        name: 'Dune.Part.Two.2024.2160p.WEB-DL.mkv',
+        avNumber: null,
+        libraryCategory: 'cinema',
+        size: 5000,
+        duration: 9900,
+        mtime: 9000,
+      },
+    ]
+
+    const cinemaMetaMap = new Map([
+      [
+        'movie:duneparttwo:2024',
+        {
+          mediaKey: 'movie:duneparttwo:2024',
+          kind: 'movie' as const,
+          externalId: 'tmdb:movie:693134',
+          title: '沙丘2',
+          originalTitle: 'Dune: Part Two',
+          year: 2024,
+          directors: ['丹尼斯·维伦纽瓦'],
+          actors: [{ name: '提莫西·查拉梅' }],
+          genres: ['科幻', '冒险'],
+          source: 'tmdb',
+          updatedAt: 1000,
+        },
+      ],
+    ])
+
+    const byTitle = searchIndexedVideos('沙丘2', cinemaVideos, javMap, { cinemaMetaMap })
+    expect(byTitle).toHaveLength(1)
+    expect(byTitle[0]!.cinemaMeta?.mediaKey).toBe('movie:duneparttwo:2024')
+    expect(byTitle[0]!.reasons.some(r => r.kind === 'title')).toBe(true)
+
+    const byDirector = searchIndexedVideos('维伦纽瓦', cinemaVideos, javMap, { cinemaMetaMap })
+    expect(byDirector).toHaveLength(1)
+    expect(byDirector[0]!.reasons.some(r => r.kind === 'director')).toBe(true)
+
+    const byActor = searchIndexedVideos('查拉梅', cinemaVideos, javMap, { cinemaMetaMap })
+    expect(byActor).toHaveLength(1)
+    expect(byActor[0]!.reasons.some(r => r.kind === 'actor')).toBe(true)
+  })
 })

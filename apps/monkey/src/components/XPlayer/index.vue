@@ -42,6 +42,30 @@
     <!-- 状态HUD显示 -->
     <HUD />
 
+    <!-- 自动播放被浏览器策略静音时的一次性恢复提示 -->
+    <div
+      v-if="playerCore?.isSuspended && !mutedHintDismissed"
+      class="pointer-events-auto absolute bottom-16 left-5 z-30 flex items-center gap-1.5 rounded-full border border-white/15 bg-black/75 py-1.5 pr-2 pl-3 text-xs text-white/95 shadow-lg backdrop-blur-md"
+    >
+      <button
+        type="button"
+        class="flex cursor-pointer items-center gap-1.5 transition-opacity hover:opacity-85"
+        @click="handleResumeSuspendedAudio"
+      >
+        <span class="bg-warning inline-block size-2 shrink-0 rounded-full" />
+        <span>已自动静音：浏览器要求首次交互后出声，点击恢复</span>
+      </button>
+      <button
+        type="button"
+        class="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/15 hover:text-white"
+        aria-label="忽略静音提示"
+        title="忽略静音提示"
+        @click="mutedHintDismissed = true"
+      >
+        <Icon :name="I.CLOSE" class="size-3.5" />
+      </button>
+    </div>
+
     <!-- 错误提示 -->
     <StatusFeedback
       v-if="playerCore?.loadError"
@@ -91,6 +115,7 @@ import type { PlayerContext } from './hooks/usePlayerProvide'
 import type { XPlayerEmit, XPlayerProps } from './types'
 import { ActionMenu, Button, StatusFeedback } from '@115master/ui'
 import { shallowRef, watch, watchEffect } from 'vue'
+import { I, Icon } from '@/icons'
 import { clsx } from '@/utils/clsx'
 import { errorFeedback } from '@/utils/errorFeedback'
 import ControlsBar from './components/Controls/ControlBar.vue'
@@ -177,7 +202,23 @@ const {
   playerCore,
   controls,
   contextMenu,
+  hud,
 } = ctx
+
+const mutedHintDismissed = shallowRef(false)
+
+watch(
+  () => playerCore.value?.isSuspended,
+  (suspended) => {
+    if (!suspended)
+      mutedHintDismissed.value = false
+  },
+)
+
+function handleResumeSuspendedAudio() {
+  void playerCore.value?.resumeSuspended()
+  hud?.showResumeSuspended()
+}
 
 function closeError() {
   if (playerCore.value)

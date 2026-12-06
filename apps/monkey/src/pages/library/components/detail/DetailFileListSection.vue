@@ -3,7 +3,7 @@
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
         <h2 class="text-base-content text-base font-semibold">
-          {{ isCollection ? `合集视频列表 (${displayedFiles.length})` : isEpisodeEntry ? `分集视频列表 (${displayedFiles.length})` : `网盘文件版本 (${displayedFiles.length})` }}
+          {{ isCollection ? `合集视频列表 (${displayedFiles.length})` : isEpisodeEntry ? `剧集选集 (${displayedFiles.length})` : `网盘文件版本 (${displayedFiles.length})` }}
         </h2>
         <template v-if="!isCollection && entry.files.length > 1">
           <span
@@ -16,7 +16,7 @@
             v-else-if="isEpisodeEntry"
             class="badge badge-info badge-soft badge-xs rounded-full"
           >
-            同目录分集
+            {{ seasonSummaryLabel }}
           </span>
           <span
             v-else
@@ -68,6 +68,7 @@
           <span>{{ syncingMarkers ? '同步中...' : '同步打点' }}</span>
         </Button>
         <Button
+          v-if="!isEpisodeEntry || hasExactSha1Duplicate"
           size="xs"
           :variant="dedupeMode ? 'soft' : 'ghost'"
           :color="dedupeMode ? 'primary' : 'default'"
@@ -79,17 +80,42 @@
       </div>
     </div>
 
+    <!-- 多季切换条 -->
+    <div
+      v-if="isEpisodeEntry && episodeGrouping && episodeGrouping.hasMultipleSeasons"
+      class="flex flex-wrap items-center gap-1.5"
+    >
+      <button
+        type="button"
+        class="btn btn-xs rounded-full font-normal"
+        :class="selectedSeasonKey === 'all' ? 'btn-primary' : 'btn-ghost bg-base-200/50'"
+        @click="selectedSeasonKey = 'all'"
+      >
+        全部季 ({{ displayedFiles.length }})
+      </button>
+      <button
+        v-for="group in episodeGrouping.groups"
+        :key="group.key"
+        type="button"
+        class="btn btn-xs rounded-full font-normal"
+        :class="selectedSeasonKey === group.key ? 'btn-primary' : 'btn-ghost bg-base-200/50'"
+        @click="selectedSeasonKey = group.key"
+      >
+        {{ group.label }} ({{ group.items.length }})
+      </button>
+    </div>
+
     <div class="flex flex-col gap-2">
       <div
-        v-for="(file, index) in displayedFiles"
-        :key="file.fid"
+        v-for="row in visibleRows"
+        :key="row.file.fid"
         class="border-base-content/8 flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 transition-colors"
         :class="dedupeMode
-          ? (keepFileFids.has(file.fid) ? 'bg-success/8 border-success/30' : 'bg-error/10 border-error/30')
-          : (file.fid === activeFile?.fid
+          ? (keepFileFids.has(row.file.fid) ? 'bg-success/8 border-success/30' : 'bg-error/10 border-error/30')
+          : (row.file.fid === activeFile?.fid
             ? 'bg-primary/8 border-primary/35'
             : 'bg-base-200/40 hover:bg-base-200/70')"
-        @click="dedupeMode ? toggleKeepDetailFile(file.fid) : emit('selectFile', file)"
+        @click="dedupeMode ? toggleKeepDetailFile(row.file.fid) : emit('selectFile', row.file)"
       >
         <div class="flex min-w-0 flex-1 items-center gap-3">
           <label
@@ -100,11 +126,11 @@
             <input
               type="checkbox"
               class="checkbox checkbox-xs"
-              :checked="keepFileFids.has(file.fid)"
-              @change="toggleKeepDetailFile(file.fid)"
+              :checked="keepFileFids.has(row.file.fid)"
+              @change="toggleKeepDetailFile(row.file.fid)"
             >
-            <span :class="keepFileFids.has(file.fid) ? 'text-success font-medium' : 'text-error'">
-              {{ keepFileFids.has(file.fid) ? '保留' : '删除' }}
+            <span :class="keepFileFids.has(row.file.fid) ? 'text-success font-medium' : 'text-error'">
+              {{ keepFileFids.has(row.file.fid) ? '保留' : '删除' }}
             </span>
           </label>
 
@@ -112,44 +138,44 @@
             <div class="flex flex-wrap items-center gap-2">
               <span
                 v-if="displayedFiles.length > 1"
-                class="badge badge-xs rounded-full"
-                :class="file.fid === activeFile?.fid ? 'badge-primary' : 'badge-ghost'"
+                class="badge badge-xs rounded-full font-mono"
+                :class="row.file.fid === activeFile?.fid ? 'badge-primary' : 'badge-ghost'"
               >
-                {{ isCollection ? `#${index + 1}` : isEpisodeEntry ? `第 ${index + 1} 集` : `版本 ${index + 1}` }}
+                {{ row.label }}
               </span>
               <span
-                v-if="getFileUncensoredBadge(file.name)"
-                :title="getFileUncensoredBadge(file.name)!.title"
+                v-if="getFileUncensoredBadge(row.file.name)"
+                :title="getFileUncensoredBadge(row.file.name)!.title"
                 class="inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider"
-                :class="getFileUncensoredBadge(file.name)!.badgeClass"
+                :class="getFileUncensoredBadge(row.file.name)!.badgeClass"
               >
-                {{ getFileUncensoredBadge(file.name)!.shortLabel }}
+                {{ getFileUncensoredBadge(row.file.name)!.shortLabel }}
               </span>
               <span
-                v-if="dedupeMode && dedupeScoreByFid.get(file.fid)?.recommendedKeep"
+                v-if="dedupeMode && dedupeScoreByFid.get(row.file.fid)?.recommendedKeep"
                 class="badge badge-success badge-soft badge-xs rounded-full"
               >
                 推荐保留
               </span>
               <span
-                v-for="reason in (dedupeMode ? (dedupeScoreByFid.get(file.fid)?.keepReasons.slice(0, 2) ?? []) : [])"
+                v-for="reason in (dedupeMode ? (dedupeScoreByFid.get(row.file.fid)?.keepReasons.slice(0, 2) ?? []) : [])"
                 :key="reason"
                 class="badge badge-ghost badge-xs rounded-full"
               >
                 {{ reason }}
               </span>
-              <span class="truncate text-sm font-medium">{{ file.name }}</span>
+              <span class="truncate text-sm font-medium">{{ row.file.name }}</span>
             </div>
             <div class="text-base-content/55 flex flex-wrap items-center gap-3 text-xs">
-              <span>{{ format.fileSize(file.size) }}</span>
-              <span v-if="file.duration > 0">{{ formatTime(file.duration) }}</span>
-              <span v-if="file.mtime > 0">{{ format.dateTime(file.mtime) }}</span>
+              <span>{{ format.fileSize(row.file.size) }}</span>
+              <span v-if="row.file.duration > 0">{{ formatTime(row.file.duration) }}</span>
+              <span v-if="row.file.mtime > 0">{{ format.dateTime(row.file.mtime) }}</span>
               <span
-                v-if="getFileMarkerCount(file.pickCode) > 0"
+                v-if="getFileMarkerCount(row.file.pickCode) > 0"
                 class="text-secondary inline-flex items-center gap-1"
               >
                 <Icon :name="I.MARKER" class="text-xs" />
-                <span>{{ getFileMarkerCount(file.pickCode) }} 个打点</span>
+                <span>{{ getFileMarkerCount(row.file.pickCode) }} 个打点</span>
               </span>
             </div>
           </div>
@@ -159,18 +185,18 @@
             variant="ghost"
             size="sm"
             class="max-w-52 gap-1 rounded-full px-2.5 text-xs sm:max-w-64"
-            :title="folderPaths.getTooltip(file.cid)"
-            @click.stop="fileActions.openNativeFolder(file.cid)"
+            :title="folderPaths.getTooltip(row.file.cid)"
+            @click.stop="fileActions.openNativeFolder(row.file.cid)"
           >
             <Icon :name="I.FOLDER_OPEN" class="shrink-0 text-sm" />
-            <span class="min-w-0 truncate">{{ folderPaths.getLabel(file.cid) }}</span>
+            <span class="min-w-0 truncate">{{ folderPaths.getLabel(row.file.cid) }}</span>
           </Button>
           <Button
             color="primary"
             variant="soft"
             size="sm"
             class="gap-1 rounded-full px-3 text-xs"
-            @click.stop="emit('playAt', file.pickCode)"
+            @click.stop="emit('playAt', row.file.pickCode)"
           >
             <Icon :name="I.PLAY" class="text-sm" />
             <span>播放</span>
@@ -181,7 +207,7 @@
             shape="circle"
             title="文件操作"
             aria-label="文件操作"
-            @click.stop="openFileMenu($event, file)"
+            @click.stop="openFileMenu($event, row.file)"
           >
             <Icon :name="I.MORE" class="text-base" />
           </Button>
@@ -233,7 +259,7 @@
 import type { LibraryEntry, LibraryFileItem } from '@/utils/mediaIndex'
 import { ActionMenu, Button } from '@115master/ui'
 import { format } from '@115master/utils'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
@@ -254,6 +280,7 @@ import {
   safeDeleteFiles,
   scoreEntryFilesForDedupe,
 } from '@/utils/mediaIndex'
+import { sortAndGroupEpisodeFiles } from './episodeGrouping'
 
 const props = defineProps<{
   entry: LibraryEntry
@@ -329,6 +356,42 @@ const hasExactSha1Duplicate = computed(() => {
 const isEpisodeEntry = computed(() =>
   props.entry.kind === 'tv' || isSameFolderEpisodeGroup(props.entry.files),
 )
+
+const selectedSeasonKey = shallowRef<string>('all')
+
+watch(() => props.entry.mediaKey, () => {
+  selectedSeasonKey.value = 'all'
+})
+
+const episodeGrouping = computed(() =>
+  isEpisodeEntry.value ? sortAndGroupEpisodeFiles(props.displayedFiles) : null,
+)
+
+const seasonSummaryLabel = computed(() => {
+  const grouping = episodeGrouping.value
+  if (!grouping)
+    return '剧集分集'
+  const seasonCount = grouping.groups.filter(g => g.season !== null).length
+  if (seasonCount > 1)
+    return `共 ${seasonCount} 季 · ${props.displayedFiles.length} 集`
+  return `共 ${props.displayedFiles.length} 集`
+})
+
+const visibleRows = computed(() => {
+  if (isEpisodeEntry.value && episodeGrouping.value) {
+    const grouping = episodeGrouping.value
+    if (selectedSeasonKey.value !== 'all') {
+      const targetGroup = grouping.groups.find(g => g.key === selectedSeasonKey.value)
+      if (targetGroup)
+        return targetGroup.items.map(item => ({ file: item.file, label: item.label }))
+    }
+    return grouping.groups.flatMap(g => g.items.map(item => ({ file: item.file, label: item.label })))
+  }
+  return props.displayedFiles.map((file, index) => ({
+    file,
+    label: props.isCollection ? `#${index + 1}` : `版本 ${index + 1}`,
+  }))
+})
 
 const isDetailMultiPart = computed(() => {
   const files = props.entry.files

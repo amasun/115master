@@ -208,6 +208,7 @@ export type {
   LibraryEntry,
   LibraryFileItem,
   LibraryFilterState,
+  LibraryRecentDays,
   LibraryScrapeFilter,
   LibrarySortBy,
   LibraryView,

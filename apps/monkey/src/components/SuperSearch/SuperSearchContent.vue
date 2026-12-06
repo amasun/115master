@@ -215,6 +215,12 @@
                 FC2
               </span>
               <span
+                v-if="item.cinemaMeta || item.video.libraryCategory === 'cinema'"
+                class="badge badge-accent badge-soft badge-xs shrink-0 font-medium whitespace-nowrap"
+              >
+                院线
+              </span>
+              <span
                 v-if="item.avNumber !== undefined ? item.avNumber : item.video.avNumber"
                 class="badge badge-primary badge-soft badge-xs shrink-0 font-mono font-semibold whitespace-nowrap"
               >
@@ -259,14 +265,14 @@
 
             <div
               class="text-base-content min-w-0 truncate text-sm leading-snug font-medium"
-              :title="item.javInfo?.title || item.video.name"
+              :title="item.javInfo?.title || item.cinemaMeta?.title || item.video.name"
             >
-              {{ item.javInfo?.title || item.video.name }}
+              {{ item.javInfo?.title || item.cinemaMeta?.title || item.video.name }}
             </div>
 
             <div class="text-base-content/55 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
               <span
-                v-if="item.javInfo?.title"
+                v-if="item.javInfo?.title || item.cinemaMeta?.title"
                 class="max-w-full min-w-0 truncate sm:max-w-[360px]"
                 :title="item.video.name"
               >
@@ -282,6 +288,16 @@
           </div>
 
           <div class="flex shrink-0 items-center gap-1.5">
+            <button
+              v-if="resolveLibraryMediaKey(item)"
+              type="button"
+              class="btn btn-xs btn-ghost shrink-0 rounded-lg"
+              title="直达影视库作品详情页"
+              @click="openLibraryDetail(item)"
+            >
+              <Icon :name="I.LIBRARY" class="text-xs" />
+              <span>详情</span>
+            </button>
             <button
               type="button"
               class="btn btn-xs btn-primary shrink-0 rounded-lg"
@@ -312,6 +328,7 @@
 import type { Share } from '@115master/drive115'
 import type { FolderSyncProgress } from '@/utils/driveFolderPath'
 import type { JavInfo } from '@/utils/jav/jav'
+import type { UnifiedMediaMeta } from '@/utils/mediaIndex/types'
 import type {
   ActorFetchProgress,
   ActorReverseMatch,
@@ -319,6 +336,7 @@ import type {
   ActorWorksCacheEntry,
   IndexedVideo,
   IndexProgress,
+  SuperSearchResult,
   VideoIndexSnapshot,
 } from '@/utils/superSearch'
 import { GM_openInTab } from '$'
@@ -331,6 +349,9 @@ import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actressFaceDB } from '@/utils/actressFaceDB'
 import { drive115 } from '@/utils/drive115Instance'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
+import { normalizeAvNumber } from '@/utils/jav/jav'
+import { readAllCachedCinemaMeta } from '@/utils/mediaIndex/cinemaScraper'
+import { parseCinemaTitle } from '@/utils/mediaIndex/cinemaTitleParser'
 import { goToPlayer } from '@/utils/route'
 import {
   fetchActorWorks,
@@ -368,6 +389,7 @@ let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
 const SEARCH_DEBOUNCE_MS = 120
 const snapshot = shallowRef<VideoIndexSnapshot | null>(null)
 const javMap = shallowRef<Map<string, JavInfo>>(new Map())
+const cinemaMetaMap = shallowRef<Map<string, UnifiedMediaMeta>>(new Map())
 const syncing = ref(false)
 const progress = ref<IndexProgress | null>(null)
 const errorMessage = ref('')
@@ -467,7 +489,7 @@ const actorReverse = computed<ActorReverseMatch | null>(() => {
 
 const preparedIndex = computed(() =>
   snapshot.value
-    ? prepareSuperSearchIndex(snapshot.value.items, javMap.value, folderMap.value)
+    ? prepareSuperSearchIndex(snapshot.value.items, javMap.value, folderMap.value, cinemaMetaMap.value)
     : null,
 )
 
@@ -479,8 +501,24 @@ const results = computed(() => {
   return searchIndexedVideos(searchQuery.value, snapshot.value.items, javMap.value, {
     actorReverse: actorReverse.value,
     folderMap: folderMap.value,
+    cinemaMetaMap: cinemaMetaMap.value,
     preparedIndex: preparedIndex.value,
   })
+})
+
+const libraryFidToMediaKey = computed(() => {
+  const map = new Map<string, string>()
+  try {
+    const libraryStore = useMediaLibraryStore()
+    for (const entry of libraryStore.entries) {
+      for (const file of entry.files)
+        map.set(file.fid, entry.mediaKey)
+    }
+  }
+  catch {
+    // 非 Pinia 挂载上下文中忽略
+  }
+  return map
 })
 
 const actorReverseHitCount = computed(() =>
@@ -852,12 +890,14 @@ function cancelActorLookup() {
 }
 
 async function refreshLocalData() {
-  const [loadedSnapshot, loadedJavMap] = await Promise.all([
+  const [loadedSnapshot, loadedJavMap, loadedCinemaMetaMap] = await Promise.all([
     loadVideoIndexSnapshot(),
     loadAllCachedJavInfo(),
+    readAllCachedCinemaMeta(),
   ])
   snapshot.value = loadedSnapshot
   javMap.value = loadedJavMap
+  cinemaMetaMap.value = loadedCinemaMetaMap
 }
 
 async function configureRootFolders() {
@@ -900,7 +940,12 @@ async function startSync(mode: 'full' | 'incremental') {
         progress.value = nextProgress
       },
     })
-    javMap.value = await loadAllCachedJavInfo()
+    const [loadedJavMap, loadedCinemaMetaMap] = await Promise.all([
+      loadAllCachedJavInfo(),
+      readAllCachedCinemaMeta(),
+    ])
+    javMap.value = loadedJavMap
+    cinemaMetaMap.value = loadedCinemaMetaMap
   }
   catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
@@ -1011,6 +1056,40 @@ function openFolderByCid(cid: string) {
 
 async function openFolder(video: IndexedVideo) {
   openFolderByCid(video.cid)
+}
+
+function resolveLibraryMediaKey(item: SuperSearchResult): string | null {
+  const matchedFromStore = libraryFidToMediaKey.value.get(item.video.fid)
+  if (matchedFromStore)
+    return matchedFromStore
+  if (item.cinemaMeta?.mediaKey)
+    return item.cinemaMeta.mediaKey
+  const av = item.avNumber !== undefined ? item.avNumber : item.video.avNumber
+  if (av) {
+    const normalized = normalizeAvNumber(av)
+    if (normalized)
+      return `jav:${normalized}`
+  }
+  if (item.video.libraryCategory === 'cinema') {
+    const parsed = parseCinemaTitle(item.video.name, folderMap.value.get(item.video.cid)?.name)
+    if (parsed.normalizedKey)
+      return `${parsed.mediaType}:${parsed.normalizedKey}${parsed.year ? `:${parsed.year}` : ''}`
+  }
+  return null
+}
+
+function openLibraryDetail(item: SuperSearchResult) {
+  const mediaKey = resolveLibraryMediaKey(item)
+  if (!mediaKey)
+    return
+  const detailHash = `#/library/detail/${encodeURIComponent(mediaKey)}`
+  if (isMasterApp()) {
+    window.location.hash = detailHash
+  }
+  else {
+    GM_openInTab(`${MASTER_BASE_URL}${detailHash}`, { active: true })
+  }
+  emit('close')
 }
 
 onMounted(async () => {

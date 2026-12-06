@@ -451,6 +451,8 @@ const subFilterCount = computed(() => {
     count += 1
   if (store.filter.scrapeStatus !== 'all')
     count += 1
+  if (store.filter.recentDays !== undefined)
+    count += 1
   if (store.filter.onlyStarred)
     count += 1
   if (store.filter.onlyMarked)

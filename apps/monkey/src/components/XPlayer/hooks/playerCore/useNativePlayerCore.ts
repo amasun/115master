@@ -260,6 +260,7 @@ export function useNativePlayerCore(_ctx: PlayerContext) {
     resumeSuspended: async () => {
       const videoElement = getVideoElementRef()
       videoElement.muted = false
+      state.muted.value = false
       state.isSuspended.value = false
     },
     setAutoPlay: (autoPlay) => {

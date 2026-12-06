@@ -1,5 +1,6 @@
 import type { JavInfo } from '@/utils/jav/jav'
 import type { MediaCreator, MediaPlatform } from '@/utils/mediaIdentity'
+import type { UnifiedMediaMeta } from '@/utils/mediaIndex/types'
 import type { CustomScrapeMode, IndexRootCategory } from '@/utils/userSettings'
 
 /** 115 网盘文件文字标签 */
@@ -101,6 +102,8 @@ export interface SuperSearchResult {
   video: IndexedVideo
   /** 关联的本地元数据（命中 javCache 时存在） */
   javInfo: JavInfo | null
+  /** 关联的本地院线元数据（命中 cinema_meta_v1 时存在） */
+  cinemaMeta?: UnifiedMediaMeta | null
   /** 命中的所有原因标签 */
   reasons: SuperSearchMatchReason[]
   /** 相关度排序分值（越高越靠前） */

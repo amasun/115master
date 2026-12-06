@@ -751,4 +751,30 @@ describe('libraryAggregator auto collection', () => {
     })
     expect(matchedByTitle.map(e => e.mediaKey)).toEqual(['jav:SSIS777'])
   })
+
+  it('filters entries by recentDays (7 or 30 days) in both jav and cinema views', () => {
+    const nowSec = Math.floor(Date.now() / 1000)
+    const videos = [
+      makeVideo({ fid: 'r1', cid: 'd1', name: 'SSIS-001.mp4', avNumber: 'SSIS-001', mtime: nowSec - 2 * 86400 }),
+      makeVideo({ fid: 'r2', cid: 'd1', name: 'SSIS-002.mp4', avNumber: 'SSIS-002', mtime: nowSec - 15 * 86400 }),
+      makeVideo({ fid: 'r3', cid: 'd1', name: 'SSIS-003.mp4', avNumber: 'SSIS-003', mtime: nowSec - 45 * 86400 }),
+      makeVideo({ fid: 'rc1', cid: 'd2', libraryCategory: 'cinema', name: 'MovieA.2024.mp4', mtime: nowSec - 3 * 86400 }),
+      makeVideo({ fid: 'rc2', cid: 'd2', libraryCategory: 'cinema', name: 'MovieB.2024.mp4', mtime: nowSec - 20 * 86400 }),
+    ]
+    const entries = aggregateLibraryEntries(videos, new Map(), {})
+    const index = buildLibraryIndex(entries)
+    const baseFilter = {
+      keyword: '',
+      scrapeStatus: 'all' as const,
+      onlyStarred: false,
+      onlyMarked: false,
+      sortBy: 'mtime' as const,
+      sortAsc: false,
+    }
+
+    expect(index.query({ ...baseFilter, view: 'all', recentDays: 7 }).map(e => e.externalId)).toEqual(['SSIS-001'])
+    expect(index.query({ ...baseFilter, view: 'all', recentDays: 30 }).map(e => e.externalId)).toEqual(['SSIS-001', 'SSIS-002'])
+    expect(index.query({ ...baseFilter, view: 'cinema', recentDays: 7 }).map(e => e.files[0]?.fid)).toEqual(['rc1'])
+    expect(index.query({ ...baseFilter, view: 'cinema', recentDays: 30 }).map(e => e.files[0]?.fid)).toEqual(['rc1', 'rc2'])
+  })
 })

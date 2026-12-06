@@ -116,6 +116,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     driveLabel: undefined,
     autoTag: undefined,
     scrapeStatus: 'all',
+    recentDays: undefined,
     onlyStarred: false,
     onlyMarked: false,
     onlyLtx: false,
@@ -785,6 +786,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     filter.driveLabel = undefined
     filter.autoTag = undefined
     filter.scrapeStatus = 'all'
+    filter.recentDays = undefined
     filter.onlyStarred = false
     filter.onlyMarked = false
     filter.onlyLtx = false
@@ -933,6 +935,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       () => filter.year,
       () => filter.driveLabel,
       () => filter.scrapeStatus,
+      () => filter.recentDays,
       () => filter.onlyStarred,
       () => filter.onlyMarked,
       () => filter.onlyLtx,

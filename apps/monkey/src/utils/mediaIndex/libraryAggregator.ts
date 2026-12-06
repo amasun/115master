@@ -527,6 +527,7 @@ export function buildLibraryIndex(
       filter.driveLabel ?? '',
       filter.autoTag ?? '',
       filter.scrapeStatus,
+      filter.recentDays ?? '',
       filter.onlyStarred,
       filter.onlyMarked,
       Boolean(filter.onlyLtx),
@@ -587,6 +588,9 @@ export function buildLibraryIndex(
 
     const keyword = filter.keyword.trim().toLowerCase()
     const normalizedKeyword = normalizeActressName(filter.keyword)
+    const recentCutoffSec = filter.recentDays
+      ? Math.floor(Date.now() / 1000) - filter.recentDays * 86400
+      : 0
     const filtered = candidates.filter((entry) => {
       if (options?.excludeKeys?.has(entry.mediaKey))
         return false
@@ -613,6 +617,13 @@ export function buildLibraryIndex(
         return false
       if (filter.scrapeStatus === 'unscraped' && entry.meta !== null)
         return false
+      if (recentCutoffSec > 0) {
+        const mtimeSec = entry.latestMtime > 1e12
+          ? Math.floor(entry.latestMtime / 1000)
+          : entry.latestMtime
+        if (mtimeSec < recentCutoffSec)
+          return false
+      }
       if (keyword && !matchesKeyword(entry, keyword, normalizedKeyword, getMediaActorSearchNames(entry.mediaKey), options, workTitleByMediaKey.get(entry.mediaKey)))
         return false
       return true

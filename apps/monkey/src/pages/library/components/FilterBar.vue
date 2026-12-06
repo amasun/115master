@@ -130,6 +130,21 @@
         </button>
       </div>
 
+      <!-- 最近入库时间窗口 -->
+      <div class="flex shrink-0 items-center gap-1">
+        <span class="text-base-content/55 mr-0.5 shrink-0 whitespace-nowrap">入库</span>
+        <button
+          v-for="option in recentDaysOptions"
+          :key="String(option.value ?? 'all')"
+          type="button"
+          class="btn btn-xs shrink-0 rounded-full font-normal whitespace-nowrap"
+          :class="store.filter.recentDays === option.value ? 'btn-primary' : 'btn-ghost'"
+          @click="store.filter.recentDays = option.value"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+
       <!-- 仅看星标 -->
       <button
         type="button"
@@ -324,7 +339,7 @@
 
 <script setup lang="ts">
 import type { GenreGroupKey } from './genreGroups'
-import type { LibraryScrapeFilter } from '@/utils/mediaIndex'
+import type { LibraryRecentDays, LibraryScrapeFilter } from '@/utils/mediaIndex'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { I, Icon } from '@/icons'
@@ -394,6 +409,12 @@ const scrapeOptions: Array<{ value: LibraryScrapeFilter, label: string }> = [
   { value: 'all', label: '全部' },
   { value: 'scraped', label: '已刮削' },
   { value: 'unscraped', label: '待刮削' },
+]
+
+const recentDaysOptions: Array<{ value: LibraryRecentDays | undefined, label: string }> = [
+  { value: undefined, label: '全部' },
+  { value: 7, label: '近 7 天' },
+  { value: 30, label: '近 30 天' },
 ]
 
 function onYearChange(event: Event) {

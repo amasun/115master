@@ -561,6 +561,7 @@ import {
 import DetailActorsRow from './components/detail/DetailActorsRow.vue'
 import DetailFileListSection from './components/detail/DetailFileListSection.vue'
 import DetailMarkersAndGallery from './components/detail/DetailMarkersAndGallery.vue'
+import { sortAndGroupEpisodeFiles } from './components/detail/episodeGrouping'
 import MediaCommentsSection from './components/MediaCommentsSection.vue'
 
 const route = useRoute('library-detail')
@@ -603,8 +604,11 @@ const collectionCid = computed(() =>
 const collectionSortBy = shallowRef<'name' | 'mtime' | 'size' | 'duration'>('name')
 const displayedFiles = computed(() => {
   const files = entry.value?.files ?? []
-  if (!isCollection.value)
+  if (!isCollection.value) {
+    if (isEpisodeEntry.value && files.length > 1)
+      return sortAndGroupEpisodeFiles(files).orderedFiles
     return files
+  }
   return [...files].sort((a, b) => {
     if (collectionSortBy.value === 'mtime')
       return b.mtime - a.mtime || b.size - a.size

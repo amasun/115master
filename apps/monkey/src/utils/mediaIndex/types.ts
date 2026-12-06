@@ -23,6 +23,8 @@ export type ManualCollectionScope = 'jav' | 'cinema'
 
 export type UncensoredKind = 'ltx' | 'lada' | 'native' | 'cracked'
 
+export type LibraryRecentDays = 7 | 30
+
 export interface ManualCollection {
   id: string
   title: string
@@ -145,6 +147,7 @@ export interface LibraryFilterState {
   driveLabel?: string
   autoTag?: AutoTagId
   scrapeStatus: LibraryScrapeFilter
+  recentDays?: LibraryRecentDays
   onlyStarred: boolean
   onlyMarked: boolean
   onlyLtx?: boolean

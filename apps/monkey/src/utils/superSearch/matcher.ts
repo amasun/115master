@@ -2,11 +2,13 @@ import type { ActorReverseMatch, IndexedVideo, SuperSearchMatchReason, SuperSear
 import type { FolderPathInfo } from '@/utils/driveFolderPath'
 import type { JavInfo } from '@/utils/jav/jav'
 import type { MediaIdentity, MediaPlatform } from '@/utils/mediaIdentity'
+import type { UnifiedMediaMeta } from '@/utils/mediaIndex/types'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 import { getAvNumber } from '@/utils/getNumber'
 import { isFd2PpvAvNumber } from '@/utils/jav/fd2Ppv'
 import { normalizeAvNumber } from '@/utils/jav/jav'
 import { parseMediaIdentity } from '@/utils/mediaIdentity'
+import { parseCinemaTitle } from '@/utils/mediaIndex/cinemaTitleParser'
 
 export type PlatformFilter = 'all' | MediaPlatform
 
@@ -16,6 +18,7 @@ export interface PreparedSuperSearchEntry {
   identity: MediaIdentity
   videoAvKey: string
   javInfo: JavInfo | null
+  cinemaMeta: UnifiedMediaMeta | null
   lowerName: string
   folderName: string
   folderFullPath: string
@@ -29,6 +32,12 @@ export interface PreparedSuperSearchEntry {
   javDirectors: Array<{ name: string, normalized: string }>
   javTitleNormalized: string
   javYear: string
+  cinemaActors: Array<{ name: string, normalized: string }>
+  cinemaGenres: Array<{ name: string, normalized: string }>
+  cinemaDirectors: Array<{ name: string, normalized: string }>
+  cinemaTitleNormalized: string
+  cinemaOriginalTitleNormalized: string
+  cinemaYear: string
   platformWords: string
   creatorWords: string
 }
@@ -43,6 +52,8 @@ export interface SearchIndexedVideosOptions {
   actorReverse?: ActorReverseMatch | null
   /** 已缓存的网盘目录路径映射（cid -> FolderPathInfo） */
   folderMap?: ReadonlyMap<string, FolderPathInfo>
+  /** 已缓存的院线影视元数据映射（mediaKey -> UnifiedMediaMeta） */
+  cinemaMetaMap?: ReadonlyMap<string, UnifiedMediaMeta>
   /** 平台筛选（默认 'all'） */
   platformFilter?: PlatformFilter
   /** 预构建检索索引（避免每次按键重复解析正则与 NFKC 归一化） */
@@ -205,6 +216,32 @@ function matchPlatformByQuery(
   return keywords.some(kw => query === kw || tokens.includes(kw))
 }
 
+function findCinemaMetaForVideo(
+  video: IndexedVideo,
+  folder: FolderPathInfo | undefined,
+  cinemaMetaMap?: ReadonlyMap<string, UnifiedMediaMeta>,
+): UnifiedMediaMeta | null {
+  if (!cinemaMetaMap || cinemaMetaMap.size === 0)
+    return null
+  const parsed = parseCinemaTitle(video.name, folder?.name)
+  if (!parsed.normalizedKey)
+    return null
+  const candidates = [
+    parsed.year ? `${parsed.mediaType}:${parsed.normalizedKey}:${parsed.year}` : '',
+    `${parsed.mediaType}:${parsed.normalizedKey}`,
+    parsed.year ? `movie:${parsed.normalizedKey}:${parsed.year}` : '',
+    `movie:${parsed.normalizedKey}`,
+    parsed.year ? `tv:${parsed.normalizedKey}:${parsed.year}` : '',
+    `tv:${parsed.normalizedKey}`,
+  ].filter(Boolean)
+  for (const key of candidates) {
+    const matched = cinemaMetaMap.get(key)
+    if (matched)
+      return matched
+  }
+  return null
+}
+
 /**
  * 预构建超级搜索轻量索引：在视频列表/目录缓存变动时一次性完成身份解析与文本归一化，
  * 避免每次键盘输入重复遍历全库执行正则和 NFKC 归一化。
@@ -213,6 +250,7 @@ export function prepareSuperSearchIndex(
   videos: IndexedVideo[],
   javMap: Map<string, JavInfo>,
   folderMap?: ReadonlyMap<string, FolderPathInfo>,
+  cinemaMetaMap?: ReadonlyMap<string, UnifiedMediaMeta>,
 ): PreparedSuperSearchIndex {
   const knownHandles = new Set<string>()
   const entries: PreparedSuperSearchEntry[] = videos.map((video) => {
@@ -221,6 +259,9 @@ export function prepareSuperSearchIndex(
     const videoAvKey = identity.avNumber ? normalizeAvNumber(identity.avNumber) : ''
     const javInfo = videoAvKey
       ? (javMap.get(videoAvKey) ?? (identity.avNumber ? javMap.get(identity.avNumber) : undefined) ?? null)
+      : null
+    const cinemaMeta = (!javInfo || video.libraryCategory === 'cinema')
+      ? findCinemaMetaForVideo(video, folder, cinemaMetaMap)
       : null
     const { folderName, folderFullPath } = getFolderSearchPaths(folder)
     const creatorHandle = identity.creator?.handle?.toLowerCase() ?? ''
@@ -246,6 +287,20 @@ export function prepareSuperSearchIndex(
     }))
     const javTitleNormalized = javInfo?.title ? normalizeQuery(javInfo.title) : ''
     const javYear = javInfo?.date ? String(new Date(javInfo.date).getFullYear()) : ''
+    const cinemaActors = (cinemaMeta?.actors ?? [])
+      .map(actor => ({ name: actor.name, normalized: normalizeActressName(actor.name) }))
+      .filter(actor => Boolean(actor.normalized))
+    const cinemaGenres = (cinemaMeta?.genres ?? []).map(cat => ({
+      name: cat,
+      normalized: normalizeQuery(cat),
+    }))
+    const cinemaDirectors = (cinemaMeta?.directors ?? []).map(dir => ({
+      name: dir,
+      normalized: normalizeQuery(dir),
+    }))
+    const cinemaTitleNormalized = cinemaMeta?.title ? normalizeQuery(cinemaMeta.title) : ''
+    const cinemaOriginalTitleNormalized = cinemaMeta?.originalTitle ? normalizeQuery(cinemaMeta.originalTitle) : ''
+    const cinemaYear = cinemaMeta?.year ? String(cinemaMeta.year) : (cinemaMeta?.releaseDate?.slice(0, 4) ?? '')
     const platformWords = identity.platform !== 'unknown'
       ? (identity.platform === 'jav' ? 'jav av' : PLATFORM_KEYWORDS[identity.platform].join(' '))
       : ''
@@ -257,6 +312,7 @@ export function prepareSuperSearchIndex(
       identity,
       videoAvKey,
       javInfo,
+      cinemaMeta,
       lowerName: normalizeQuery(video.name),
       folderName,
       folderFullPath,
@@ -270,6 +326,12 @@ export function prepareSuperSearchIndex(
       javDirectors,
       javTitleNormalized,
       javYear,
+      cinemaActors,
+      cinemaGenres,
+      cinemaDirectors,
+      cinemaTitleNormalized,
+      cinemaOriginalTitleNormalized,
+      cinemaYear,
       platformWords,
       creatorWords,
     }
@@ -316,7 +378,7 @@ export function searchIndexedVideos(
   const normalizedQueryAv = query ? normalizeAvNumber(extractedAv ?? query) : ''
 
   const { entries: resolvedEntries, knownHandles } = options?.preparedIndex
-    ?? prepareSuperSearchIndex(videos, javMap, folderMap)
+    ?? prepareSuperSearchIndex(videos, javMap, folderMap, options?.cinemaMetaMap)
 
   const cleanHandleQuery = (parsed.handleQuery ?? query).replace(/^@/, '')
   const isPlatformKeywordQuery = /^(?:only\s*fans|myfans|マイファン[ズス])$/i.test(query)
@@ -332,7 +394,7 @@ export function searchIndexedVideos(
   const results: SuperSearchResult[] = []
 
   for (const entry of resolvedEntries) {
-    const { video, folder, identity, videoAvKey, javInfo } = entry
+    const { video, folder, identity, videoAvKey, javInfo, cinemaMeta } = entry
     if (activePlatform && identity.platform !== activePlatform)
       continue
 
@@ -341,6 +403,7 @@ export function searchIndexedVideos(
       results.push({
         video,
         javInfo: null,
+        cinemaMeta: null,
         reasons: [{ kind: 'platform', label: `平台 · ${PLATFORM_LABELS[identity.platform]}` }],
         score: 60,
         platform: identity.platform,
@@ -435,6 +498,43 @@ export function searchIndexedVideos(
       }
     }
 
+    /** 通道 2b：本地院线影视元数据（cinema_meta_v1）反查 */
+    if (!parsed.dirOnly && cinemaMeta) {
+      const matchedActor = entry.cinemaActors.find(actor =>
+        (actorQuery && actor.normalized.includes(actorQuery))
+        || actor.name.toLowerCase().includes(query),
+      )
+      if (matchedActor) {
+        score += 90
+        reasons.push({ kind: 'actor', label: `演员 · ${matchedActor.name}` })
+      }
+
+      const matchedGenre = entry.cinemaGenres.find(cat => cat.normalized.includes(query))
+      if (matchedGenre) {
+        score += 65
+        reasons.push({ kind: 'genre', label: `类型 · ${matchedGenre.name}` })
+      }
+
+      const matchedDirector = entry.cinemaDirectors.find(dir => dir.normalized.includes(query))
+      if (matchedDirector) {
+        score += 60
+        reasons.push({ kind: 'director', label: `导演 · ${matchedDirector.name}` })
+      }
+
+      if (
+        (entry.cinemaTitleNormalized && entry.cinemaTitleNormalized.includes(query))
+        || (entry.cinemaOriginalTitleNormalized && entry.cinemaOriginalTitleNormalized.includes(query))
+      ) {
+        score += 65
+        reasons.push({ kind: 'title', label: '院线片名' })
+      }
+
+      if (entry.cinemaYear && /^\d{4}$/.test(query) && entry.cinemaYear === query) {
+        score += 50
+        reasons.push({ kind: 'year', label: `年份 · ${entry.cinemaYear}` })
+      }
+    }
+
     // 平台关键词通道
     if (!parsed.dirOnly && matchPlatformByQuery(query, tokens, identity.platform)) {
       score += 60
@@ -484,6 +584,7 @@ export function searchIndexedVideos(
       results.push({
         video,
         javInfo,
+        cinemaMeta,
         reasons,
         score,
         platform: identity.platform,
