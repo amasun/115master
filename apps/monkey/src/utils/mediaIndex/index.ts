@@ -53,6 +53,7 @@ export {
   detectFileUncensoredKind,
   getUncensoredBadgeMeta,
   hasUniformSha1,
+  isExplicitAdDuplicateGroup,
   isLadaFileName,
   isLtxFileName,
   isSameFolderEpisodeGroup,

@@ -1,6 +1,7 @@
 import type { IndexedVideo, LibraryFileItem } from './types'
 import type { MarkerDoc } from '@/utils/markers/types'
 import { normalizeAvNumber } from '@/utils/jav/avNumber'
+import { hasAdVideoKeyword } from './adVideoDetect'
 import { isLadaFileName, isLtxFileName, UNCENSORED_SUFFIX_RE } from './uncensoredDetector'
 
 export type DuplicateKind = 'sha1' | 'avNumber' | 'edition' | 'similar'
@@ -23,6 +24,21 @@ export interface DuplicateGroup {
   totalSize: number
   reclaimableSize: number
   suspectedMultiPart: boolean
+  /** SHA1 完全重复且命中明确垃圾/广告关键词（无星标、非 .iso），智能勾选将全选删除 */
+  allAdJunk?: boolean
+}
+
+const DISC_IMAGE_EXT_RE = /\.iso$/i
+
+/** 判断是否为「SHA1 完全重复且命中明确垃圾/广告关键词」的可全删重复组（排除星标与 .iso 镜像） */
+export function isExplicitAdDuplicateGroup(
+  group: Pick<DuplicateGroup, 'kind'> & { files: ReadonlyArray<Pick<IndexedVideo, 'name' | 'starred'>> },
+): boolean {
+  if (group.kind !== 'sha1' || group.files.length === 0)
+    return false
+  if (group.files.some(file => file.starred || DISC_IMAGE_EXT_RE.test(file.name.trim())))
+    return false
+  return group.files.some(file => hasAdVideoKeyword(file.name))
 }
 
 const BYTES_PER_GB = 1024 * 1024 * 1024
@@ -323,16 +339,25 @@ export function scoreEntryFilesForDedupe(
 
 /**
  * 智能勾选当前重复组中的冗余文件：
- * - 非疑似分段组（含所有 SHA1 一致重复组）：保留推荐项，勾选其余冗余文件
+ * - SHA1 完全重复且命中明确垃圾/广告关键词：全选该组所有文件
+ * - 其他非疑似分段组（含其余 SHA1 一致重复组）：保留推荐项，勾选其余冗余文件
  * - 疑似分段组：若组内存在 SHA1 完全一致的重复文件，同 SHA1 仅保留评分最高的一份并勾选其余冗余
  */
 export function selectSmartRedundantFids(
   groups: readonly DuplicateGroup[],
-): { fids: Set<string>, skippedMultiPart: number } {
+): { fids: Set<string>, skippedMultiPart: number, adJunkGroupCount: number } {
   const fids = new Set<string>()
   let skippedMultiPart = 0
+  let adJunkGroupCount = 0
 
   for (const group of groups) {
+    if (group.allAdJunk || isExplicitAdDuplicateGroup(group)) {
+      for (const file of group.files)
+        fids.add(file.fid)
+      adJunkGroupCount += 1
+      continue
+    }
+
     if (!group.suspectedMultiPart || group.kind === 'sha1' || hasUniformSha1(group.files)) {
       for (const file of group.files) {
         if (!file.recommendedKeep)
@@ -360,7 +385,7 @@ export function selectSmartRedundantFids(
       skippedMultiPart += 1
   }
 
-  return { fids, skippedMultiPart }
+  return { fids, skippedMultiPart, adJunkGroupCount }
 }
 
 /**
@@ -383,12 +408,13 @@ export function pruneDuplicateGroupsByFids(
       continue
     }
 
+    const allAdJunk = isExplicitAdDuplicateGroup({ kind: group.kind, files: remaining })
     const files = remaining.map((file, idx) => ({
       ...file,
-      recommendedKeep: idx === 0,
+      recommendedKeep: allAdJunk ? false : idx === 0,
     }))
     const totalSize = files.reduce((sum, f) => sum + f.size, 0)
-    const keptSize = files[0]?.size ?? 0
+    const keptSize = allAdJunk ? 0 : (files[0]?.size ?? 0)
     const nextMediaKey = group.kind === 'edition' ? (files[0]?.mediaKey ?? group.mediaKey) : group.mediaKey
 
     nextGroups.push({
@@ -400,6 +426,7 @@ export function pruneDuplicateGroupsByFids(
       suspectedMultiPart: group.kind === 'sha1' || group.id.startsWith('tv-ep:') || hasUniformSha1(files)
         ? false
         : isSuspectedMultiPartGroup(files.map(f => f.name)),
+      allAdJunk: allAdJunk || undefined,
     })
   }
   return nextGroups

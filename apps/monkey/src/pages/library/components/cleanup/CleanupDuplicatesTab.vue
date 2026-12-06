@@ -154,6 +154,13 @@
               {{ group.title }}
             </h3>
             <span
+              v-if="group.allAdJunk"
+              class="rounded-md border border-[#F43F5E]/35 bg-[#F43F5E]/15 px-2 py-0.5 text-[11px] text-[#FDA4AF]"
+              title="命中明确垃圾/广告视频关键词，智能勾选将全选删除"
+            >
+              垃圾广告 · 建议全删
+            </span>
+            <span
               v-if="group.suspectedMultiPart"
               class="rounded-md border border-[#ECA617]/30 bg-[#ECA617]/10 px-2 py-0.5 text-[11px] text-[#ECA617]"
               title="文件名包含 CD1/CD2/Part 等分段标识，智能勾选已自动跳过"
@@ -590,15 +597,20 @@ function clearDupSelection() {
 }
 
 function smartSelectRedundant() {
-  const { fids: next, skippedMultiPart } = selectSmartRedundantFids(renderedDuplicateGroups.value)
+  const { fids: next, skippedMultiPart, adJunkGroupCount } = selectSmartRedundantFids(renderedDuplicateGroups.value)
   selectedDupFids.value = next
   if (next.size === 0) {
     toast.info('当前页无可安全自动勾选的冗余文件')
     return
   }
+  const notes: string[] = []
+  if (adJunkGroupCount > 0)
+    notes.push(`含 ${adJunkGroupCount} 组垃圾广告已全选`)
+  if (skippedMultiPart > 0)
+    notes.push(`已跳过 ${skippedMultiPart} 个疑似分段组`)
   toast.success(
-    skippedMultiPart > 0
-      ? `已智能勾选本页 ${next.size} 个冗余文件（已跳过 ${skippedMultiPart} 个疑似分段组）`
+    notes.length > 0
+      ? `已智能勾选本页 ${next.size} 个冗余文件（${notes.join('，')}）`
       : `已智能勾选本页 ${next.size} 个冗余文件`,
   )
 }

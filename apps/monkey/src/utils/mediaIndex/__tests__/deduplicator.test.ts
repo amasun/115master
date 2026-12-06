@@ -559,4 +559,85 @@ describe('deduplicator', () => {
       expect(crackedResult.genres).toEqual(['单体作品'])
     })
   })
+
+  describe('explicit ad junk SHA1 groups', () => {
+    it('selects all files in SHA1 duplicate groups matching explicit ad keywords while keeping normal SHA1 groups safe', () => {
+      const ad1 = makeVideo({
+        fid: 'ad-1',
+        pickCode: 'pc-ad-1',
+        sha1: 'sha-ad',
+        name: '三国志H版HH.22HY.CC.mp4',
+        size: 1_700_000,
+        duration: 9,
+      })
+      const ad2 = makeVideo({
+        fid: 'ad-2',
+        pickCode: 'pc-ad-2',
+        sha1: 'sha-ad',
+        name: '三国志H版HH.22HY.CC.mp4',
+        size: 1_700_000,
+        duration: 9,
+      })
+      const normal1 = makeVideo({
+        fid: 'ok-1',
+        pickCode: 'pc-ok-1',
+        sha1: 'sha-ok',
+        avNumber: 'SSIS-001',
+        name: 'SSIS-001.mp4',
+        size: 2_000_000_000,
+      })
+      const normal2 = makeVideo({
+        fid: 'ok-2',
+        pickCode: 'pc-ok-2',
+        sha1: 'sha-ok',
+        avNumber: 'SSIS-001',
+        name: 'SSIS-001-copy.mp4',
+        size: 2_000_000_000,
+      })
+
+      const groups = analyzeDuplicateGroups(
+        [ad1, ad2, normal1, normal2],
+        [
+          makeEntry('file:ad-1', [ad1, ad2]),
+          makeEntry('jav:SSIS001', [normal1, normal2], 'SSIS-001'),
+        ],
+      )
+
+      const adGroup = groups.find(g => g.kind === 'sha1' && g.files.some(f => f.fid === 'ad-1'))
+      const okGroup = groups.find(g => g.kind === 'sha1' && g.files.some(f => f.fid === 'ok-1'))
+
+      expect(adGroup?.allAdJunk).toBe(true)
+      expect(adGroup?.files.every(f => !f.recommendedKeep)).toBe(true)
+      expect(adGroup?.reclaimableSize).toBe(adGroup?.totalSize)
+
+      expect(okGroup?.allAdJunk).toBeUndefined()
+      expect(okGroup?.files.some(f => f.recommendedKeep)).toBe(true)
+
+      const selected = selectSmartRedundantFids(groups)
+      expect(selected.adJunkGroupCount).toBe(1)
+      expect(Array.from(selected.fids).sort()).toEqual(['ad-1', 'ad-2', 'ok-2'])
+    })
+
+    it('never marks starred or .iso SHA1 duplicate groups as allAdJunk', () => {
+      const starredAd1 = makeVideo({ fid: 'st-1', sha1: 'sha-st', name: '澳门推广.mp4', starred: true })
+      const starredAd2 = makeVideo({ fid: 'st-2', sha1: 'sha-st', name: '澳门推广.mp4' })
+      const isoAd1 = makeVideo({ fid: 'iso-1', sha1: 'sha-iso', name: '葡京赌场.iso', size: 600_000_000, duration: 1200 })
+      const isoAd2 = makeVideo({ fid: 'iso-2', sha1: 'sha-iso', name: '葡京赌场.iso', size: 600_000_000, duration: 1200 })
+
+      const groups = analyzeDuplicateGroups(
+        [starredAd1, starredAd2, isoAd1, isoAd2],
+        [
+          makeEntry('file:st-1', [starredAd1, starredAd2]),
+          makeEntry('file:iso-1', [isoAd1, isoAd2]),
+        ],
+      )
+
+      expect(groups.every(g => !g.allAdJunk)).toBe(true)
+      expect(groups.every(g => g.files.some(f => f.recommendedKeep))).toBe(true)
+
+      const selected = selectSmartRedundantFids(groups)
+      expect(selected.adJunkGroupCount).toBe(0)
+      expect(selected.fids.size).toBe(2)
+    })
+  })
 })

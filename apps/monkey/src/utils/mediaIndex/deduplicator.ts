@@ -7,6 +7,7 @@ import {
   compareCandidates,
   countDocMarkers,
   hasUniformSha1,
+  isExplicitAdDuplicateGroup,
   isSameFolderEpisodeGroup,
   isSuspectedMultiPartGroup,
   normalizeStem,
@@ -20,6 +21,7 @@ export {
   type DuplicateGroup,
   type DuplicateKind,
   hasUniformSha1,
+  isExplicitAdDuplicateGroup,
   isSameFolderEpisodeGroup,
   isSuspectedMultiPartGroup,
   pruneDuplicateGroupsByFids,
@@ -68,13 +70,14 @@ function buildGroup(
     })
     .sort(compareCandidates)
 
+  const allAdJunk = isExplicitAdDuplicateGroup({ kind, files: scored })
   const files = scored.map((item, idx) => ({
     ...item,
-    recommendedKeep: idx === 0,
+    recommendedKeep: allAdJunk ? false : idx === 0,
   }))
 
   const totalSize = files.reduce((sum, f) => sum + f.size, 0)
-  const keptSize = files[0]?.size ?? 0
+  const keptSize = allAdJunk ? 0 : (files[0]?.size ?? 0)
 
   return {
     id,
@@ -88,6 +91,7 @@ function buildGroup(
     suspectedMultiPart: kind === 'sha1' || hasUniformSha1(files)
       ? false
       : isSuspectedMultiPartGroup(files.map(f => f.name)),
+    ...(allAdJunk ? { allAdJunk: true } : {}),
   }
 }
 
