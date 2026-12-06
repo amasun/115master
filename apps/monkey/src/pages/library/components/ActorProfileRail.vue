@@ -172,6 +172,23 @@
           </button>
         </div>
 
+        <!-- 单演员范围批量去重 -->
+        <button
+          type="button"
+          class="btn btn-xs w-full gap-1.5 rounded-xl font-medium"
+          :class="actorDuplicateGroups.length > 0
+            ? 'btn-warning btn-soft'
+            : 'btn-ghost bg-base-100/50 border-base-content/8 text-base-content/60 border'"
+          @click="duplicateDialogOpen = true"
+        >
+          <Icon :name="I.COPY" class="text-xs" />
+          <span>
+            {{ actorDuplicateGroups.length > 0
+              ? `演员去重（${actorDuplicateGroups.length} 组 · ${actorDuplicateRedundantCount} 冗余）`
+              : '演员去重（无重复）' }}
+          </span>
+        </button>
+
         <!-- 本库统计 2 格卡片 -->
         <div class="bg-base-100/45 border-base-content/6 divide-base-content/8 grid grid-cols-2 divide-x rounded-2xl border py-2.5 text-center">
           <div class="flex flex-col gap-0.5 px-1">
@@ -281,6 +298,11 @@
         </a>
       </div>
     </div>
+    <ActorDuplicateDialog
+      v-model:open="duplicateDialogOpen"
+      :actor-name="displayName"
+      :groups="actorDuplicateGroups"
+    />
   </aside>
 </template>
 
@@ -296,6 +318,8 @@ import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 import { fetchActorProfile } from '@/utils/mediaIndex'
+import { analyzeActorDuplicateGroups } from './actorDuplicate'
+import ActorDuplicateDialog from './ActorDuplicateDialog.vue'
 import { resolveDriveLabelName } from './tagRail'
 
 const props = defineProps<{
@@ -340,9 +364,11 @@ const isHidden = computed(() => store.isActorHidden(actorKey.value))
 const actorNote = computed(() => store.getActorNote(actorKey.value))
 const editingNote = shallowRef(false)
 const noteDraft = shallowRef('')
+const duplicateDialogOpen = shallowRef(false)
 
 watch(actorKey, () => {
   editingNote.value = false
+  duplicateDialogOpen.value = false
 })
 
 function startEditNote() {
@@ -383,6 +409,16 @@ const actorEntries = computed(() => {
     .map(key => store.libraryIndex.entryMap.get(key))
     .filter((item): item is NonNullable<typeof item> => Boolean(item))
 })
+
+const actorDuplicateGroups = computed(() =>
+  analyzeActorDuplicateGroups(actorEntries.value, store.videos, store.markerDocs),
+)
+
+const actorDuplicateRedundantCount = computed(() =>
+  actorDuplicateGroups.value
+    .filter(group => !group.suspectedMultiPart)
+    .reduce((sum, group) => sum + Math.max(0, group.files.length - 1), 0),
+)
 
 const totalSizeFallback = computed(() =>
   actorEntries.value.reduce((sum, entry) => sum + entry.totalSize, 0),

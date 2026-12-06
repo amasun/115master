@@ -111,6 +111,40 @@ describe('junkScanner', () => {
       expect(isAdVideo(underLimitShort, { maxDurationSec: 600, maxSizeMB: 10, matchMode: 'or' })).toBe(true)
     })
 
+    it('detects 22hy.cc game ad videos and their keyword variants without domain', () => {
+      const screenshotAds = [
+        '18禁游戏22HY.CC热门推荐 斗罗H版 三国志H版 星空天使1.mp4',
+        '三国志H版HH.22HY.CC.mp4',
+        '精爆騎姫! 收录美人！帝王恩宠！1.22HY.CC.mp4',
+      ]
+      const domainStrippedAds = [
+        '18禁游戏热门推荐.mp4',
+        '斗罗H版.mp4',
+        '三国志H版HH.mp4',
+        '星空天使1.mp4',
+        '精爆騎姫! 帝王恩宠.mp4',
+        '收录美人特辑.mp4',
+      ]
+
+      for (const name of [...screenshotAds, ...domainStrippedAds]) {
+        const video = makeVideo({
+          fid: `kw-${name}`,
+          name,
+          duration: 3600,
+          size: 200 * 1024 * 1024,
+        })
+        expect(isAdVideo(video, { maxDurationSec: 60, maxSizeMB: 50, matchMode: 'and' })).toBe(true)
+      }
+
+      const normalFeature = makeVideo({
+        fid: 'normal-feature',
+        name: '押しに弱くてイヤだと言えない受付嬢とエロ整体師 葵.mp4',
+        duration: 3600,
+        size: 2 * 1024 ** 3,
+      })
+      expect(isAdVideo(normalFeature, { maxDurationSec: 60, maxSizeMB: 50, matchMode: 'and' })).toBe(false)
+    })
+
     it('clamps ad duration and size thresholds while rejecting invalid inputs', () => {
       expect(clampAdMaxDurationSec(undefined)).toBe(90)
       expect(clampAdMaxDurationSec('')).toBe(90)
@@ -126,6 +160,73 @@ describe('junkScanner', () => {
       expect(clampAdMaxSizeMB(0)).toBe(1)
       expect(clampAdMaxSizeMB(800)).toBe(500)
       expect(clampAdMaxSizeMB(120.4)).toBe(120)
+    })
+
+    it('detects Simplified & Traditional junk video keywords and ad domains while ignoring size and duration limits', () => {
+      const junkNames = [
+        '社區最新情報.mp4',
+        '社区最新情报.mp4',
+        '台湾uu美少女直播 20年信誉保证服务全球.mp4',
+        '激情隨時看 suu26.com.mp4',
+        'UU直播 20年信誉保证拥有海量美女等你来选 suu37.com.mp4',
+        '台灣UU線上美女聊天 suu27.com.mp4',
+        'UU直播 20年信誉保证 真诚邀请你体验真实的裸聊suu33.com.mp4',
+        '台妹子線上現場直播各式花式表演.mp4',
+        '妹妹在精彩表演 ——--哥哥快来大饱眼福uuf39.com.mp4',
+        '妹妹直播,可以指挥表演 A57X.mp4',
+        'N房间的精彩直播 只有你想不到的刺激 UUS75.COM.mp4',
+        '美女直播.mp4',
+        '澳门银河赌场-注册免费送36元 可提款-.mp4',
+        '澳門銀河賭場-註冊免費送36元 可提款-.mp4',
+        '22HY.CC成人色情遊戲.mp4',
+        '22hy.cc成人色情游戏.mp4',
+        '澳门威尼斯人注册免费送48元.mp4',
+        '美女荷官竟然被....vip1196.mp4',
+        '星空天使YY.22HY.CC.mp4',
+        '猎艳传奇CC.22HY.CC.mp4',
+        'GM.GM85.CC小舞归来 斗罗大陆成人版1.mp4',
+        'GM.GM85.CC小舞歸來 鬥羅大陸成人版1.mp4',
+      ]
+
+      const strictOptions = { maxDurationSec: 10, maxSizeMB: 1, matchMode: 'and' as const }
+      const candidates = junkNames.map((name, idx) =>
+        makeVideo({
+          fid: `junk-${idx}`,
+          name,
+          duration: 3600,
+          size: 800 * 1024 * 1024,
+        }),
+      )
+      const normalVideo = makeVideo({
+        fid: 'normal-1',
+        name: 'SSIS-001.mp4',
+        duration: 3600,
+        size: 800 * 1024 * 1024,
+      })
+      const starredJunk = makeVideo({
+        fid: 'starred-junk',
+        name: '社區最新情報.mp4',
+        duration: 3600,
+        size: 800 * 1024 * 1024,
+        starred: true,
+      })
+      const isoJunk = makeVideo({
+        fid: 'iso-junk',
+        name: '澳門銀河賭場.iso',
+        duration: 10,
+        size: 5 * 1024 * 1024,
+      })
+
+      for (const candidate of candidates) {
+        expect(isAdVideo(candidate, strictOptions)).toBe(true)
+      }
+      expect(isAdVideo(normalVideo, strictOptions)).toBe(false)
+      expect(isAdVideo(starredJunk, strictOptions)).toBe(false)
+      expect(isAdVideo(isoJunk, strictOptions)).toBe(false)
+
+      const detected = detectAdVideos([...candidates, normalVideo, starredJunk, isoJunk], strictOptions)
+      expect(detected).toHaveLength(junkNames.length)
+      expect(detected.every(item => item.reason === '文件名含推广/广告关键词')).toBe(true)
     })
   })
 

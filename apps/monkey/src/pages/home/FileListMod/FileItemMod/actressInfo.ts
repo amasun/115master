@@ -3,6 +3,7 @@ import { FileListType, FileType } from '@/pages/home/types'
 import { actressFaceDB } from '@/utils/actressFaceDB'
 import { imageCache } from '@/utils/cache'
 import { appLogger } from '@/utils/logger'
+import { ACTOR_AVATAR_COMPRESS_OPTIONS } from '@/utils/mediaIndex'
 import { FileItemModBase } from './base'
 
 /** 演员头像增强共用日志。 */
@@ -263,12 +264,7 @@ export class FileItemModActressInfo extends FileItemModBase {
             const blob = await response.blob()
 
             /** 压缩图片后再缓存 */
-            const compressedBlob = await imageUtil.compress(blob, {
-              maxWidth: 200,
-              maxHeight: 200,
-              quality: 0.8,
-              type: 'image/webp',
-            })
+            const compressedBlob = await imageUtil.compress(blob, ACTOR_AVATAR_COMPRESS_OPTIONS)
 
             // 存储到imageCache中
             await imageCache.set(cacheKey, compressedBlob)

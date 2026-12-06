@@ -44,8 +44,20 @@ export const AD_SAFE_MAX_SIZE_MB = AD_SIZE_MAX_MB
 
 const DEFAULT_MAX_AD_DURATION_SEC = 60
 const DEFAULT_MAX_AD_SIZE_MB = 50
-const AD_KEYWORD_RE = /宣传|广告|推广|澳门|赌场|葡京|最新地址|永久地址|防走丢|app下载|扫码|网址|导航/i
+const AD_KEYWORD_RE = /宣传|宣傳|广告|廣告|推广|推廣|澳门|澳門|赌场|賭場|葡京|最新地址|永久地址|防走丢|防走丟|app下载|app下載|扫码|掃碼|网址|網址|导航|導航|社区最新情报|社區最新情報|uu直播|uu美少女直播|uu线上美女|uu線上美女|20年信誉保证|20年信譽保證|信誉保证服务全球|信譽保證服務全球|激情随时看|激情隨時看|海量美女等你来选|海量美女等你來選|真实的裸聊|真實的裸聊|台妹子线上现场直播|台妹子線上現場直播|各式花式表演|哥哥快来大饱眼福|哥哥快來大飽眼福|妹妹直播|可以指挥表演|可以指揮表演|n房间的精彩直播|n房間的精彩直播|只有你想不到的刺激|美女直播|注册免费送|註冊免費送|可提款|美女荷官|成人色情游戏|成人色情遊戲|18禁游戏|18禁遊戲|星空天使|猎艳传奇|獵艷傳奇|斗罗大陆成人版|斗羅大陸成人版|鬥羅大陸成人版|斗罗H版|斗羅H版|鬥羅H版|三国志H版|三國志H版|精爆骑姬|精爆騎姬|精爆騎姫|收录美人|收錄美人|帝王恩宠|帝王恩寵/i
+const AD_DOMAIN_PATTERNS = [
+  /(?:^|[^a-z0-9])(?:suu|uuf|uus)\d+\.com(?:[^a-z0-9]|$)/i,
+  /22hy\.cc/i,
+  /gm85\.cc/i,
+  /(?:^|[^a-z0-9])vip1196(?:[^a-z0-9]|$)/i,
+  /(?:^|[^a-z0-9])a57x(?:[^a-z0-9]|$)/i,
+] as const
 const DISC_IMAGE_EXT_RE = /\.iso$/i
+
+/** 判断文件名是否命中垃圾/广告视频关键词或域名模式（兼容简繁体） */
+export function hasAdVideoKeyword(name: string): boolean {
+  return AD_KEYWORD_RE.test(name) || AD_DOMAIN_PATTERNS.some(pattern => pattern.test(name))
+}
 
 function clampThreshold(value: unknown, min: number, max: number, fallback: number): number {
   if (value === null || value === undefined || typeof value === 'boolean')
@@ -107,6 +119,9 @@ export function isAdVideo(
   if (DISC_IMAGE_EXT_RE.test(video.name.trim()))
     return false
 
+  if (hasAdVideoKeyword(video.name))
+    return true
+
   const hardMaxSizeBytes = Math.max(AD_SAFE_MAX_SIZE_MB, maxSizeMB) * 1024 * 1024
   if (video.size > hardMaxSizeBytes)
     return false
@@ -115,10 +130,7 @@ export function isAdVideo(
   const isSmall = video.size > 0 && video.size <= maxSizeBytes
   const matchedThreshold = matchMode === 'or' ? (isShort || isSmall) : (isShort && isSmall)
 
-  if (matchedThreshold)
-    return true
-
-  return AD_KEYWORD_RE.test(video.name) && video.size <= maxSizeBytes
+  return matchedThreshold
 }
 
 /** 判断整条影视库条目是否全部由疑似广告视频构成 */
@@ -146,7 +158,7 @@ export function detectAdVideos(
   return videos
     .filter(video => isAdVideo(video, options))
     .map((video): JunkFileItem => {
-      const hasAdKeyword = AD_KEYWORD_RE.test(video.name)
+      const hasAdKeyword = hasAdVideoKeyword(video.name)
       const sizeMB = (video.size / (1024 * 1024)).toFixed(1)
       const reason = hasAdKeyword
         ? '文件名含推广/广告关键词'

@@ -132,8 +132,8 @@ describe('mediaPicker', () => {
     const avatarResult = await compressCustomAvatar(src)
     expect(avatarResult).toBe(avatar)
     expect(compressMock).toHaveBeenNthCalledWith(3, src, {
-      maxWidth: 480,
-      maxHeight: 480,
+      maxWidth: 200,
+      maxHeight: 200,
       quality: 0.8,
       type: 'image/webp',
     })

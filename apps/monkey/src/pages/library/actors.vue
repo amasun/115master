@@ -147,7 +147,7 @@
         v-for="vRow in actorVirtualItems"
         :key="vRow.index"
         :data-index="vRow.index"
-        class="absolute top-0 left-0 grid w-full gap-4 pb-4"
+        class="absolute top-0 left-0 grid w-full gap-3 pb-3"
         :style="{
           gridTemplateColumns: `repeat(${actorColumns}, minmax(0, 1fr))`,
           height: `${estimatedActorRowHeight}px`,
@@ -158,7 +158,7 @@
           v-for="actor in actorRows[vRow.index] ?? []"
           :key="actor.key"
           type="button"
-          class="group bg-base-200/45 border-base-content/8 hover:border-primary/45 hover:bg-base-200/75 flex h-full flex-col overflow-hidden rounded-2xl border text-left transition-all duration-200"
+          class="group bg-base-200/45 border-base-content/8 hover:border-primary/45 hover:bg-base-200/75 flex h-full flex-col overflow-hidden rounded-xl border text-left transition-all duration-200"
           @click="openActorWorks(actor.name)"
           @contextmenu.prevent="openActorMenu($event, actor)"
         >
@@ -176,7 +176,7 @@
               v-else
               class="from-base-content/10 via-base-300/80 to-base-content/5 text-base-content/45 flex size-full flex-col items-center justify-center gap-2 bg-gradient-to-br"
             >
-              <span class="bg-base-content/10 text-base-content/75 flex size-16 items-center justify-center rounded-full text-2xl font-semibold">
+              <span class="bg-base-content/10 text-base-content/75 flex size-12 items-center justify-center rounded-full text-lg font-semibold">
                 {{ actor.name.slice(0, 1) }}
               </span>
             </div>
@@ -187,27 +187,27 @@
               :title="store.isActorFavorite(actor.key) ? '取消收藏' : '收藏演员'"
               :aria-label="store.isActorFavorite(actor.key) ? '取消收藏' : '收藏演员'"
               :aria-pressed="store.isActorFavorite(actor.key)"
-              class="fav-icon-outline absolute top-2 right-2 z-10 inline-flex cursor-pointer items-center justify-center p-0.5 drop-shadow-sm transition-all hover:scale-110"
+              class="fav-icon-outline absolute top-1.5 right-1.5 z-10 inline-flex cursor-pointer items-center justify-center p-0.5 drop-shadow-sm transition-all hover:scale-110"
               :class="store.isActorFavorite(actor.key)
                 ? 'text-rose-500 opacity-100'
                 : 'text-rose-400/80 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-rose-500'"
               @click.stop="handleToggleFavorite(actor)"
             >
-              <Icon :name="store.isActorFavorite(actor.key) ? I.HEART_FILL : I.HEART" size="custom" class="size-5" />
+              <Icon :name="store.isActorFavorite(actor.key) ? I.HEART_FILL : I.HEART" size="custom" class="size-4" />
             </button>
 
             <!-- 左上角：有打点作品数 -->
             <span
               v-if="actor.markedCount > 0"
               title="有打点的作品数"
-              class="lib-card-badge lib-card-badge-marker pointer-events-none absolute top-2 left-2"
+              class="lib-card-badge lib-card-badge-marker pointer-events-none absolute top-1.5 left-1.5"
             >
               <Icon :name="I.MARKER" :filled="true" size="custom" class="lib-card-badge-icon" />
               <span>{{ actor.markedCount }}</span>
             </span>
 
             <!-- 左下角：作品数 -->
-            <span class="lib-card-badge pointer-events-none absolute bottom-2 left-2">
+            <span class="lib-card-badge pointer-events-none absolute bottom-1.5 left-1.5">
               {{ actor.count }} 部
             </span>
 
@@ -216,28 +216,28 @@
               type="button"
               title="更换头像"
               aria-label="更换头像"
-              class="btn btn-circle btn-xs border-base-content/15 absolute right-2 bottom-2 border bg-black/70 text-white opacity-0 shadow-sm backdrop-blur-xs transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-black/90"
+              class="btn btn-circle btn-xs border-base-content/15 absolute right-1.5 bottom-1.5 border bg-black/70 text-white opacity-0 shadow-sm backdrop-blur-xs transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-black/90"
               @click.stop="store.openAvatarPicker(actor)"
             >
               <Icon :name="I.RENAME" class="text-xs" />
             </button>
           </div>
 
-          <div class="flex flex-col gap-1 p-3">
+          <div class="flex flex-col gap-0.5 p-2">
             <h3
               :title="actor.name"
-              class="text-base-content truncate text-sm leading-snug font-semibold"
+              class="text-base-content truncate text-xs leading-snug font-semibold"
             >
               {{ actor.name }}
             </h3>
             <p
               v-if="store.getActorNote(actor.key)"
               :title="store.getActorNote(actor.key)"
-              class="text-primary/85 truncate text-[11px] leading-tight"
+              class="text-primary/85 truncate text-[10px] leading-tight"
             >
               {{ store.getActorNote(actor.key) }}
             </p>
-            <div class="text-base-content/55 flex items-center justify-between gap-2 text-[11px] tabular-nums">
+            <div class="text-base-content/55 flex items-center justify-between gap-2 text-[10px] tabular-nums">
               <span>{{ actor.count }} 部作品</span>
               <span>{{ format.fileSize(actor.totalSize) }}</span>
             </div>
@@ -500,23 +500,14 @@ const sortedActors = computed(() => {
   return list.sort((a, b) => b.count - a.count || b.latestMtime - a.latestMtime || a.name.localeCompare(b.name, 'zh-CN'))
 })
 
+const ACTOR_CARD_GAP = 12
 const actorGridRef = ref<HTMLElement>()
 const actorGridWidth = shallowRef(960)
 const actorScrollMargin = shallowRef(0)
-const viewportWidth = shallowRef(typeof window !== 'undefined' ? window.innerWidth : 1280)
 
-const actorColumns = computed(() => {
-  const w = viewportWidth.value
-  if (w >= 1280)
-    return 6
-  if (w >= 1024)
-    return 5
-  if (w >= 768)
-    return 4
-  if (w >= 640)
-    return 3
-  return 2
-})
+const actorColumns = computed(() =>
+  Math.max(3, Math.floor((Math.max(280, actorGridWidth.value) + ACTOR_CARD_GAP) / (132 + ACTOR_CARD_GAP))),
+)
 
 const activeActorRows = computed(() => {
   const cols = actorColumns.value
@@ -537,8 +528,8 @@ const actorRows = computed(() =>
 
 const estimatedActorRowHeight = computed(() => {
   const cols = actorColumns.value
-  const cardWidth = Math.max(120, (actorGridWidth.value - 16 * (cols - 1)) / cols)
-  return Math.round(cardWidth * (4 / 3) + 96 + 16)
+  const cardWidth = Math.max(96, (actorGridWidth.value - ACTOR_CARD_GAP * (cols - 1)) / cols)
+  return Math.round(cardWidth * (4 / 3) + 68 + ACTOR_CARD_GAP)
 })
 
 const actorVirtualizer = useWindowVirtualizer(computed(() => ({
@@ -564,7 +555,6 @@ watch(estimatedActorRowHeight, () => {
 function updateActorGridMetrics() {
   if (!isActive.value)
     return
-  viewportWidth.value = window.innerWidth
   if (!actorGridRef.value)
     return
   const width = actorGridRef.value.clientWidth

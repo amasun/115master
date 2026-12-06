@@ -334,12 +334,14 @@ export async function compressCustomCover(blob: Blob): Promise<{ thumbBlob: Blob
   return { thumbBlob, fullBlob }
 }
 
-/** 将自定义演员头像压缩为 480px WebP */
+export const ACTOR_AVATAR_COMPRESS_OPTIONS = {
+  maxWidth: 200,
+  maxHeight: 200,
+  quality: 0.8,
+  type: 'image/webp' as const,
+}
+
+/** 将自定义演员头像压缩为 200px WebP（与刮削缓存头像规格一致） */
 export async function compressCustomAvatar(blob: Blob): Promise<Blob> {
-  return imageUtil.compress(blob, {
-    maxWidth: 480,
-    maxHeight: 480,
-    quality: 0.8,
-    type: 'image/webp',
-  }).catch(() => blob)
+  return imageUtil.compress(blob, ACTOR_AVATAR_COMPRESS_OPTIONS).catch(() => blob)
 }

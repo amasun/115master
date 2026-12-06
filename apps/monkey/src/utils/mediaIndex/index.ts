@@ -130,6 +130,7 @@ export type {
   MediaCommentSourceStatus,
 } from './mediaComments'
 export {
+  ACTOR_AVATAR_COMPRESS_OPTIONS,
   collectLocalAvatarCandidates,
   collectLocalCoverCandidates,
   compressCustomAvatar,
