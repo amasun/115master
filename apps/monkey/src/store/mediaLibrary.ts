@@ -65,6 +65,7 @@ import {
 } from '@/utils/mediaIndex'
 import { goToPlayer } from '@/utils/route'
 import { Scheduler } from '@/utils/scheduler'
+import { normalizeActorKey } from '@/utils/superSearch'
 import {
   getConfiguredIndexRootCids,
   userSettings,
@@ -454,6 +455,20 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     if (entries.value.length === 0)
       return
     libraryIndex.value = buildLibraryIndex(entries.value, actorWorks.value, customActorMerges.value)
+  }
+
+  function upsertActorWorks(entry: ActorWorksCacheEntry) {
+    const targetKey = normalizeActorKey(entry.actorKey || entry.name)
+    if (!targetKey)
+      return
+    const next = [...actorWorks.value]
+    const existingIndex = next.findIndex(item => normalizeActorKey(item.actorKey || item.name) === targetKey)
+    if (existingIndex >= 0)
+      next[existingIndex] = entry
+    else
+      next.push(entry)
+    actorWorks.value = next
+    rebuildIndexOnly()
   }
 
   function scheduleDeferredIndexRefresh(delayMs = 3000) {
@@ -1040,8 +1055,10 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     videos,
     markerDocs,
     entries,
+    actorWorks,
     metaMap,
     libraryIndex,
+    upsertActorWorks,
     filter,
     aspectMode,
     density,

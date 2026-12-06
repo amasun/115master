@@ -46,6 +46,8 @@ export interface LibraryIndex {
   publishers: FacetCount[]
   driveLabels: DriveLabelFacetCount[]
   autoTags: AutoTagFacetCount[]
+  /** 演员反查列表页提供的轻量标题映射（mediaKey -> title，用于未刮削影片先行展示作品名） */
+  workTitleByMediaKey: Map<string, string>
   query: (filter: LibraryFilterState, options?: LibraryQueryOptions) => LibraryEntry[]
   patchEntry: (nextEntry: LibraryEntry) => boolean
 }
@@ -251,6 +253,7 @@ export function buildLibraryIndex(
   const byDriveLabel = new Map<string, Set<string>>()
   const byAutoTag = new Map<AutoTagId, Set<string>>()
   const driveLabelMeta = new Map<string, { id: string, name: string, color?: string }>()
+  const workTitleByMediaKey = new Map<string, string>()
 
   entries.forEach((entry, index) => {
     entryMap.set(entry.mediaKey, entry)
@@ -396,6 +399,10 @@ export function buildLibraryIndex(
       actorNames.forEach((name) => {
         addSetValue(rawAliasesByKey, canonicalKey, name)
       })
+      const workTitle = item.workTitles?.[avKey] || item.workTitles?.[av]
+      const trimmedTitle = workTitle?.trim()
+      if (trimmedTitle && !workTitleByMediaKey.has(mediaKey))
+        workTitleByMediaKey.set(mediaKey, trimmedTitle)
     })
   })
 
@@ -606,7 +613,7 @@ export function buildLibraryIndex(
         return false
       if (filter.scrapeStatus === 'unscraped' && entry.meta !== null)
         return false
-      if (keyword && !matchesKeyword(entry, keyword, normalizedKeyword, getMediaActorSearchNames(entry.mediaKey), options))
+      if (keyword && !matchesKeyword(entry, keyword, normalizedKeyword, getMediaActorSearchNames(entry.mediaKey), options, workTitleByMediaKey.get(entry.mediaKey)))
         return false
       return true
     })
@@ -653,6 +660,7 @@ export function buildLibraryIndex(
     publishers,
     driveLabels,
     autoTags,
+    workTitleByMediaKey,
     query,
     patchEntry,
   }

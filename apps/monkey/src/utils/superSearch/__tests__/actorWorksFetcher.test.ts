@@ -463,4 +463,102 @@ describe('actorWorksFetcher', () => {
     expect(result.entry.aliases).toContain('Tsumugi Akari')
     expect(result.entry.aliases).not.toContain('42 部影片')
   })
+
+  it('从 JavBus 与 JavDB 作品列表提取轻量作品名，并在加载更多时合并保留', async () => {
+    const { store } = createMemoryStore()
+    const { request } = createMockRequest((url) => {
+      if (url.includes('/searchstar/')) {
+        return {
+          body: '<div class="avatar-box"><a href="/star/9ab"><span>河北彩花</span></a></div>',
+        }
+      }
+      if (url === 'https://www.javbus.com/star/9ab') {
+        return {
+          body: `
+            <div class="movie-box">
+              <div class="photo-frame"><img title="SSIS-001 作品一标题"></div>
+              <div class="photo-info"><span><date>SSIS-001</date><date>2023-01-01</date></span></div>
+            </div>
+            <div class="movie-box">
+              <div class="photo-info"><span>纯节点标题二<br><date>SSIS-002</date><date>2023-02-01</date></span></div>
+            </div>
+            <a id="next" href="/star/9ab/2">下一页</a>
+          `,
+        }
+      }
+      if (url === 'https://www.javbus.com/star/9ab/2') {
+        return {
+          body: `
+            <div class="movie-box">
+              <div class="photo-frame"><img title="SSIS-003"></div>
+              <div class="photo-info"><span><date>SSIS-003</date><date>2023-03-01</date></span></div>
+            </div>
+            <div class="movie-box">
+              <div class="photo-frame"><img title="第二页真实作品名"></div>
+              <div class="photo-info"><span><date>SSIS-004</date><date>2023-04-01</date></span></div>
+            </div>
+          `,
+        }
+      }
+      return { status: 404, body: '' }
+    })
+
+    const first = await fetchActorWorks('河北彩花', {
+      maxPages: 1,
+      request,
+      sleep: instantSleep,
+      now: () => 10_000,
+      store,
+    })
+
+    expect(first.entry.workTitles).toEqual({
+      SSIS001: '作品一标题',
+      SSIS002: '纯节点标题二',
+    })
+
+    const more = await fetchActorWorks('河北彩花', {
+      existingEntry: first.entry,
+      maxPages: 1,
+      request,
+      sleep: instantSleep,
+      now: () => 11_000,
+      store,
+    })
+
+    expect(more.entry.workTitles).toEqual({
+      SSIS001: '作品一标题',
+      SSIS002: '纯节点标题二',
+      SSIS004: '第二页真实作品名',
+    })
+    expect(more.entry.workTitles?.SSIS003).toBeUndefined()
+  })
+
+  it('传入已知 JavBus profileUrl 时跳过搜索页直接翻页反查', async () => {
+    const { store } = createMemoryStore()
+    const { request, calls } = createMockRequest((url) => {
+      if (url === 'https://www.javbus.com/star/xyz') {
+        return {
+          body: `
+            <div class="movie-box">
+              <div class="photo-frame"><img title="ABP-123 直连作品名"></div>
+              <div class="photo-info"><span><date>ABP-123</date></span></div>
+            </div>
+          `,
+        }
+      }
+      return { status: 404, body: '' }
+    })
+
+    const result = await fetchActorWorks('凉森玲梦', {
+      profileUrl: 'https://www.javbus.com/star/xyz',
+      request,
+      sleep: instantSleep,
+      now: () => 12_000,
+      store,
+    })
+
+    expect(calls).toEqual(['https://www.javbus.com/star/xyz'])
+    expect(result.entry.avNumbers).toEqual(['ABP123'])
+    expect(result.entry.workTitles).toEqual({ ABP123: '直连作品名' })
+  })
 })

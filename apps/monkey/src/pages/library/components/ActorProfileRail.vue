@@ -274,6 +274,61 @@
           </div>
         </div>
 
+        <!-- 全库作品反查状态栏 -->
+        <div
+          v-if="worksLoading || worksEntry || worksError"
+          class="bg-base-100/40 border-base-content/6 flex flex-col gap-1.5 rounded-2xl border px-3 py-2 text-[11px]"
+        >
+          <div v-if="worksLoading" class="text-base-content/75 flex items-center gap-2">
+            <Icon :name="I.LOADING" class="text-primary size-3.5 shrink-0 animate-spin" />
+            <span class="min-w-0 flex-1 leading-snug">{{ worksProgressText }}</span>
+          </div>
+          <div v-else-if="worksEntry" class="flex items-center justify-between gap-2">
+            <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              <span class="text-base-content/70 truncate">
+                已反查 {{ worksEntry.avNumbers.length }} 部（{{ worksEntry.fetchedPages }} 页）
+              </span>
+              <span
+                v-if="unscrapedCount > 0"
+                class="bg-primary/15 text-primary shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+              >
+                含 {{ unscrapedCount }} 部未刮削
+              </span>
+            </div>
+            <div class="flex shrink-0 items-center gap-1">
+              <button
+                v-if="canLoadMoreWorks"
+                type="button"
+                class="btn btn-ghost btn-xs text-primary h-6 min-h-0 rounded-lg px-1.5 text-[10px]"
+                @click="syncActorWorks({ loadMore: true })"
+              >
+                加载更多
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs text-base-content/55 hover:text-base-content size-6 min-h-0 rounded-lg p-0"
+                title="重新反查作品列表"
+                aria-label="重新反查作品列表"
+                @click="syncActorWorks({ forceRefresh: true })"
+              >
+                <Icon :name="I.RESTART" class="size-3" />
+              </button>
+            </div>
+          </div>
+          <div v-else-if="worksError" class="flex items-center justify-between gap-2">
+            <span class="text-warning/90 min-w-0 flex-1 truncate" :title="worksError">
+              {{ worksError }}
+            </span>
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs text-primary h-6 min-h-0 shrink-0 rounded-lg px-1.5 text-[10px]"
+              @click="syncActorWorks({ forceRefresh: true })"
+            >
+              重试
+            </button>
+          </div>
+        </div>
+
         <!-- 个人资料详情 -->
         <div class="flex flex-col gap-2">
           <div v-if="loading && infoRows.length === 0" class="flex flex-col gap-2 py-1">
@@ -382,6 +437,7 @@
 
 <script setup lang="ts">
 import type { ActorFacetStat, ActorProfile } from '@/utils/mediaIndex'
+import type { ActorFetchProgress, ActorWorksCacheEntry } from '@/utils/superSearch'
 import { Api } from '@115master/drive115'
 import { Button } from '@115master/ui'
 import { format } from '@115master/utils'
@@ -393,6 +449,7 @@ import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 import { fetchActorProfile, normalizeActorMergeKey } from '@/utils/mediaIndex'
+import { fetchActorWorks, HARD_MAX_PAGES, normalizeActorKey } from '@/utils/superSearch'
 import { analyzeActorDuplicateGroups } from './actorDuplicate'
 import ActorDuplicateDialog from './ActorDuplicateDialog.vue'
 import ActorMergeDialog from './ActorMergeDialog.vue'
@@ -421,8 +478,13 @@ const profileSourceLabel = computed(() => {
 })
 const loading = shallowRef(false)
 const avatarFailed = shallowRef(false)
+const worksLoading = shallowRef(false)
+const worksEntry = shallowRef<ActorWorksCacheEntry | null>(null)
+const worksProgress = shallowRef<ActorFetchProgress | null>(null)
+const worksError = shallowRef('')
 
 let activeController: AbortController | null = null
+let worksController: AbortController | null = null
 
 const normalizedName = computed(() => normalizeActressName(props.actorName) || props.actorName.trim().toLowerCase())
 
@@ -491,6 +553,24 @@ const actorEntries = computed(() => {
   return Array.from(keys)
     .map(key => store.libraryIndex.entryMap.get(key))
     .filter((item): item is NonNullable<typeof item> => Boolean(item))
+})
+
+const unscrapedCount = computed(() =>
+  actorEntries.value.filter(entry => entry.meta === null).length,
+)
+
+const canLoadMoreWorks = computed(() =>
+  Boolean(worksEntry.value?.hasMore && worksEntry.value.fetchedPages < HARD_MAX_PAGES),
+)
+
+const worksProgressText = computed(() => {
+  const progress = worksProgress.value
+  if (!progress)
+    return '正在反查网盘未刮削作品…'
+  if (progress.stage === 'searching')
+    return `正在搜索「${displayName.value}」作品列表…`
+  const sourceText = progress.source === 'javbus' ? 'JavBus' : 'JavDB'
+  return `正在从 ${sourceText} 反查第 ${progress.page}/${progress.maxPages} 页（已收集 ${progress.collected} 部）…`
 })
 
 const actorDuplicateGroups = computed(() =>
@@ -753,6 +833,97 @@ async function loadProfile(forceRefresh = false) {
   }
 }
 
+async function syncActorWorks(options: { forceRefresh?: boolean, loadMore?: boolean } = {}) {
+  const targetName = displayName.value.trim()
+  if (!targetName)
+    return
+
+  worksController?.abort()
+  const controller = new AbortController()
+  worksController = controller
+  worksLoading.value = true
+  worksError.value = ''
+  worksProgress.value = null
+
+  try {
+    const isLoadMore = Boolean(options.loadMore && worksEntry.value)
+    const onProgress = (progress: ActorFetchProgress) => {
+      if (!controller.signal.aborted)
+        worksProgress.value = progress
+    }
+
+    let result: { entry: ActorWorksCacheEntry, fromCache: boolean } | null = null
+    if (isLoadMore) {
+      result = await fetchActorWorks(targetName, {
+        existingEntry: worksEntry.value,
+        signal: controller.signal,
+        onProgress,
+      })
+    }
+    else {
+      const aliasCandidates = Array.from(
+        new Set([
+          ...(actorStat.value?.aliases ?? []),
+          ...(customMergeGroup.value?.aliases ?? []),
+        ]),
+      )
+        .filter(alias => alias && alias !== targetName)
+        .slice(0, 2)
+      const namesToTry = [targetName, ...aliasCandidates]
+      let lastError: unknown = null
+
+      for (const [index, candidateName] of namesToTry.entries()) {
+        if (controller.signal.aborted)
+          return
+        try {
+          result = await fetchActorWorks(candidateName, {
+            forceRefresh: options.forceRefresh,
+            profileUrl: index === 0 ? knownProfileUrl.value : undefined,
+            signal: controller.signal,
+            onProgress,
+          })
+          break
+        }
+        catch (error) {
+          if (controller.signal.aborted)
+            return
+          lastError = error
+          const message = error instanceof Error ? error.message : String(error ?? '')
+          if (/限流|冷却|防爬|AbortError/i.test(message))
+            throw error
+        }
+      }
+
+      if (!result && lastError)
+        throw lastError
+    }
+
+    if (!result || controller.signal.aborted)
+      return
+
+    worksEntry.value = result.entry
+    const targetKey = normalizeActorKey(result.entry.actorKey || result.entry.name)
+    const alreadySynced = store.actorWorks.some(item =>
+      normalizeActorKey(item.actorKey || item.name) === targetKey
+      && item.avNumbers.length >= result!.entry.avNumbers.length
+      && item.cachedAt >= result!.entry.cachedAt,
+    )
+    if (!alreadySynced || !result.fromCache)
+      store.upsertActorWorks(result.entry)
+  }
+  catch (error) {
+    if (controller.signal.aborted)
+      return
+    worksError.value = error instanceof Error ? error.message : '作品反查失败'
+  }
+  finally {
+    if (worksController === controller) {
+      worksLoading.value = false
+      worksProgress.value = null
+    }
+  }
+}
+
 function closeActorRail() {
   store.selectActor(undefined)
 }
@@ -771,9 +942,13 @@ watch(
   () => {
     profile.value = null
     avatarFailed.value = false
+    worksEntry.value = null
+    worksError.value = ''
+    worksProgress.value = null
     if (displayName.value)
       store.ensureActorAvatarsMatched([displayName.value])
     void loadProfile(false)
+    void syncActorWorks()
   },
   { immediate: true },
 )
@@ -781,5 +956,7 @@ watch(
 onUnmounted(() => {
   activeController?.abort()
   activeController = null
+  worksController?.abort()
+  worksController = null
 })
 </script>

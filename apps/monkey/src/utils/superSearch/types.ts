@@ -130,6 +130,8 @@ export interface ActorWorksCacheEntry {
   profileUrl: string
   /** 标准化后的作品番号列表（已去重） */
   avNumbers: string[]
+  /** 标准化番号 -> 作品标题映射（反查列表页顺带提取，用于未刮削影片先行展示作品名） */
+  workTitles?: Record<string, string>
   /** 已拉取的总页数 */
   fetchedPages: number
   /** 是否仍有下一页可继续加载 */

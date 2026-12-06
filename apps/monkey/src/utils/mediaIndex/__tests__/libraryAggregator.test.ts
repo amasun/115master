@@ -713,4 +713,42 @@ describe('libraryAggregator auto collection', () => {
     expect(restoredEntries.some(e => e.mediaKey === 'jav:SSIS001')).toBe(true)
     expect(restoredEntries.some(e => e.mediaKey === 'jav:ABP002')).toBe(true)
   })
+
+  it('populates workTitleByMediaKey from actorWorks and matches reverse-fetched titles in keyword search', () => {
+    const videos = [
+      makeVideo({ fid: 'u1', cid: 'd1', name: 'SSIS-777.mp4', avNumber: 'SSIS-777', mtime: 100 }),
+      makeVideo({ fid: 'u2', cid: 'd1', name: 'SSIS-888.mp4', avNumber: 'SSIS-888', mtime: 200 }),
+    ]
+    const entries = aggregateLibraryEntries(videos, new Map(), {})
+    const index = buildLibraryIndex(entries, [
+      {
+        actorKey: '河北彩花',
+        name: '河北彩花',
+        aliases: [],
+        source: 'javbus',
+        profileUrl: 'https://www.javbus.com/star/9ab',
+        avNumbers: ['SSIS777'],
+        workTitles: {
+          SSIS777: '未刮削反查先行标题',
+        },
+        fetchedPages: 1,
+        hasMore: false,
+        cachedAt: 1000,
+      },
+    ])
+
+    expect(index.workTitleByMediaKey.get('jav:SSIS777')).toBe('未刮削反查先行标题')
+    expect(index.workTitleByMediaKey.has('jav:SSIS888')).toBe(false)
+
+    const matchedByTitle = index.query({
+      view: 'all',
+      keyword: '先行标题',
+      scrapeStatus: 'unscraped',
+      onlyStarred: false,
+      onlyMarked: false,
+      sortBy: 'mtime',
+      sortAsc: false,
+    })
+    expect(matchedByTitle.map(e => e.mediaKey)).toEqual(['jav:SSIS777'])
+  })
 })

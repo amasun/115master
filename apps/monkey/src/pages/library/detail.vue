@@ -830,6 +830,7 @@ let customCoverRequestId = 0
 
 const displayTitle = computed(() =>
   entry.value?.meta?.title
+  || (entry.value ? store.libraryIndex.workTitleByMediaKey.get(entry.value.mediaKey) : undefined)
   || entry.value?.externalId
   || activeFile.value?.name
   || '影片详情',

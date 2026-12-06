@@ -273,6 +273,7 @@ const isEpisodeEntry = computed(() => props.entry.kind === 'tv' || isSameFolderE
 const mediaNote = computed(() => store.getMediaNote(props.entry.mediaKey))
 const displayTitle = computed(() =>
   props.entry.meta?.title
+  || store.libraryIndex.workTitleByMediaKey.get(props.entry.mediaKey)
   || props.entry.externalId
   || primaryFile.value?.name
   || '未命名视频',

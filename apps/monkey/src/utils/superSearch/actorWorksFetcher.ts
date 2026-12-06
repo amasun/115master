@@ -72,6 +72,8 @@ export interface FetchActorWorksOptions {
   forceRefresh?: boolean
   /** 已有缓存条目（用于「加载更多」延续翻页） */
   existingEntry?: ActorWorksCacheEntry | null
+  /** 已知演员主页链接（传入时可跳过搜索页直接翻页反查） */
+  profileUrl?: string
   /** 取消信号 */
   signal?: AbortSignal
   /** 抓取进度回调 */
@@ -94,6 +96,7 @@ interface ActorCandidate {
 
 interface SourcePageResult {
   avNumbers: string[]
+  workTitles: Record<string, string>
   hasMore: boolean
   itemCount: number
 }
@@ -186,6 +189,38 @@ function extractNormalizedAv(rawText: string): string | null {
     return null
   const normalized = normalizeAvNumber(getAvNumber(text) ?? text)
   return normalized.length >= 2 ? normalized : null
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function cleanWorkTitle(rawTitle: string, rawAvText: string, normalizedAv: string): string {
+  let title = rawTitle.replace(/\s+/g, ' ').trim()
+  if (!title)
+    return ''
+
+  const stripCode = (value: string) => value.replace(/[\s-]+/g, '').toUpperCase()
+  const normalizedTitleCode = stripCode(title)
+  if (normalizedTitleCode === normalizedAv || (rawAvText && normalizedTitleCode === stripCode(rawAvText)))
+    return ''
+
+  const candidates = [rawAvText.trim(), normalizedAv].filter(Boolean)
+  for (const code of candidates) {
+    const prefixPattern = new RegExp(`^${escapeRegExp(code)}(?:\\s+|\\s*[:：-]\\s*)`, 'i')
+    const stripped = title.replace(prefixPattern, '').trim()
+    if (stripped !== title) {
+      title = stripped
+      break
+    }
+  }
+
+  if (!title)
+    return ''
+  const afterStripCode = stripCode(title)
+  if (afterStripCode === normalizedAv || (rawAvText && afterStripCode === stripCode(rawAvText)))
+    return ''
+  return title
 }
 
 function pickBestActorCandidate(candidates: ActorCandidate[], queryName: string): ActorCandidate | null {
@@ -301,13 +336,44 @@ function buildJavBusPageUrl(profileUrl: string, page: number): string {
 function parseJavBusWorksPage(html: string, page: number): SourcePageResult {
   const doc = parseDocument(html)
   const items = doc.querySelectorAll('.movie-box')
-  const avNumbers = Array.from(doc.querySelectorAll('.movie-box date')).flatMap((el) => {
-    const av = extractNormalizedAv(el.textContent ?? '')
-    return av ? [av] : []
-  })
+  const avNumbers: string[] = []
+  const workTitles: Record<string, string> = {}
+
+  for (const box of Array.from(items)) {
+    let av: string | null = null
+    let rawAvText = ''
+    for (const el of Array.from(box.querySelectorAll('date'))) {
+      const text = (el.textContent ?? '').trim()
+      const parsedAv = extractNormalizedAv(text)
+      if (parsedAv) {
+        av = parsedAv
+        rawAvText = text
+        break
+      }
+    }
+    if (!av)
+      continue
+    avNumbers.push(av)
+
+    if (!workTitles[av]) {
+      const img = box.querySelector('.photo-frame img') ?? box.querySelector('img')
+      let rawTitle = img?.getAttribute('title')?.trim() || img?.getAttribute('alt')?.trim() || ''
+      if (!rawTitle) {
+        const span = box.querySelector('.photo-info span')
+        if (span) {
+          const clone = span.cloneNode(true) as Element
+          clone.querySelectorAll('date, br, .item-tag').forEach(node => node.remove())
+          rawTitle = clone.textContent ?? ''
+        }
+      }
+      const cleaned = cleanWorkTitle(rawTitle, rawAvText, av)
+      if (cleaned)
+        workTitles[av] = cleaned
+    }
+  }
 
   if (items.length === 0) {
-    return { avNumbers, hasMore: false, itemCount: 0 }
+    return { avNumbers, workTitles, hasMore: false, itemCount: 0 }
   }
 
   const nextAnchor = doc.querySelector('a#next')
@@ -320,6 +386,7 @@ function parseJavBusWorksPage(html: string, page: number): SourcePageResult {
 
   return {
     avNumbers,
+    workTitles,
     hasMore: hasExplicitNext || hasPageLink,
     itemCount: items.length,
   }
@@ -373,14 +440,34 @@ function buildJavDBPageUrl(profileUrl: string, page: number): string {
 function parseJavDBWorksPage(html: string): SourcePageResult {
   const doc = parseDocument(html)
   const items = doc.querySelectorAll('.movie-list .item')
-  const avNumbers = Array.from(items).flatMap((item) => {
-    const avText = item.querySelector('.video-title strong, .uid')?.textContent ?? ''
-    const av = extractNormalizedAv(avText)
-    return av ? [av] : []
-  })
+  const avNumbers: string[] = []
+  const workTitles: Record<string, string> = {}
+
+  for (const item of Array.from(items)) {
+    const rawAvText = (item.querySelector('.video-title strong, .uid')?.textContent ?? '').trim()
+    const av = extractNormalizedAv(rawAvText)
+    if (!av)
+      continue
+    avNumbers.push(av)
+
+    if (!workTitles[av]) {
+      let rawTitle = ''
+      const titleEl = item.querySelector('.video-title')
+      if (titleEl) {
+        const clone = titleEl.cloneNode(true) as Element
+        clone.querySelectorAll('strong, .uid').forEach(node => node.remove())
+        rawTitle = clone.textContent ?? ''
+      }
+      if (!rawTitle)
+        rawTitle = item.querySelector('a[title]')?.getAttribute('title') ?? ''
+      const cleaned = cleanWorkTitle(rawTitle, rawAvText, av)
+      if (cleaned)
+        workTitles[av] = cleaned
+    }
+  }
 
   if (items.length === 0) {
-    return { avNumbers, hasMore: false, itemCount: 0 }
+    return { avNumbers, workTitles, hasMore: false, itemCount: 0 }
   }
 
   const nextEl = doc.querySelector('.pagination-next')
@@ -394,6 +481,7 @@ function parseJavDBWorksPage(html: string): SourcePageResult {
 
   return {
     avNumbers,
+    workTitles,
     hasMore,
     itemCount: items.length,
   }
@@ -427,13 +515,21 @@ async function paginateActorWorks(params: {
   startPage: number
   endPage: number
   initialAvNumbers: string[]
+  initialWorkTitles?: Record<string, string>
   sleepBeforeFirstPage: boolean
   request: IRequest
   sleep: (ms: number, signal?: AbortSignal) => Promise<void>
   signal?: AbortSignal
   onProgress?: (progress: ActorFetchProgress) => void
-}): Promise<{ avNumbers: string[], profileAliases: string[], fetchedPages: number, hasMore: boolean }> {
+}): Promise<{
+  avNumbers: string[]
+  workTitles: Record<string, string>
+  profileAliases: string[]
+  fetchedPages: number
+  hasMore: boolean
+}> {
   const avSet = new Set(params.initialAvNumbers)
+  const workTitles: Record<string, string> = { ...(params.initialWorkTitles ?? {}) }
   const profileAliases: string[] = []
   let fetchedPages = params.startPage - 1
   let hasMore = false
@@ -476,6 +572,10 @@ async function paginateActorWorks(params: {
 
     for (const av of parsed.avNumbers)
       avSet.add(av)
+    for (const [av, title] of Object.entries(parsed.workTitles)) {
+      if (title && !workTitles[av])
+        workTitles[av] = title
+    }
 
     fetchedPages = page
     hasMore = parsed.hasMore
@@ -486,6 +586,7 @@ async function paginateActorWorks(params: {
 
   return {
     avNumbers: Array.from(avSet),
+    workTitles,
     profileAliases,
     fetchedPages,
     hasMore,
@@ -505,6 +606,7 @@ function parseSourceSearchCandidates(source: ActorWorksSource, html: string): Ac
 async function fetchFromSource(params: {
   source: ActorWorksSource
   actorName: string
+  directProfileUrl?: string
   startPage: number
   endPage: number
   request: IRequest
@@ -513,6 +615,39 @@ async function fetchFromSource(params: {
   signal?: AbortSignal
   onProgress?: (progress: ActorFetchProgress) => void
 }): Promise<ActorWorksCacheEntry | null> {
+  if (params.source === 'javbus' && params.directProfileUrl && /javbus\.com\/star\//i.test(params.directProfileUrl)) {
+    const directPaged = await paginateActorWorks({
+      source: params.source,
+      profileUrl: params.directProfileUrl,
+      startPage: params.startPage,
+      endPage: params.endPage,
+      initialAvNumbers: [],
+      sleepBeforeFirstPage: false,
+      request: params.request,
+      sleep: params.sleep,
+      signal: params.signal,
+      onProgress: params.onProgress,
+    })
+    if (directPaged.avNumbers.length > 0) {
+      const aliases = collectUniqueAliases([
+        params.actorName,
+        ...directPaged.profileAliases,
+      ])
+      return {
+        actorKey: normalizeActorKey(params.actorName),
+        name: params.actorName,
+        aliases,
+        source: params.source,
+        profileUrl: params.directProfileUrl,
+        avNumbers: directPaged.avNumbers,
+        ...(Object.keys(directPaged.workTitles).length > 0 ? { workTitles: directPaged.workTitles } : {}),
+        fetchedPages: directPaged.fetchedPages,
+        hasMore: directPaged.hasMore,
+        cachedAt: params.now(),
+      }
+    }
+  }
+
   params.onProgress?.({
     source: params.source,
     page: 0,
@@ -582,6 +717,7 @@ async function fetchFromSource(params: {
     source: params.source,
     profileUrl: candidate.url,
     avNumbers: paged.avNumbers,
+    ...(Object.keys(paged.workTitles).length > 0 ? { workTitles: paged.workTitles } : {}),
     fetchedPages: paged.fetchedPages,
     hasMore: paged.hasMore,
     cachedAt: params.now(),
@@ -642,6 +778,7 @@ export async function fetchActorWorks(
         startPage,
         endPage,
         initialAvNumbers: existing.avNumbers,
+        initialWorkTitles: existing.workTitles,
         sleepBeforeFirstPage: false,
         request,
         sleep: sleepFn,
@@ -652,6 +789,7 @@ export async function fetchActorWorks(
       const updated: ActorWorksCacheEntry = {
         ...existing,
         avNumbers: paged.avNumbers,
+        ...(Object.keys(paged.workTitles).length > 0 ? { workTitles: paged.workTitles } : {}),
         fetchedPages: Math.max(existing.fetchedPages, paged.fetchedPages),
         hasMore: paged.hasMore,
         cachedAt: nowFn(),
@@ -690,6 +828,7 @@ export async function fetchActorWorks(
       const entry = await fetchFromSource({
         source,
         actorName: trimmedName,
+        directProfileUrl: options.profileUrl,
         startPage,
         endPage,
         request,

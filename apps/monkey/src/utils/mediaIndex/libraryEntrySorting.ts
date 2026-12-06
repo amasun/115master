@@ -33,10 +33,13 @@ export function matchesKeyword(
   normalizedKeyword: string,
   extraActorNames?: Set<string>,
   options?: LibraryQueryOptions,
+  fallbackTitle?: string,
 ): boolean {
   if (entry.externalId?.toLowerCase().includes(keyword))
     return true
   if (entry.meta?.title.toLowerCase().includes(keyword))
+    return true
+  if (fallbackTitle?.toLowerCase().includes(keyword))
     return true
   if (options?.mediaNotes?.[entry.mediaKey]?.toLowerCase().includes(keyword))
     return true
