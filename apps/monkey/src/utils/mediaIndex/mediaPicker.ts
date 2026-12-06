@@ -10,6 +10,7 @@ import { createJavInfoSources } from '@/utils/jav'
 import { normalizeAvNumber } from '@/utils/jav/jav'
 import { GMRequest } from '@/utils/request/gmRequest'
 import { actorProfileCache, fetchActorProfile } from './actorProfileFetcher'
+import { searchTmdbPersonAvatars } from './cinemaScraper'
 
 export interface ImageCandidateItem {
   id: string
@@ -137,54 +138,70 @@ export async function probeRemoteCoverCandidates(
   return list
 }
 
-/** 收集本地头像库、演员资料缓存、MissAV 缓存及作品元数据中的头像候选 */
+/** 收集本地头像库、演员资料缓存、MissAV 缓存及作品元数据中的头像候选（按 jav / cinema 作用域隔离） */
 export async function collectLocalAvatarCandidates(
-  actor: { key: string, name: string, aliases?: string[], avatarUrl?: string },
+  actor: { key: string, name: string, aliases?: string[], avatarUrl?: string, scope?: 'jav' | 'cinema' },
   metaMap: Map<string, UnifiedMediaMeta>,
 ): Promise<ImageCandidateItem[]> {
+  const scope = actor.scope ?? 'jav'
   const list: ImageCandidateItem[] = []
   const seenUrls = new Set<string>()
   const names = Array.from(new Set([actor.name, ...(actor.aliases ?? [])].map(item => item.trim()).filter(Boolean)))
   const targetNormalized = new Set(names.map(item => normalizeActressName(item)).filter(Boolean))
   if (actor.key)
-    targetNormalized.add(actor.key)
+    targetNormalized.add(actor.key.replace(/^cinema:/, ''))
 
-  const gfriends = await actressFaceDB.findActressAll(names).catch(() => [])
-  gfriends.forEach((item) => {
-    appendCandidate(list, seenUrls, item.url, `gfriends · ${item.folder}`, undefined, 'portrait')
-  })
+  if (scope !== 'cinema') {
+    const gfriends = await actressFaceDB.findActressAll(names).catch(() => [])
+    gfriends.forEach((item) => {
+      appendCandidate(list, seenUrls, item.url, `gfriends · ${item.folder}`, undefined, 'portrait')
+    })
 
-  for (const key of targetNormalized) {
-    const profileCached = await actorProfileCache.get(key).catch(() => null)
-    if (profileCached?.value?.avatarUrl) {
-      appendCandidate(
-        list,
-        seenUrls,
-        profileCached.value.avatarUrl,
-        'JavBus',
-        profileCached.value.profileUrl,
-        'portrait',
-      )
+    for (const key of targetNormalized) {
+      const profileCached = await actorProfileCache.get(key).catch(() => null)
+      if (profileCached?.value?.avatarUrl) {
+        appendCandidate(
+          list,
+          seenUrls,
+          profileCached.value.avatarUrl,
+          'JavBus',
+          profileCached.value.profileUrl,
+          'portrait',
+        )
+      }
+    }
+
+    for (const name of names) {
+      const missAv = await performerFaceCache.getByName(name).catch(() => null)
+      if (missAv?.actor.face) {
+        appendCandidate(
+          list,
+          seenUrls,
+          missAv.actor.face,
+          'MissAV',
+          missAv.actor.faceReferer,
+          'portrait',
+        )
+      }
     }
   }
 
-  for (const name of names) {
-    const missAv = await performerFaceCache.getByName(name).catch(() => null)
-    if (missAv?.actor.face) {
-      appendCandidate(
-        list,
-        seenUrls,
-        missAv.actor.face,
-        'MissAV',
-        missAv.actor.faceReferer,
-        'portrait',
-      )
-    }
-  }
-
-  appendCandidate(list, seenUrls, actor.avatarUrl, '刮削源头像', undefined, 'portrait')
+  appendCandidate(
+    list,
+    seenUrls,
+    actor.avatarUrl,
+    scope === 'cinema' ? 'TMDB / 院线刮削头像' : '刮削源头像',
+    undefined,
+    'portrait',
+  )
 
   metaMap.forEach((meta) => {
+    const isCinemaMeta = meta.kind === 'movie' || meta.kind === 'tv'
+    if (scope === 'cinema' && !isCinemaMeta)
+      return
+    if (scope !== 'cinema' && isCinemaMeta)
+      return
+
     meta.actors.forEach((item) => {
       const normalized = normalizeActressName(item.name)
       if (!item.avatarUrl)
@@ -205,13 +222,24 @@ export async function collectLocalAvatarCandidates(
   return list
 }
 
-/** 联网从 JavBus 补充拉取演员最新头像候选 */
+/** 联网补充拉取演员最新头像候选（院线影视走 TMDB，番号走 JavBus） */
 export async function probeRemoteAvatarCandidates(
-  actor: { name: string, aliases?: string[] },
+  actor: { name: string, aliases?: string[], scope?: 'jav' | 'cinema' },
   existingUrls: Set<string>,
 ): Promise<ImageCandidateItem[]> {
   const list: ImageCandidateItem[] = []
   const seenUrls = new Set(existingUrls)
+  if (actor.scope === 'cinema') {
+    const tmdbPersons = await searchTmdbPersonAvatars(actor.name).catch(() => [])
+    for (const person of tmdbPersons) {
+      const label = person.knownForDepartment
+        ? `TMDB · ${person.name} (${person.knownForDepartment})`
+        : `TMDB · ${person.name}`
+      appendCandidate(list, seenUrls, person.url, label, undefined, 'portrait')
+    }
+    return list
+  }
+
   const profile = await fetchActorProfile(actor.name, {
     aliases: actor.aliases,
     forceRefresh: true,
@@ -228,6 +256,7 @@ export async function searchAvatarCandidatesByKeyword(
   keyword: string,
   metaMap: Map<string, UnifiedMediaMeta>,
   existingUrls: Set<string>,
+  scope: 'jav' | 'cinema' = 'jav',
 ): Promise<ImageCandidateItem[]> {
   const trimmed = keyword.trim()
   if (!trimmed)
@@ -236,10 +265,10 @@ export async function searchAvatarCandidatesByKeyword(
   const normalizedKey = normalizeActressName(trimmed)
   const [localResult, remoteResult] = await Promise.allSettled([
     collectLocalAvatarCandidates(
-      { key: normalizedKey, name: trimmed, aliases: [] },
+      { key: scope === 'cinema' ? `cinema:${normalizedKey}` : normalizedKey, name: trimmed, aliases: [], scope },
       metaMap,
     ),
-    probeRemoteAvatarCandidates({ name: trimmed, aliases: [] }, new Set()),
+    probeRemoteAvatarCandidates({ name: trimmed, aliases: [], scope }, new Set()),
   ])
 
   const merged: ImageCandidateItem[] = []

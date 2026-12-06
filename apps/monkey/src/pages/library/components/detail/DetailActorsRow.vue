@@ -7,8 +7,11 @@
       <div
         v-for="actor in displayActors"
         :key="actor.name"
-        class="group bg-base-200/60 hover:bg-base-200 inline-flex items-center gap-1 rounded-full border py-1.5 pr-2.5 pl-1.5 transition-colors"
-        :class="isActorHidden(actor.name) ? 'border-warning/35 opacity-65' : 'border-base-content/6'"
+        class="group bg-base-200/60 hover:bg-base-200 inline-flex items-center gap-1 border py-1.5 pr-2.5 pl-1.5 transition-colors"
+        :class="[
+          actor.aliases.length > 0 ? 'rounded-2xl' : 'rounded-full',
+          isActorHidden(actor.name) ? 'border-warning/35 opacity-65' : 'border-base-content/6',
+        ]"
         @contextmenu.prevent="openActorMenu($event, actor)"
       >
         <button
@@ -21,23 +24,44 @@
             :src="getActorAvatar(actor)"
             :alt="actor.name"
             referrerpolicy="no-referrer"
-            class="size-9 rounded-full object-cover object-top"
+            class="size-9 shrink-0 rounded-full object-cover object-top"
             @error="markActorAvatarFailed(actor.name)"
           >
           <span
             v-else
-            class="bg-base-content/10 text-base-content/65 flex size-9 items-center justify-center rounded-full text-xs font-semibold"
+            class="bg-base-content/10 text-base-content/65 flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
           >
             {{ actor.name.slice(0, 1) }}
           </span>
-          <span class="inline-flex items-center gap-1 pr-1 text-sm font-medium">
-            <span>{{ actor.name }}</span>
-            <Icon
-              v-if="isActorFavorite(actor.name)"
-              :name="I.HEART_FILL"
-              class="text-error text-xs"
-              title="已收藏演员"
-            />
+          <span class="flex min-w-0 flex-col gap-0.5 pr-1">
+            <span class="inline-flex items-center gap-1 text-sm leading-tight font-medium">
+              <span>{{ actor.name }}</span>
+              <Icon
+                v-if="isActorFavorite(actor.name)"
+                :name="I.HEART_FILL"
+                class="text-error text-xs"
+                title="已收藏演员"
+              />
+            </span>
+            <span
+              v-if="actor.aliases.length > 0"
+              class="flex flex-wrap items-center gap-1"
+              :title="`曾用名：${actor.aliases.join('、')}`"
+            >
+              <span
+                v-for="alias in actor.aliases.slice(0, 2)"
+                :key="alias"
+                class="bg-base-content/8 text-base-content/65 max-w-24 truncate rounded-full px-1.5 py-0.25 text-[10px] leading-tight"
+              >
+                {{ alias }}
+              </span>
+              <span
+                v-if="actor.aliases.length > 2"
+                class="text-base-content/50 text-[10px] leading-tight"
+              >
+                +{{ actor.aliases.length - 2 }}
+              </span>
+            </span>
           </span>
         </button>
       </div>
@@ -66,6 +90,7 @@ import { dedupeMediaActors, normalizeActressName } from '@/utils/actressNameMatc
 const props = defineProps<{
   actors: MediaActor[]
   mediaKey: string
+  isCinema?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -80,12 +105,47 @@ const actorMenuOpen = shallowRef(false)
 const actorMenuTarget = shallowRef<MediaActor | null>(null)
 const actorMenuPosition = shallowRef({ x: 0, y: 0 })
 
-const displayActors = computed(() => dedupeMediaActors(props.actors))
+interface DisplayActorItem extends MediaActor {
+  aliases: string[]
+}
+
+const displayActors = computed<DisplayActorItem[]>(() => {
+  const deduped = dedupeMediaActors(props.actors)
+  if (props.isCinema)
+    return deduped.map(actor => ({ ...actor, aliases: [] }))
+
+  const stats = store.libraryIndex.actorStats
+  const seenKeys = new Set<string>()
+  const result: DisplayActorItem[] = []
+
+  for (const actor of deduped) {
+    const normalized = normalizeActressName(actor.name) || actor.name.trim().toLowerCase()
+    const matched = stats.find(stat =>
+      stat.name === actor.name
+      || stat.key === normalized
+      || stat.aliases.includes(actor.name),
+    )
+    const canonicalName = matched?.name || actor.name
+    const dedupeKey = matched?.key || normalized
+    if (seenKeys.has(dedupeKey))
+      continue
+    seenKeys.add(dedupeKey)
+    const aliases = (matched?.aliases ?? []).filter(item => item !== canonicalName)
+    result.push({
+      ...actor,
+      name: canonicalName,
+      avatarUrl: actor.avatarUrl || matched?.avatarUrl,
+      aliases,
+    })
+  }
+
+  return result
+})
 
 watch(
-  displayActors,
-  (actors) => {
-    if (actors.length > 0)
+  [displayActors, () => props.isCinema],
+  ([actors, isCinema]) => {
+    if (!isCinema && actors.length > 0)
       store.ensureActorAvatarsMatched(actors.map(actor => actor.name))
   },
   { immediate: true },
@@ -100,7 +160,10 @@ watch(() => store.customAvatarUrls, () => {
 })
 
 function getActorAvatar(actor: MediaActor): string {
-  return store.getActorAvatarUrl(actor)
+  return store.getActorAvatarUrl({
+    ...actor,
+    scope: props.isCinema ? 'cinema' : 'jav',
+  })
 }
 
 function markActorAvatarFailed(name: string) {
@@ -118,10 +181,14 @@ function resolveActorKey(actorName: string): string {
 }
 
 function isActorFavorite(actorName: string): boolean {
+  if (props.isCinema)
+    return false
   return store.isActorFavorite(resolveActorKey(actorName))
 }
 
 function isActorHidden(actorName: string): boolean {
+  if (props.isCinema)
+    return false
   return store.isActorHidden(resolveActorKey(actorName))
 }
 
@@ -155,6 +222,28 @@ const actorMenuGroups = computed<ActionMenuGroup[]>(() => {
   const target = actorMenuTarget.value
   if (!target)
     return []
+  if (props.isCinema) {
+    return [
+      [
+        {
+          id: 'open-actor-works',
+          label: '查看该演员参演院线作品',
+          leading: actorActionIcon(I.LIBRARY),
+          onSelect: () => emit('openActor', target.name),
+        },
+        {
+          id: 'change-actor-avatar',
+          label: '更换头像',
+          leading: actorActionIcon(I.RENAME),
+          onSelect: () => store.openAvatarPicker({
+            name: target.name,
+            avatarUrl: target.avatarUrl,
+            scope: 'cinema',
+          }),
+        },
+      ],
+    ]
+  }
   const favorited = isActorFavorite(target.name)
   const hidden = isActorHidden(target.name)
 

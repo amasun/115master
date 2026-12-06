@@ -229,6 +229,18 @@
         </Button>
         <span class="h-4 w-px bg-white/10" aria-hidden="true" />
         <Button
+          v-if="canMergeToCollection"
+          size="xs"
+          variant="soft"
+          color="primary"
+          class="gap-1 rounded-full"
+          :disabled="!canTriggerMergeCollection"
+          @click="openMergeCollectionDialog"
+        >
+          <Icon :name="I.FOLDER_OPEN" class="text-xs" />
+          <span>合并为合集</span>
+        </Button>
+        <Button
           size="xs"
           color="primary"
           class="gap-1 rounded-full"
@@ -279,6 +291,15 @@
         </Button>
       </div>
     </div>
+    <!-- 合并为合集弹窗 -->
+    <MergeCollectionDialog
+      v-model:open="mergeCollectionDialogOpen"
+      :entries="selectedEntries"
+      :scope="mergeCollectionScope"
+      :section-id="mergeCollectionSectionId"
+      :existing-collections="currentViewManualCollections"
+      @merged="handleManualCollectionMerged"
+    />
     <!-- 共享作品右键菜单 -->
     <ActionMenu
       aria-label="作品操作"
@@ -292,7 +313,7 @@
 
 <script setup lang="ts">
 import type { ActionMenuGroup, PaginationLabels } from '@115master/ui'
-import type { LibraryEntry } from '@/utils/mediaIndex'
+import type { LibraryEntry, ManualCollectionScope } from '@/utils/mediaIndex'
 import { ActionMenu, Button, Empty, Pagination, Progress, StatusFeedback } from '@115master/ui'
 import { useWindowVirtualizer } from '@tanstack/vue-virtual'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
@@ -305,6 +326,7 @@ import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actionIcon } from '@/utils/action'
 import { errorFeedback } from '@/utils/errorFeedback'
+import MergeCollectionDialog from './MergeCollectionDialog.vue'
 import PosterCard from './PosterCard.vue'
 import {
   buildWallPageSections,
@@ -330,11 +352,48 @@ const entries = computed(() => store.filteredEntries)
 const pagedEntries = computed(() =>
   sliceWallPage(entries.value, store.wallPage, store.wallPageSize),
 )
-const selectedFiles = computed(() =>
-  entries.value
-    .filter(entry => selectedMediaKeys.has(entry.mediaKey))
-    .flatMap(entry => entry.files),
+const selectedEntries = computed(() =>
+  entries.value.filter(entry => selectedMediaKeys.has(entry.mediaKey)),
 )
+const selectedFiles = computed(() =>
+  selectedEntries.value.flatMap(entry => entry.files),
+)
+
+const mergeCollectionDialogOpen = shallowRef(false)
+const mergeCollectionScope = computed<ManualCollectionScope>(() =>
+  store.filter.view === 'cinema' ? 'cinema' : 'jav',
+)
+const mergeCollectionSectionId = computed(() =>
+  store.filter.view.startsWith('section:')
+    ? store.filter.view.slice('section:'.length)
+    : undefined,
+)
+const currentViewManualCollections = computed(() =>
+  store.manualCollections.filter((col) => {
+    if (mergeCollectionSectionId.value)
+      return col.sectionId === mergeCollectionSectionId.value
+    return !col.sectionId && col.scope === mergeCollectionScope.value
+  }),
+)
+const canMergeToCollection = computed(() =>
+  store.filter.view === 'all'
+  || store.filter.view === 'cinema'
+  || store.filter.view.startsWith('section:'),
+)
+const canTriggerMergeCollection = computed(() =>
+  selectedEntries.value.length >= 2
+  || (selectedEntries.value.length >= 1 && currentViewManualCollections.value.length > 0),
+)
+
+function openMergeCollectionDialog() {
+  if (!canTriggerMergeCollection.value)
+    return
+  mergeCollectionDialogOpen.value = true
+}
+
+function handleManualCollectionMerged() {
+  exitSelectionMode()
+}
 
 const paginationLabels: PaginationLabels = {
   previousPage: '上一页',

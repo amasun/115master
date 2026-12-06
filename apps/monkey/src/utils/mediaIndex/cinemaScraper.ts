@@ -778,3 +778,66 @@ export async function enrichCinemaMetaByExternalId(meta: UnifiedMediaMeta): Prom
 
   return { status: 'not_found' }
 }
+
+export interface TmdbPersonAvatarCandidate {
+  name: string
+  url: string
+  knownForDepartment?: string
+}
+
+interface TmdbPersonSearchResponse {
+  results?: Array<{
+    id?: number
+    name?: string
+    profile_path?: string
+    known_for_department?: string
+  }>
+}
+
+/** 通过 TMDB `/search/person` 搜索院线影视演员头像候选 */
+export async function searchTmdbPersonAvatars(query: string): Promise<TmdbPersonAvatarCandidate[]> {
+  const trimmed = query.trim()
+  if (!trimmed)
+    return []
+
+  const apiBase = resolveTmdbApiBase(userSettings.value.tmdbProxyUrl)
+  const apiKey = userSettings.value.tmdbApiKey?.trim() ?? ''
+
+  try {
+    const res = await tmdbFetchJson<TmdbPersonSearchResponse>(
+      apiBase,
+      '/search/person',
+      {
+        query: trimmed,
+        language: 'zh-CN',
+        include_adult: 'false',
+      },
+      apiKey,
+    )
+    if (res.status !== 200 || !res.data?.results?.length)
+      return []
+
+    const seen = new Set<string>()
+    const candidates: TmdbPersonAvatarCandidate[] = []
+    for (const item of res.data.results) {
+      if (!item.profile_path)
+        continue
+      const url = `${DEFAULT_TMDB_IMAGE_BASE}/w185${item.profile_path}`
+      if (seen.has(url))
+        continue
+      seen.add(url)
+      candidates.push({
+        name: item.name?.trim() || trimmed,
+        url,
+        ...(item.known_for_department ? { knownForDepartment: item.known_for_department } : {}),
+      })
+      if (candidates.length >= 8)
+        break
+    }
+    return candidates
+  }
+  catch (error) {
+    logger.warn('TMDB 人物头像搜索失败', error)
+    return []
+  }
+}

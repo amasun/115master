@@ -450,6 +450,7 @@ async function initPickerSession() {
             name: current.name,
             aliases: current.aliases,
             avatarUrl: current.avatarUrl,
+            scope: current.actorScope,
           },
           store.metaMap,
         )
@@ -497,7 +498,7 @@ async function handleProbeRemote() {
       ? await probeRemoteCoverCandidates(current.externalId, existingUrls, controller.signal)
       : current.mode === 'avatar'
         ? await probeRemoteAvatarCandidates(
-            { name: current.name, aliases: current.aliases },
+            { name: current.name, aliases: current.aliases, scope: current.actorScope },
             existingUrls,
           )
         : []
@@ -531,7 +532,12 @@ async function handleSearchAvatarByKeyword() {
   const existingUrls = new Set(candidates.value.map(item => item.url))
 
   try {
-    const extra = await searchAvatarCandidatesByKeyword(kw, store.metaMap, existingUrls)
+    const extra = await searchAvatarCandidatesByKeyword(
+      kw,
+      store.metaMap,
+      existingUrls,
+      target.value.actorScope ?? 'jav',
+    )
     if (controller.signal.aborted)
       return
 

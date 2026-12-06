@@ -181,7 +181,7 @@
               class="truncate transition-colors hover:text-[#F4F4F5]"
               :class="store.filter.actor === actor.name ? 'font-medium text-[#B6F508]' : ''"
               :title="`按演员「${actor.name}」筛选`"
-              @click.stop="store.selectActor(actor.name)"
+              @click.stop="handleActorClick(actor.name)"
             >
               {{ actor.name }}
             </button>
@@ -282,6 +282,19 @@ function handleContextMenu(event: MouseEvent) {
   if (!primaryFile.value)
     return
   emit('openContextMenu', event, props.entry)
+}
+
+function handleActorClick(name: string) {
+  if (props.entry.kind === 'movie' || props.entry.kind === 'tv') {
+    if (store.filter.view !== 'cinema') {
+      store.setView('cinema')
+      store.filter.actor = name
+      return
+    }
+    store.selectActor(name)
+    return
+  }
+  store.selectActor(name)
 }
 const isCollection = computed(() => props.entry.kind === 'collection')
 const uncensoredBadge = computed(() => getUncensoredBadgeMeta(props.entry.uncensoredKind))

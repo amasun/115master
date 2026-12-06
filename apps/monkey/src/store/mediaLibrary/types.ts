@@ -13,4 +13,5 @@ export type MediaImagePickerTarget
     name: string
     aliases?: string[]
     avatarUrl?: string
+    actorScope?: 'jav' | 'cinema'
   }

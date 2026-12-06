@@ -82,15 +82,28 @@
             >
               本库作品年份 {{ activeYearRange }}
             </p>
-            <div v-if="displayAliases.length > 0" class="mt-1 flex flex-wrap gap-1 lg:justify-center">
-              <span
-                v-for="alias in displayAliases"
-                :key="alias"
-                class="bg-base-content/8 text-base-content/70 max-w-28 truncate rounded-full px-2 py-0.5 text-[10px]"
-                :title="alias"
-              >
-                {{ alias }}
-              </span>
+            <div v-if="displayAliasEntries.length > 0" class="mt-1 flex flex-col gap-1 lg:items-center">
+              <span class="text-base-content/45 text-[10px]">曾用名</span>
+              <div class="flex flex-wrap gap-1 lg:justify-center">
+                <span
+                  v-for="item in displayAliasEntries"
+                  :key="item.name"
+                  class="bg-base-content/8 text-base-content/75 inline-flex max-w-36 items-center gap-1 rounded-full px-2 py-0.5 text-[10px]"
+                  :title="item.removable ? `${item.name}（手动合并曾用名，点击 × 可拆出）` : item.name"
+                >
+                  <span class="truncate">{{ item.name }}</span>
+                  <button
+                    v-if="item.removable"
+                    type="button"
+                    class="text-base-content/50 hover:text-error inline-flex shrink-0 cursor-pointer items-center justify-center"
+                    :aria-label="`拆出曾用名 ${item.name}`"
+                    title="拆出此曾用名"
+                    @click.stop="handleUnmergeAlias(item.name)"
+                  >
+                    <Icon :name="I.CLOSE" class="size-2.5" />
+                  </button>
+                </span>
+              </div>
             </div>
 
             <!-- 演员备注（曾用名 / 特征等） -->
@@ -172,22 +185,33 @@
           </button>
         </div>
 
-        <!-- 单演员范围批量去重 -->
-        <button
-          type="button"
-          class="btn btn-xs w-full gap-1.5 rounded-xl font-medium"
-          :class="actorDuplicateGroups.length > 0
-            ? 'btn-warning btn-soft'
-            : 'btn-ghost bg-base-100/50 border-base-content/8 text-base-content/60 border'"
-          @click="duplicateDialogOpen = true"
-        >
-          <Icon :name="I.COPY" class="text-xs" />
-          <span>
-            {{ actorDuplicateGroups.length > 0
-              ? `演员去重（${actorDuplicateGroups.length} 组 · ${actorDuplicateRedundantCount} 冗余）`
-              : '演员去重（无重复）' }}
-          </span>
-        </button>
+        <!-- 单演员范围批量去重与合并 -->
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            class="btn btn-xs gap-1.5 rounded-xl font-medium"
+            :title="actorDuplicateRedundantCount > 0 ? `共 ${actorDuplicateRedundantCount} 个可清理冗余文件` : '查看演员范围去重'"
+            :class="actorDuplicateGroups.length > 0
+              ? 'btn-warning btn-soft'
+              : 'btn-ghost bg-base-100/50 border-base-content/8 text-base-content/60 border'"
+            @click="duplicateDialogOpen = true"
+          >
+            <Icon :name="I.COPY" class="text-xs" />
+            <span class="truncate">
+              {{ actorDuplicateGroups.length > 0
+                ? `去重 (${actorDuplicateGroups.length})`
+                : '演员去重' }}
+            </span>
+          </button>
+          <button
+            type="button"
+            class="btn btn-xs btn-ghost bg-base-100/50 border-base-content/8 text-base-content/75 hover:text-primary gap-1.5 rounded-xl border font-medium"
+            @click="mergeDialogOpen = true"
+          >
+            <Icon :name="I.PEOPLE" class="text-xs" />
+            <span class="truncate">合并演员</span>
+          </button>
+        </div>
 
         <!-- 本库统计 2 格卡片 -->
         <div class="bg-base-100/45 border-base-content/6 divide-base-content/8 grid grid-cols-2 divide-x rounded-2xl border py-2.5 text-center">
@@ -303,6 +327,11 @@
       :actor-name="displayName"
       :groups="actorDuplicateGroups"
     />
+    <ActorMergeDialog
+      v-model:open="mergeDialogOpen"
+      :initial-actors="actorStat ? [actorStat] : []"
+      @merged="handleActorMerged"
+    />
   </aside>
 </template>
 
@@ -312,14 +341,16 @@ import { Api } from '@115master/drive115'
 import { Button } from '@115master/ui'
 import { format } from '@115master/utils'
 import { computed, onUnmounted, shallowRef, watch } from 'vue'
+import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
-import { fetchActorProfile } from '@/utils/mediaIndex'
+import { fetchActorProfile, normalizeActorMergeKey } from '@/utils/mediaIndex'
 import { analyzeActorDuplicateGroups } from './actorDuplicate'
 import ActorDuplicateDialog from './ActorDuplicateDialog.vue'
+import ActorMergeDialog from './ActorMergeDialog.vue'
 import { resolveDriveLabelName } from './tagRail'
 
 const props = defineProps<{
@@ -330,6 +361,7 @@ const { LabelColor } = Api.TagApi.Req
 
 const store = useMediaLibraryStore()
 const tagStore = useTagStore()
+const dialog = useAppDialog()
 const toast = useToast()
 const profile = shallowRef<ActorProfile | null>(null)
 const profileSourceLabel = computed(() => {
@@ -365,10 +397,12 @@ const actorNote = computed(() => store.getActorNote(actorKey.value))
 const editingNote = shallowRef(false)
 const noteDraft = shallowRef('')
 const duplicateDialogOpen = shallowRef(false)
+const mergeDialogOpen = shallowRef(false)
 
 watch(actorKey, () => {
   editingNote.value = false
   duplicateDialogOpen.value = false
+  mergeDialogOpen.value = false
 })
 
 function startEditNote() {
@@ -475,14 +509,54 @@ const topGenres = computed(() => {
     .slice(0, 8)
 })
 
+const customMergeGroup = computed(() =>
+  store.getActorMergeGroup(actorStat.value?.key || displayName.value),
+)
+
 const displayAliases = computed(() => {
-  const merged = new Set<string>([
+  const manualAliases = customMergeGroup.value?.aliases ?? []
+  const manualKeySet = new Set(manualAliases.map(item => normalizeActorMergeKey(item)))
+  const autoMerged = new Set<string>([
     ...(actorStat.value?.aliases ?? []),
     ...(profile.value?.aliases ?? []),
   ])
-  merged.delete(displayName.value)
-  return Array.from(merged).slice(0, 6)
+  autoMerged.delete(displayName.value)
+  const extraAuto = Array.from(autoMerged)
+    .filter(item => !manualKeySet.has(normalizeActorMergeKey(item)))
+    .slice(0, 6)
+  return [...manualAliases, ...extraAuto]
 })
+
+const displayAliasEntries = computed(() => {
+  const manualKeySet = new Set(
+    (customMergeGroup.value?.aliases ?? []).map(item => normalizeActorMergeKey(item)),
+  )
+  return displayAliases.value.map(name => ({
+    name,
+    removable: manualKeySet.has(normalizeActorMergeKey(name)),
+  }))
+})
+
+async function handleUnmergeAlias(aliasName: string) {
+  const group = customMergeGroup.value
+  if (!group)
+    return
+  const confirmed = await dialog.confirm({
+    title: '拆出曾用名',
+    content: `确定将「${aliasName}」从「${displayName.value}」的曾用名中拆出为独立演员吗？`,
+    confirmText: '确认拆出',
+    cancelText: '取消',
+  })
+  if (!confirmed)
+    return
+  store.unmergeActorAlias(group.id, aliasName)
+  toast.success(`已将「${aliasName}」拆出为独立演员`)
+}
+
+function handleActorMerged(canonicalName: string) {
+  if (canonicalName && store.filter.actor !== canonicalName)
+    store.selectActor(canonicalName)
+}
 
 const avatarSrc = computed(() =>
   store.customAvatarUrls[actorStat.value?.key ?? normalizedName.value]
@@ -560,6 +634,11 @@ async function loadProfile(forceRefresh = false) {
     if (controller.signal.aborted)
       return
     profile.value = fetched
+    if (fetched?.avatarUrl) {
+      store.setActorAvatarFallback(displayName.value, fetched.avatarUrl)
+      if (actorKey.value)
+        store.setActorAvatarFallback(actorKey.value, fetched.avatarUrl)
+    }
   }
   finally {
     if (activeController === controller)

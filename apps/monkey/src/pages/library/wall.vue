@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="store.filter.actor"
+    v-if="store.filter.actor && store.filter.view !== 'cinema'"
     class="flex w-full flex-col gap-5 px-(--main-content-gutter) lg:flex-row lg:items-start"
   >
     <div class="min-w-0 flex-1 [&_>div]:px-0">

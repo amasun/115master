@@ -1,4 +1,13 @@
 export {
+  ACTOR_MERGE_GROUPS_STORAGE_KEY,
+  mergeActorGroups,
+  normalizeActorMergeKey,
+  removeActorMergeGroup,
+  removeAliasFromActorMergeGroup,
+  sanitizeActorMergeGroups,
+} from './actorMergeStore'
+export type { CustomActorMergeGroup } from './actorMergeStore'
+export {
   actorProfileCache,
   fetchActorProfile,
   parseAvBaseActorProfile,
@@ -32,7 +41,9 @@ export {
   resolveTmdbApiBase,
   saveCinemaMeta,
   scrapeCinemaMetaDetailed,
+  searchTmdbPersonAvatars,
 } from './cinemaScraper'
+export type { TmdbPersonAvatarCandidate } from './cinemaScraper'
 export {
   buildCinemaSearchQueries,
   needsCinemaFolderFallback,
@@ -40,11 +51,20 @@ export {
 } from './cinemaTitleParser'
 export type { ParsedCinemaTitle } from './cinemaTitleParser'
 export {
+  appendFidsToManualCollection,
   COLLECTION_CUSTOM_META_STORAGE_KEY,
+  createManualCollectionRecord,
+  dissolveManualCollectionRecord,
+  MANUAL_COLLECTIONS_STORAGE_KEY,
   normalizeCollectionTags,
+  parseCollectionMediaKey,
+  removeFidsFromManualCollection,
   sanitizeCollectionCustomMeta,
+  sanitizeManualCollections,
   UNGROUPED_COLLECTION_CIDS_STORAGE_KEY,
+  updateManualCollectionRecord,
 } from './collectionStore'
+export type { CreateManualCollectionInput, ParsedCollectionMediaKey } from './collectionStore'
 export {
   analyzeDuplicateGroups,
   analyzeDuplicateGroupsAsync,
@@ -191,6 +211,8 @@ export type {
   LibraryScrapeFilter,
   LibrarySortBy,
   LibraryView,
+  ManualCollection,
+  ManualCollectionScope,
   MediaActor,
   MediaCoverCandidate,
   MediaKind,

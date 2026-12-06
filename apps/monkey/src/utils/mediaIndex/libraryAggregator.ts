@@ -1,3 +1,4 @@
+import type { CustomActorMergeGroup } from './actorMergeStore'
 import type { LibraryQueryOptions } from './libraryEntrySorting'
 import type {
   ActorFacetStat,
@@ -134,6 +135,7 @@ function getStaticActorSeed(): StaticActorSeed {
 export function buildLibraryIndex(
   entries: LibraryEntry[],
   actorWorks: ActorWorksCacheEntry[] = [],
+  customActorMerges: readonly CustomActorMergeGroup[] = [],
 ): LibraryIndex {
   const entryMap = new Map<string, LibraryEntry>()
   const entryIndexMap = new Map<string, number>()
@@ -172,6 +174,47 @@ export function buildLibraryIndex(
     return resolved
   }
 
+  for (const group of customActorMerges) {
+    const cleanedCanonical = cachedCleanActorName(group.canonical)
+    const canonicalKey = normalizeNameKey(cleanedCanonical)
+    if (!cleanedCanonical || !canonicalKey)
+      continue
+
+    const groupNames = [
+      cleanedCanonical,
+      ...group.aliases.map(alias => cachedCleanActorName(alias)),
+    ].filter(Boolean)
+
+    const absorbedKeys = new Set<string>()
+    for (const name of groupNames) {
+      const norm = normalizeNameKey(name)
+      const existingCanonical = norm ? aliasToCanonical.get(norm) : undefined
+      if (existingCanonical && existingCanonical !== canonicalKey)
+        absorbedKeys.add(existingCanonical)
+    }
+
+    if (absorbedKeys.size > 0) {
+      aliasToCanonical.forEach((targetKey, normKey) => {
+        if (absorbedKeys.has(targetKey))
+          aliasToCanonical.set(normKey, canonicalKey)
+      })
+      for (const oldKey of absorbedKeys) {
+        preferredNames.delete(oldKey)
+        knownAliases.get(oldKey)?.forEach(alias => addSetValue(knownAliases, canonicalKey, alias))
+        knownAliases.delete(oldKey)
+      }
+    }
+
+    preferredNames.set(canonicalKey, cleanedCanonical)
+    aliasToCanonical.set(canonicalKey, canonicalKey)
+    for (const name of groupNames) {
+      addSetValue(knownAliases, canonicalKey, name)
+      const norm = normalizeNameKey(name)
+      if (norm)
+        aliasToCanonical.set(norm, canonicalKey)
+    }
+  }
+
   actorWorks.forEach((item) => {
     const cleanedKeyInput = cachedCleanActorName(item.actorKey || item.name)
     const canonicalKey = normalizeNameKey(cleanedKeyInput)
@@ -193,6 +236,7 @@ export function buildLibraryIndex(
   })
 
   const byActorKey = new Map<string, Set<string>>()
+  const byCinemaActor = new Map<string, Set<string>>()
   const nameCountsByKey = new Map<string, Map<string, number>>()
   const rawAliasesByKey = new Map<string, Set<string>>()
   const avatarByKey = new Map<string, string>()
@@ -241,7 +285,17 @@ export function buildLibraryIndex(
     if (!entry.meta)
       return
 
-    if (entry.kind !== 'movie' && entry.kind !== 'tv') {
+    if (entry.kind === 'movie' || entry.kind === 'tv') {
+      entry.meta.actors.forEach((actor) => {
+        const rawName = cachedCleanActorName(actor.name)
+        if (!rawName)
+          return
+        const key = normalizeNameKey(rawName)
+        if (key)
+          addToIndex(byCinemaActor, key, entry.mediaKey)
+      })
+    }
+    else {
       entry.meta.actors.forEach((actor) => {
         const rawName = cachedCleanActorName(actor.name)
         if (!rawName)
@@ -283,6 +337,47 @@ export function buildLibraryIndex(
     if (entry.meta.year)
       addToIndex(byYear, entry.meta.year, entry.mediaKey)
   })
+
+  for (const group of customActorMerges) {
+    const cleanedCanonical = cachedCleanActorName(group.canonical)
+    const canonicalKey = normalizeNameKey(cleanedCanonical)
+    if (!cleanedCanonical || !canonicalKey)
+      continue
+
+    const groupNames = [
+      cleanedCanonical,
+      ...group.aliases.map(alias => cachedCleanActorName(alias)),
+    ].filter(Boolean)
+
+    const absorbedKeys = new Set<string>()
+    for (const name of groupNames) {
+      const norm = normalizeNameKey(name)
+      const existingCanonical = norm ? aliasToCanonical.get(norm) : undefined
+      if (existingCanonical && existingCanonical !== canonicalKey)
+        absorbedKeys.add(existingCanonical)
+    }
+
+    if (absorbedKeys.size > 0) {
+      aliasToCanonical.forEach((targetKey, normKey) => {
+        if (absorbedKeys.has(targetKey))
+          aliasToCanonical.set(normKey, canonicalKey)
+      })
+      for (const oldKey of absorbedKeys) {
+        preferredNames.delete(oldKey)
+        knownAliases.get(oldKey)?.forEach(alias => addSetValue(knownAliases, canonicalKey, alias))
+        knownAliases.delete(oldKey)
+      }
+    }
+
+    preferredNames.set(canonicalKey, cleanedCanonical)
+    aliasToCanonical.set(canonicalKey, canonicalKey)
+    for (const name of groupNames) {
+      addSetValue(knownAliases, canonicalKey, name)
+      const norm = normalizeNameKey(name)
+      if (norm)
+        aliasToCanonical.set(norm, canonicalKey)
+    }
+  }
 
   actorWorks.forEach((item) => {
     const canonicalKey = resolveActorKey(cachedCleanActorName(item.actorKey || item.name))
@@ -452,8 +547,15 @@ export function buildLibraryIndex(
     }
 
     const facetSets: Array<Set<string> | undefined> = []
-    if (filter.actor)
-      facetSets.push(byActor.get(filter.actor) ?? byActorKey.get(resolveActorKey(filter.actor)))
+    if (filter.actor) {
+      if (filter.view === 'cinema') {
+        const cinemaKey = normalizeNameKey(cachedCleanActorName(filter.actor))
+        facetSets.push(cinemaKey ? byCinemaActor.get(cinemaKey) : undefined)
+      }
+      else {
+        facetSets.push(byActor.get(filter.actor) ?? byActorKey.get(resolveActorKey(filter.actor)))
+      }
+    }
     if (filter.genre)
       facetSets.push(byGenre.get(filter.genre))
     if (filter.director)
@@ -483,9 +585,9 @@ export function buildLibraryIndex(
         return false
       if (options?.hideAdVideos && isAdLibraryEntry(entry, options.adFilterOptions))
         return false
-      if (filter.view === 'all' && (entry.kind === 'movie' || entry.kind === 'tv' || Boolean(entry.sectionId)))
+      if (filter.view === 'all' && (entry.kind === 'movie' || entry.kind === 'tv' || entry.collectionScope === 'cinema' || Boolean(entry.sectionId)))
         return false
-      if (filter.view === 'cinema' && (Boolean(entry.sectionId) || (entry.kind !== 'movie' && entry.kind !== 'tv')))
+      if (filter.view === 'cinema' && (Boolean(entry.sectionId) || (entry.kind !== 'movie' && entry.kind !== 'tv' && entry.collectionScope !== 'cinema')))
         return false
       if (filter.view.startsWith('section:')) {
         const targetSectionId = filter.view.slice('section:'.length)

@@ -3,6 +3,7 @@ import type {
   CollectionCustomMeta,
   IndexedVideo,
   LibraryEntry,
+  ManualCollection,
   UnifiedMediaMeta,
 } from './types'
 import type { MarkerDoc } from '@/utils/markers/types'
@@ -12,6 +13,7 @@ export interface SerializableAggregateOptions {
   ungroupedCids?: string[]
   customCollections?: Record<string, CollectionCustomMeta>
   manualAvBindings?: Record<string, string>
+  manualCollections?: ManualCollection[]
   folderNames?: Record<string, string>
 }
 

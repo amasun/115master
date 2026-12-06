@@ -208,7 +208,7 @@
             <!-- 主封面（自定义高清封面优先，否则直接复用海报墙 WebP 缓存图） -->
             <div
               class="group bg-base-300/70 relative shrink-0 overflow-hidden rounded-2xl shadow-lg"
-              :class="isCinema ? 'aspect-[2/3] h-[340px] w-auto self-start sm:h-[380px] md:h-[400px]' : 'aspect-[3/2] w-full self-start md:h-[320px] md:w-auto lg:h-[400px]'"
+              :class="isCinemaCover ? 'aspect-[2/3] h-[340px] w-auto self-start sm:h-[380px] md:h-[400px]' : 'aspect-[3/2] w-full self-start md:h-[320px] md:w-auto lg:h-[400px]'"
             >
               <img
                 v-if="customCoverUrl"
@@ -251,7 +251,7 @@
                       v-if="isCollection"
                       class="badge badge-primary badge-soft text-xs font-semibold"
                     >
-                      目录合集
+                      {{ isManualCollection ? '手动合集' : '目录合集' }}
                     </span>
                     <span
                       v-else-if="entry.externalId"
@@ -497,6 +497,7 @@
           v-if="entry.meta?.actors?.length"
           :actors="entry.meta.actors"
           :media-key="entry.mediaKey"
+          :is-cinema="isCinema"
           @open-actor="openActorInLibrary"
         />
 
@@ -508,9 +509,11 @@
           :displayed-files="displayedFiles"
           :active-file="activeFile"
           :is-collection="isCollection"
+          :can-remove-from-collection="isManualCollection"
           @select-file="selectActiveFile"
           @play-at="playAt"
           @reset-active-file="activeFileIndex = 0"
+          @remove-from-collection="handleRemoveFromManualCollection"
         />
 
         <!-- 时间分段截图、播放打点与官方剧照画廊 -->
@@ -553,6 +556,7 @@ import {
   loadCustomFullCoverUrl,
   needsCinemaMetaEnrichment,
   normalizeCollectionTags,
+  parseCollectionMediaKey,
 } from '@/utils/mediaIndex'
 import DetailActorsRow from './components/detail/DetailActorsRow.vue'
 import DetailFileListSection from './components/detail/DetailFileListSection.vue'
@@ -572,6 +576,9 @@ const mediaKey = computed(() => String(route.params.mediaKey ?? ''))
 const entry = computed(() => store.getEntry(mediaKey.value))
 const isCollection = computed(() => entry.value?.kind === 'collection')
 const isCinema = computed(() => entry.value?.kind === 'movie' || entry.value?.kind === 'tv')
+const isCinemaCover = computed(() =>
+  isCinema.value || entry.value?.collectionScope === 'cinema',
+)
 const isEpisodeEntry = computed(() =>
   Boolean(entry.value && (entry.value.kind === 'tv' || isSameFolderEpisodeGroup(entry.value.files))),
 )
@@ -580,8 +587,17 @@ function openFileMenu(event: MouseEvent, file: LibraryFileItem) {
   fileListSectionRef.value?.openFileMenu(event, file)
 }
 const manualAvBinding = computed(() => store.getManualAvBinding(mediaKey.value))
+const parsedCollectionKey = computed(() =>
+  isCollection.value ? parseCollectionMediaKey(mediaKey.value) : null,
+)
+const isManualCollection = computed(() => parsedCollectionKey.value?.kind === 'manual')
+const manualCollection = computed(() =>
+  parsedCollectionKey.value?.kind === 'manual'
+    ? store.manualCollections.find(item => item.id === parsedCollectionKey.value?.id)
+    : undefined,
+)
 const collectionCid = computed(() =>
-  isCollection.value ? mediaKey.value.slice('collection:'.length) : '',
+  parsedCollectionKey.value?.kind === 'folder' ? parsedCollectionKey.value.id : '',
 )
 
 const collectionSortBy = shallowRef<'name' | 'mtime' | 'size' | 'duration'>('name')
@@ -691,6 +707,13 @@ function toggleEditCollection() {
   editingCollection.value = !editingCollection.value
   if (!editingCollection.value || !isCollection.value)
     return
+  if (isManualCollection.value && manualCollection.value) {
+    collectionForm.title = manualCollection.value.title
+    collectionForm.overview = manualCollection.value.overview ?? ''
+    collectionForm.genresText = (manualCollection.value.genres ?? []).join(', ')
+    collectionForm.actorsText = (manualCollection.value.actors ?? []).join(', ')
+    return
+  }
   const custom = store.customCollections[collectionCid.value]
   collectionForm.title = custom?.title ?? ''
   collectionForm.overview = custom?.overview ?? ''
@@ -699,6 +722,17 @@ function toggleEditCollection() {
 }
 
 function saveCollectionEdit() {
+  if (isManualCollection.value && parsedCollectionKey.value) {
+    store.updateManualCollectionMeta(parsedCollectionKey.value.id, {
+      title: collectionForm.title,
+      overview: collectionForm.overview,
+      genres: normalizeCollectionTags(collectionForm.genresText),
+      actors: normalizeCollectionTags(collectionForm.actorsText),
+    })
+    editingCollection.value = false
+    toast.success('已保存合集信息')
+    return
+  }
   if (!collectionCid.value)
     return
   store.saveCollectionMeta(collectionCid.value, {
@@ -709,6 +743,36 @@ function saveCollectionEdit() {
   })
   editingCollection.value = false
   toast.success('已保存合集信息')
+}
+
+async function handleDissolveManualCollection() {
+  if (!isManualCollection.value || !parsedCollectionKey.value)
+    return
+  const confirmed = await dialog.confirm({
+    title: '解散合集',
+    content: '确定解散该手动合集吗？解散后各影片会恢复为独立卡片，原有刮削元数据与打点不受影响。',
+    confirmText: '确认解散',
+    cancelText: '取消',
+  })
+  if (!confirmed)
+    return
+  store.dissolveManualCollection(parsedCollectionKey.value.id)
+  toast.success('已解散合集')
+  void router.push({ name: 'library' })
+}
+
+async function handleRemoveFromManualCollection(file: LibraryFileItem) {
+  if (!isManualCollection.value || !parsedCollectionKey.value)
+    return
+  const stillExists = store.removeFilesFromManualCollection(parsedCollectionKey.value.id, [file.fid])
+  if (!stillExists) {
+    toast.info('已移出最后一个视频，合集已自动解散')
+    void router.push({ name: 'library' })
+    return
+  }
+  if (activeFileIndex.value >= (entry.value?.files.length ?? 0))
+    activeFileIndex.value = 0
+  toast.success(`已将「${file.name}」移出此合集`)
 }
 
 async function handleUngroupCollection() {
@@ -856,14 +920,25 @@ const heroSettingsMenuGroups = computed<HeroSettingsMenuItem[][]>(() => {
           icon: I.RENAME,
           onSelect: toggleEditCollection,
         },
-        {
-          id: 'ungroup-collection',
-          label: '拆分为独立视频',
-          icon: I.FOLDER_OPEN,
-          onSelect: () => {
-            void handleUngroupCollection()
-          },
-        },
+        ...(isManualCollection.value
+          ? [{
+              id: 'dissolve-manual-collection',
+              label: '解散合集',
+              icon: I.FOLDER_OPEN,
+              onSelect: () => {
+                void handleDissolveManualCollection()
+              },
+            }]
+          : collectionCid.value
+            ? [{
+                id: 'ungroup-collection',
+                label: '拆分为独立视频',
+                icon: I.FOLDER_OPEN,
+                onSelect: () => {
+                  void handleUngroupCollection()
+                },
+              }]
+            : []),
       ]
     : [
         {
@@ -1096,6 +1171,13 @@ function goBackToLibrary() {
 }
 
 function openActorInLibrary(name: string) {
+  if (isCinema.value) {
+    store.setView('cinema')
+    store.filter.actor = name
+    store.scrollTop = 0
+    void router.push({ name: 'library' })
+    return
+  }
   store.resetFilters()
   store.selectActor(name)
   store.scrollTop = 0

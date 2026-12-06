@@ -241,6 +241,7 @@ import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
+import { actionIcon } from '@/utils/action'
 import { enqueueBackgroundDriveTask } from '@/utils/driveBackgroundQueue'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
 import { syncMarkersAcrossFiles } from '@/utils/markers'
@@ -259,12 +260,14 @@ const props = defineProps<{
   displayedFiles: LibraryFileItem[]
   activeFile?: LibraryFileItem
   isCollection: boolean
+  canRemoveFromCollection?: boolean
 }>()
 
 const emit = defineEmits<{
   selectFile: [file: LibraryFileItem]
   playAt: [pickCode: string]
   resetActiveFile: []
+  removeFromCollection: [file: LibraryFileItem]
 }>()
 
 const collectionSortByModel = defineModel<'name' | 'mtime' | 'size' | 'duration'>('collectionSortBy', {
@@ -472,7 +475,7 @@ const fileMenuTarget = shallowRef<LibraryFileItem | undefined>(undefined)
 const fileMenuOpen = shallowRef(false)
 const fileMenuPosition = shallowRef({ x: 0, y: 0 })
 
-const fileMenuGroups = fileActions.buildFileMenuGroups(
+const baseFileMenuGroups = fileActions.buildFileMenuGroups(
   () => fileMenuTarget.value,
   {
     hooks: {
@@ -483,6 +486,23 @@ const fileMenuGroups = fileActions.buildFileMenuGroups(
     },
   },
 )
+
+const fileMenuGroups = computed(() => {
+  if (!props.canRemoveFromCollection)
+    return baseFileMenuGroups
+  const target = fileMenuTarget.value
+  const [first, ...rest] = baseFileMenuGroups
+  const removeItem = {
+    id: 'remove-from-collection',
+    label: '移出此合集',
+    leading: actionIcon(I.CLOSE),
+    onSelect: () => {
+      if (target)
+        emit('removeFromCollection', target)
+    },
+  }
+  return first ? [[...first, removeItem], ...rest] : [[removeItem], ...rest]
+})
 
 function openFileMenu(event: MouseEvent, file: LibraryFileItem) {
   fileMenuTarget.value = file

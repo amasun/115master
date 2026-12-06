@@ -19,7 +19,24 @@ export type {
 
 export type MediaKind = 'jav' | 'movie' | 'tv' | 'collection' | 'unknown'
 
+export type ManualCollectionScope = 'jav' | 'cinema'
+
 export type UncensoredKind = 'ltx' | 'lada' | 'native' | 'cracked'
+
+export interface ManualCollection {
+  id: string
+  title: string
+  scope: ManualCollectionScope
+  sectionId?: string
+  fids: string[]
+  coverUrl?: string
+  coverReferer?: string
+  overview?: string
+  genres?: string[]
+  actors?: string[]
+  createdAt: number
+  updatedAt: number
+}
 
 export interface CollectionCustomMeta {
   cid: string
@@ -103,6 +120,7 @@ export interface LibraryEntry {
   kind: MediaKind
   externalId?: string
   sectionId?: string
+  collectionScope?: ManualCollectionScope
   customScrapeMode?: CustomScrapeMode
   meta: UnifiedMediaMeta | null
   files: LibraryFileItem[]

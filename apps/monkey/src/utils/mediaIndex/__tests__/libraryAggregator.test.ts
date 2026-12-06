@@ -2,6 +2,13 @@
 import type { UnifiedMediaMeta } from '../types'
 import type { IndexedVideo } from '@/utils/superSearch'
 import { describe, expect, it } from 'vitest'
+import {
+  appendFidsToManualCollection,
+  createManualCollectionRecord,
+  dissolveManualCollectionRecord,
+  parseCollectionMediaKey,
+  removeFidsFromManualCollection,
+} from '../collectionStore'
 import { analyzeDuplicateGroups } from '../deduplicator'
 import { aggregateLibraryEntries, buildLibraryIndex } from '../libraryAggregator'
 
@@ -514,5 +521,196 @@ describe('libraryAggregator auto collection', () => {
     expect(index.entryMap.get('jav:SSIS101')?.meta?.title).toBe('Updated Title')
     expect(index.query(filter).map(e => e.mediaKey)).toEqual(['jav:SSIS102'])
     expect(index.patchEntry({ ...existing, mediaKey: 'jav:NONEXISTENT' })).toBe(false)
+  })
+
+  it('indexes cinema actors separately from AV actorStats and filters cinema view by actor', () => {
+    const videos = [
+      makeVideo({ fid: 'c1', cid: 'd-c1', libraryCategory: 'cinema', name: '海街日记.2015.mp4', mtime: 300 }),
+      makeVideo({ fid: 'c2', cid: 'd-c2', libraryCategory: 'cinema', name: '你的名字.2016.mp4', mtime: 200 }),
+      makeVideo({ fid: 'j1', cid: 'd-j1', name: 'SSIS-777.mp4', avNumber: 'SSIS-777', mtime: 100 }),
+    ]
+    const metaMap = new Map<string, UnifiedMediaMeta>([
+      [
+        'movie:海街日记:2015',
+        {
+          mediaKey: 'movie:海街日记:2015',
+          kind: 'movie',
+          externalId: 'tmdb:300',
+          title: '海街日记',
+          directors: [],
+          actors: [{ name: '长泽雅美' }],
+          genres: [],
+          source: 'tmdb',
+          updatedAt: 1,
+        },
+      ],
+      [
+        'movie:你的名字:2016',
+        {
+          mediaKey: 'movie:你的名字:2016',
+          kind: 'movie',
+          externalId: 'tmdb:301',
+          title: '你的名字',
+          directors: [],
+          actors: [{ name: '神木隆之介' }],
+          genres: [],
+          source: 'tmdb',
+          updatedAt: 1,
+        },
+      ],
+      [
+        'jav:SSIS777',
+        {
+          mediaKey: 'jav:SSIS777',
+          kind: 'jav',
+          externalId: 'SSIS-777',
+          title: '番号作品',
+          directors: [],
+          actors: [{ name: '长泽雅美' }],
+          genres: [],
+          source: 'jav',
+          updatedAt: 1,
+        },
+      ],
+    ])
+
+    const entries = aggregateLibraryEntries(videos, metaMap, {})
+    const index = buildLibraryIndex(entries)
+    expect(index.actorStats.find(stat => stat.name === '长泽雅美')?.count).toBe(1)
+
+    const cinemaMatched = index.query({
+      view: 'cinema',
+      keyword: '',
+      actor: '长泽雅美',
+      scrapeStatus: 'all',
+      onlyStarred: false,
+      onlyMarked: false,
+      sortBy: 'mtime',
+      sortAsc: false,
+    })
+    expect(cinemaMatched.map(e => e.meta?.title)).toEqual(['海街日记'])
+
+    const javMatched = index.query({
+      view: 'all',
+      keyword: '',
+      actor: '长泽雅美',
+      scrapeStatus: 'all',
+      onlyStarred: false,
+      onlyMarked: false,
+      sortBy: 'mtime',
+      sortAsc: false,
+    })
+    expect(javMatched.map(e => e.mediaKey)).toEqual(['jav:SSIS777'])
+  })
+
+  it('aggregates manual collections across folders for jav and cinema with cover/tag inheritance and reversible removal', () => {
+    const videos = [
+      makeVideo({ fid: 'j1', cid: 'd-1', name: 'SSIS-001.mp4', avNumber: 'SSIS-001', mtime: 100 }),
+      makeVideo({ fid: 'j2', cid: 'd-2', name: 'ABP-002.mp4', avNumber: 'ABP-002', mtime: 200 }),
+      makeVideo({ fid: 'c1', cid: 'd-3', libraryCategory: 'cinema', name: '电影甲.2023.mp4', mtime: 300 }),
+      makeVideo({ fid: 'c2', cid: 'd-4', libraryCategory: 'cinema', name: '电影乙.2024.mp4', mtime: 400 }),
+    ]
+    const metaMap = new Map<string, UnifiedMediaMeta>([
+      [
+        'jav:SSIS001',
+        {
+          mediaKey: 'jav:SSIS001',
+          kind: 'jav',
+          externalId: 'SSIS-001',
+          title: '作品甲',
+          coverUrl: 'https://img.example/j1.jpg',
+          directors: [],
+          actors: [{ name: '演员甲' }],
+          genres: ['单体作品'],
+          source: 'jav',
+          updatedAt: 1,
+        },
+      ],
+      [
+        'jav:ABP002',
+        {
+          mediaKey: 'jav:ABP002',
+          kind: 'jav',
+          externalId: 'ABP-002',
+          title: '作品乙',
+          coverUrl: 'https://img.example/j2.jpg',
+          directors: [],
+          actors: [{ name: '演员乙' }],
+          genres: ['剧情'],
+          source: 'jav',
+          updatedAt: 2,
+        },
+      ],
+      [
+        'movie:电影甲:2023',
+        {
+          mediaKey: 'movie:电影甲:2023',
+          kind: 'movie',
+          externalId: 'tmdb:1',
+          title: '电影甲',
+          coverUrl: 'https://img.example/c1.jpg',
+          directors: [],
+          actors: [{ name: '影星甲' }],
+          genres: ['科幻'],
+          source: 'tmdb',
+          updatedAt: 3,
+        },
+      ],
+    ])
+
+    const { collections: afterJav, created: javCol } = createManualCollectionRecord(
+      [],
+      { title: '我的番号合集', scope: 'jav', fids: ['j2', 'j1'] },
+      1000,
+    )
+    const { collections: allManual, created: cinemaCol } = createManualCollectionRecord(
+      afterJav,
+      { title: '院线二连', scope: 'cinema', fids: ['c1', 'c2'] },
+      2000,
+    )
+    expect(javCol).not.toBeNull()
+    expect(cinemaCol).not.toBeNull()
+
+    const parsedJav = parseCollectionMediaKey(`collection:manual:${javCol!.id}`)
+    expect(parsedJav).toEqual({ kind: 'manual', id: javCol!.id })
+
+    const entries = aggregateLibraryEntries(videos, metaMap, {}, { manualCollections: allManual })
+    expect(entries).toHaveLength(2)
+
+    const javEntry = entries.find(e => e.mediaKey === `collection:manual:${javCol!.id}`)
+    expect(javEntry?.kind).toBe('collection')
+    expect(javEntry?.collectionScope).toBe('jav')
+    expect(javEntry?.files.map(f => f.fid)).toEqual(['j2', 'j1'])
+    expect(javEntry?.meta?.coverUrl).toBe('https://img.example/j2.jpg')
+    expect(javEntry?.meta?.genres).toEqual(['剧情', '单体作品'])
+    expect(javEntry?.meta?.actors.map(a => a.name)).toEqual(['演员乙', '演员甲'])
+
+    const cinemaEntry = entries.find(e => e.mediaKey === `collection:manual:${cinemaCol!.id}`)
+    expect(cinemaEntry?.kind).toBe('collection')
+    expect(cinemaEntry?.collectionScope).toBe('cinema')
+    expect(cinemaEntry?.meta?.coverUrl).toBe('https://img.example/c1.jpg')
+
+    const index = buildLibraryIndex(entries)
+    const baseFilter = {
+      keyword: '',
+      scrapeStatus: 'all' as const,
+      onlyStarred: false,
+      onlyMarked: false,
+      sortBy: 'mtime' as const,
+      sortAsc: false,
+    }
+    expect(index.query({ ...baseFilter, view: 'all' }).map(e => e.mediaKey)).toEqual([javEntry!.mediaKey])
+    expect(index.query({ ...baseFilter, view: 'cinema' }).map(e => e.mediaKey)).toEqual([cinemaEntry!.mediaKey])
+
+    const afterAppend = appendFidsToManualCollection(allManual, javCol!.id, ['j1'], 2500)
+    expect(afterAppend.find(c => c.id === javCol!.id)?.fids).toEqual(['j2', 'j1'])
+
+    const afterRemove = removeFidsFromManualCollection(afterAppend, javCol!.id, ['j2'], 3000)
+    expect(afterRemove.find(c => c.id === javCol!.id)?.fids).toEqual(['j1'])
+
+    const afterDissolve = dissolveManualCollectionRecord(afterRemove, javCol!.id)
+    const restoredEntries = aggregateLibraryEntries(videos, metaMap, {}, { manualCollections: afterDissolve })
+    expect(restoredEntries.some(e => e.mediaKey === 'jav:SSIS001')).toBe(true)
+    expect(restoredEntries.some(e => e.mediaKey === 'jav:ABP002')).toBe(true)
   })
 })

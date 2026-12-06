@@ -9,6 +9,7 @@ import type {
   CollectionCustomMeta,
   IndexedVideo,
   LibraryEntry,
+  ManualCollection,
   UnifiedMediaMeta,
 } from './types'
 import type { MarkerDoc } from '@/utils/markers/types'
@@ -175,11 +176,16 @@ function serializeAggregateOptions(
   videos: IndexedVideo[],
   options?: AggregateLibraryOptions,
 ): SerializableAggregateOptions {
+  const plainManualCollections = options?.manualCollections?.length
+    ? JSON.parse(JSON.stringify(toRaw(options.manualCollections))) as ManualCollection[]
+    : undefined
+
   return {
     ...(options?.excludedRootCids ? { excludedRootCids: Array.from(options.excludedRootCids) } : {}),
     ...(options?.ungroupedCids ? { ungroupedCids: Array.from(options.ungroupedCids) } : {}),
     ...(options?.customCollections ? { customCollections: toPlainRecord<CollectionCustomMeta>(options.customCollections) } : {}),
     ...(options?.manualAvBindings ? { manualAvBindings: toPlainRecord<string>(options.manualAvBindings) } : {}),
+    ...(plainManualCollections ? { manualCollections: plainManualCollections } : {}),
     ...(options?.folderNameLookup ? { folderNames: collectFolderNames(videos, options.folderNameLookup) } : {}),
   }
 }

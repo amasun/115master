@@ -34,6 +34,7 @@ scope.onmessage = (event: MessageEvent<LibraryComputeRequest>) => {
             : undefined,
           customCollections: payload.options.customCollections,
           manualAvBindings: payload.options.manualAvBindings,
+          manualCollections: payload.options.manualCollections,
           folderNameLookup: folderNames ? cid => folderNames[cid] : undefined,
         },
       )

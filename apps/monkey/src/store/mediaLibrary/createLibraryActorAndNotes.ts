@@ -1,14 +1,26 @@
 import type { ComputedRef, Ref, ShallowRef } from 'vue'
 import type { MediaImagePickerTarget } from './types'
-import type { ActorFacetStat, LibraryIndex } from '@/utils/mediaIndex'
+import type {
+  ActorFacetStat,
+  CustomActorMergeGroup,
+  LibraryFilterState,
+  LibraryIndex,
+} from '@/utils/mediaIndex'
 import { actressFaceDB } from '@/utils/actressFaceDB'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
+import { readAllCacheEntries } from '@/utils/cache/readAllEntries'
 import { enqueueBackgroundDriveTask } from '@/utils/driveBackgroundQueue'
 import { pullUserNoteFromFileDesc, pushUserNoteToFileDesc } from '@/utils/markers/descCodec'
 import {
+  actorProfileCache,
   compressCustomAvatar,
   compressCustomCover,
+  getCustomAvatar,
   invalidatePosterThumbMemoryCache,
+  mergeActorGroups,
+  normalizeActorMergeKey,
+  removeActorMergeGroup,
+  removeAliasFromActorMergeGroup,
   removeCustomAvatar,
   removeCustomCover,
   saveCustomAvatar,
@@ -17,6 +29,8 @@ import {
 
 export interface LibraryActorAndNotesContext {
   libraryIndex: ShallowRef<LibraryIndex>
+  filter: LibraryFilterState
+  customActorMerges: Ref<CustomActorMergeGroup[]>
   hiddenActorKeys: Ref<string[]>
   hiddenActorKeySet: ComputedRef<Set<string>>
   favoriteActorKeys: Ref<string[]>
@@ -29,20 +43,94 @@ export interface LibraryActorAndNotesContext {
   customAvatarUrls: ShallowRef<Record<string, string>>
   imagePickerTarget: ShallowRef<MediaImagePickerTarget | null>
   checkedAvatarActors: Set<string>
+  rebuildIndexOnly: () => void
   logger: { warn: (...args: unknown[]) => void }
 }
 
 export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
   let avatarTaskRunning = false
   let avatarTaskPaused = false
+  let profileCacheHydrated = false
 
   function pauseActorAvatarMatch() {
     avatarTaskPaused = true
   }
 
+  function setActorAvatarFallback(nameOrKey: string, avatarUrl: string) {
+    const trimmedKey = nameOrKey.trim()
+    const trimmedUrl = avatarUrl.trim()
+    if (!trimmedKey || !trimmedUrl || ctx.actorAvatars.value[trimmedKey])
+      return
+    ctx.actorAvatars.value = {
+      ...ctx.actorAvatars.value,
+      [trimmedKey]: trimmedUrl,
+    }
+  }
+
+  async function hydrateCachedProfileAvatars(stats: ActorFacetStat[]) {
+    if (profileCacheHydrated || stats.length === 0)
+      return
+    profileCacheHydrated = true
+    try {
+      const entries = await readAllCacheEntries(actorProfileCache)
+      if (entries.length === 0)
+        return
+
+      const byKey = new Map<string, string>()
+      const byName = new Map<string, string>()
+      for (const [cacheKey, entry] of entries) {
+        const avatarUrl = entry?.value?.avatarUrl?.trim()
+        if (!avatarUrl)
+          continue
+        if (cacheKey)
+          byKey.set(cacheKey, avatarUrl)
+        const profileKey = entry.value.actorKey?.trim()
+        if (profileKey)
+          byKey.set(profileKey, avatarUrl)
+        const profileName = entry.value.name?.trim()
+        if (profileName)
+          byName.set(profileName, avatarUrl)
+        for (const alias of entry.value.aliases ?? []) {
+          const trimmedAlias = alias.trim()
+          if (trimmedAlias && !byName.has(trimmedAlias))
+            byName.set(trimmedAlias, avatarUrl)
+        }
+      }
+
+      const updates: Record<string, string> = {}
+      for (const stat of stats) {
+        if (ctx.actorAvatars.value[stat.name] && ctx.actorAvatars.value[stat.key])
+          continue
+        let matchedUrl = byKey.get(stat.key) || byName.get(stat.name)
+        if (!matchedUrl) {
+          for (const alias of stat.aliases) {
+            const aliasKey = normalizeActressName(alias) || alias.trim().toLowerCase()
+            matchedUrl = byKey.get(aliasKey) || byName.get(alias)
+            if (matchedUrl)
+              break
+          }
+        }
+        if (!matchedUrl)
+          continue
+        if (!ctx.actorAvatars.value[stat.name])
+          updates[stat.name] = matchedUrl
+        if (stat.key && !ctx.actorAvatars.value[stat.key])
+          updates[stat.key] = matchedUrl
+      }
+
+      if (Object.keys(updates).length > 0)
+        ctx.actorAvatars.value = { ...ctx.actorAvatars.value, ...updates }
+    }
+    catch (error) {
+      ctx.logger.warn('读取本地演员资料头像缓存失败', error)
+    }
+  }
+
   async function matchActorAvatars(stats: ActorFacetStat[]) {
     if (avatarTaskRunning || stats.length === 0)
       return
+
+    await hydrateCachedProfileAvatars(stats)
 
     const pending = stats.filter(stat => !ctx.checkedAvatarActors.has(stat.name))
     if (pending.length === 0)
@@ -64,6 +152,8 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
           const matched = await actressFaceDB.findActress(candidate, 'name')
           if (matched?.url) {
             updates[stat.name] = matched.url
+            if (stat.key)
+              updates[stat.key] = matched.url
             break
           }
         }
@@ -119,6 +209,8 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
             updates[name] = matched.url
             if (stat?.name && !ctx.actorAvatars.value[stat.name])
               updates[stat.name] = matched.url
+            if (stat?.key && !ctx.actorAvatars.value[stat.key])
+              updates[stat.key] = matched.url
             break
           }
         }
@@ -252,10 +344,16 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     return remoteNote
   }
 
-  function resolveActorStorageKey(name: string, explicitKey?: string): string {
+  function resolveActorStorageKey(
+    name: string,
+    explicitKey?: string,
+    scope: 'jav' | 'cinema' = 'jav',
+  ): string {
     if (explicitKey)
       return explicitKey
     const normalized = normalizeActressName(name) || name.trim().toLowerCase()
+    if (scope === 'cinema')
+      return `cinema:${normalized}`
     const matched = ctx.libraryIndex.value.actorStats.find(stat =>
       stat.key === normalized
       || stat.name === name
@@ -264,9 +362,29 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     return matched?.key ?? normalized
   }
 
-  function getActorAvatarUrl(actor: { key?: string, name: string, avatarUrl?: string }): string {
-    const key = resolveActorStorageKey(actor.name, actor.key)
-    return ctx.customAvatarUrls.value[key] || ctx.actorAvatars.value[actor.name] || actor.avatarUrl || ''
+  function getActorAvatarUrl(actor: {
+    key?: string
+    name: string
+    aliases?: string[]
+    avatarUrl?: string
+    scope?: 'jav' | 'cinema'
+  }): string {
+    const scope = actor.scope ?? 'jav'
+    const key = resolveActorStorageKey(actor.name, actor.key, scope)
+    if (scope === 'cinema')
+      return ctx.customAvatarUrls.value[key] || actor.avatarUrl || ''
+    if (ctx.customAvatarUrls.value[key])
+      return ctx.customAvatarUrls.value[key]!
+    if (ctx.actorAvatars.value[actor.name])
+      return ctx.actorAvatars.value[actor.name]!
+    if (key && ctx.actorAvatars.value[key])
+      return ctx.actorAvatars.value[key]!
+    for (const alias of actor.aliases ?? []) {
+      const matched = ctx.actorAvatars.value[alias]
+      if (matched)
+        return matched
+    }
+    return actor.avatarUrl || ''
   }
 
   function openCoverPicker(mediaKey: string) {
@@ -281,8 +399,26 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     }
   }
 
-  function openAvatarPicker(actor: { key?: string, name: string, aliases?: string[], avatarUrl?: string }) {
-    const actorKey = resolveActorStorageKey(actor.name, actor.key)
+  function openAvatarPicker(actor: {
+    key?: string
+    name: string
+    aliases?: string[]
+    avatarUrl?: string
+    scope?: 'jav' | 'cinema'
+  }) {
+    const scope = actor.scope ?? 'jav'
+    const actorKey = resolveActorStorageKey(actor.name, actor.key, scope)
+    if (scope === 'cinema') {
+      ctx.imagePickerTarget.value = {
+        mode: 'avatar',
+        actorKey,
+        name: actor.name,
+        aliases: actor.aliases,
+        avatarUrl: actor.avatarUrl,
+        actorScope: 'cinema',
+      }
+      return
+    }
     const stat = ctx.libraryIndex.value.actorStats.find(item => item.key === actorKey)
     ctx.imagePickerTarget.value = {
       mode: 'avatar',
@@ -290,6 +426,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
       name: stat?.name || actor.name,
       aliases: actor.aliases ?? stat?.aliases,
       avatarUrl: actor.avatarUrl ?? stat?.avatarUrl,
+      actorScope: 'jav',
     }
   }
 
@@ -358,6 +495,117 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     ctx.customAvatarUrls.value = next
   }
 
+  function getActorMergeGroup(actorKeyOrName: string): CustomActorMergeGroup | undefined {
+    const key = normalizeActorMergeKey(actorKeyOrName)
+    if (!key)
+      return undefined
+    return ctx.customActorMerges.value.find((group) => {
+      if (group.id === key || normalizeActorMergeKey(group.canonical) === key)
+        return true
+      return group.aliases.some(alias => normalizeActorMergeKey(alias) === key)
+    })
+  }
+
+  function mergeActors(canonicalName: string, aliasNames: string[]): CustomActorMergeGroup | null {
+    const canonicalKey = normalizeActorMergeKey(canonicalName)
+    if (!canonicalKey)
+      return null
+
+    const sourceNames = [canonicalName, ...aliasNames].map(item => item.trim()).filter(Boolean)
+    const oldKeys = Array.from(new Set(
+      sourceNames
+        .map(name => resolveActorStorageKey(name))
+        .filter(key => key && key !== canonicalKey),
+    ))
+
+    const nextGroups = mergeActorGroups(ctx.customActorMerges.value, canonicalName, aliasNames)
+    const created = nextGroups.find(group => group.id === canonicalKey) ?? null
+    ctx.customActorMerges.value = nextGroups
+
+    if (oldKeys.length > 0) {
+      const hasAnyFavorite = ctx.favoriteActorKeySet.value.has(canonicalKey)
+        || oldKeys.some(key => ctx.favoriteActorKeySet.value.has(key))
+      if (hasAnyFavorite) {
+        const oldKeySet = new Set(oldKeys)
+        const filtered = ctx.favoriteActorKeys.value.filter(key => !oldKeySet.has(key))
+        if (!filtered.includes(canonicalKey))
+          filtered.push(canonicalKey)
+        ctx.favoriteActorKeys.value = filtered
+      }
+
+      const allHidden = (ctx.hiddenActorKeySet.value.has(canonicalKey) || oldKeys.length > 0)
+        && oldKeys.every(key => ctx.hiddenActorKeySet.value.has(key))
+        && (ctx.hiddenActorKeySet.value.has(canonicalKey) || !ctx.libraryIndex.value.actorStats.some(stat => stat.key === canonicalKey))
+      const oldHiddenSet = new Set(oldKeys)
+      const nextHidden = ctx.hiddenActorKeys.value.filter(key => !oldHiddenSet.has(key))
+      if (allHidden && !nextHidden.includes(canonicalKey))
+        nextHidden.push(canonicalKey)
+      if (nextHidden.length !== ctx.hiddenActorKeys.value.length)
+        ctx.hiddenActorKeys.value = nextHidden
+
+      const noteParts: string[] = []
+      const existingCanonicalNote = ctx.actorNotes.value[canonicalKey]?.trim()
+      if (existingCanonicalNote)
+        noteParts.push(existingCanonicalNote)
+      const nextNotes = { ...ctx.actorNotes.value }
+      for (const oldKey of oldKeys) {
+        const oldNote = nextNotes[oldKey]?.trim()
+        if (oldNote && !noteParts.includes(oldNote))
+          noteParts.push(oldNote)
+        delete nextNotes[oldKey]
+      }
+      if (noteParts.length > 0)
+        nextNotes[canonicalKey] = noteParts.join(' · ')
+      ctx.actorNotes.value = nextNotes
+
+      if (!ctx.customAvatarUrls.value[canonicalKey]) {
+        const donorKey = oldKeys.find(key => Boolean(ctx.customAvatarUrls.value[key]))
+        if (donorKey) {
+          const donorUrl = ctx.customAvatarUrls.value[donorKey]!
+          ctx.customAvatarUrls.value = {
+            ...ctx.customAvatarUrls.value,
+            [canonicalKey]: donorUrl,
+          }
+          void getCustomAvatar(donorKey)
+            .then((record) => {
+              if (!record)
+                return
+              return saveCustomAvatar({
+                ...record,
+                actorKey: canonicalKey,
+                updatedAt: Date.now(),
+              })
+            })
+            .catch(() => undefined)
+        }
+      }
+    }
+
+    if (ctx.filter.actor) {
+      const currentFilterKey = normalizeActorMergeKey(ctx.filter.actor)
+      const mergedKeys = new Set([canonicalKey, ...oldKeys, ...sourceNames.map(normalizeActorMergeKey)])
+      if (currentFilterKey && mergedKeys.has(currentFilterKey) && created)
+        ctx.filter.actor = created.canonical
+    }
+
+    ctx.rebuildIndexOnly()
+    return created
+  }
+
+  function unmergeActorAlias(groupId: string, aliasName: string) {
+    ctx.customActorMerges.value = removeAliasFromActorMergeGroup(
+      ctx.customActorMerges.value,
+      groupId,
+      aliasName,
+    )
+    ctx.rebuildIndexOnly()
+  }
+
+  function dissolveActorMergeGroup(groupId: string) {
+    ctx.customActorMerges.value = removeActorMergeGroup(ctx.customActorMerges.value, groupId)
+    ctx.rebuildIndexOnly()
+  }
+
   return {
     matchActorAvatars,
     matchSpecificActorAvatars,
@@ -374,6 +622,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     syncMediaNoteFromDrive,
     resolveActorStorageKey,
     getActorAvatarUrl,
+    setActorAvatarFallback,
     openCoverPicker,
     openAvatarPicker,
     closeImagePicker,
@@ -382,5 +631,9 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     resetCustomCover,
     applyCustomAvatar,
     resetCustomAvatar,
+    getActorMergeGroup,
+    mergeActors,
+    unmergeActorAlias,
+    dissolveActorMergeGroup,
   }
 }

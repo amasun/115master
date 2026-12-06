@@ -80,19 +80,33 @@
         </div>
       </div>
 
-      <div class="inline-flex items-center gap-1 rounded-full border border-white/[0.06] bg-[#18181B] p-1">
+      <div class="flex flex-wrap items-center gap-2">
         <button
-          v-for="option in sortOptions"
-          :key="option.value"
           type="button"
-          class="rounded-full px-3 py-1 text-xs transition-colors"
-          :class="sortBy === option.value
-            ? 'bg-[#B6F508] font-semibold text-[#09090B]'
-            : 'text-[#A1A1AA] hover:text-[#F4F4F5]'"
-          @click="sortBy = option.value"
+          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors"
+          :class="mergeSelectionMode
+            ? 'border-[#B6F508]/50 bg-[#B6F508] font-semibold text-[#09090B]'
+            : 'border-white/[0.08] bg-[#18181B] text-[#A1A1AA] hover:text-[#F4F4F5]'"
+          @click="toggleMergeSelectionMode"
         >
-          {{ option.label }}
+          <Icon :name="I.PEOPLE" class="text-xs" />
+          <span>{{ mergeSelectionMode ? '退出合并' : '合并演员' }}</span>
         </button>
+
+        <div class="inline-flex items-center gap-1 rounded-full border border-white/[0.06] bg-[#18181B] p-1">
+          <button
+            v-for="option in sortOptions"
+            :key="option.value"
+            type="button"
+            class="rounded-full px-3 py-1 text-xs transition-colors"
+            :class="sortBy === option.value
+              ? 'bg-[#B6F508] font-semibold text-[#09090B]'
+              : 'text-[#A1A1AA] hover:text-[#F4F4F5]'"
+            @click="sortBy = option.value"
+          >
+            {{ option.label }}
+          </button>
+        </div>
       </div>
     </div>
 
@@ -158,19 +172,22 @@
           v-for="actor in actorRows[vRow.index] ?? []"
           :key="actor.key"
           type="button"
-          class="group bg-base-200/45 border-base-content/8 hover:border-primary/45 hover:bg-base-200/75 flex h-full flex-col overflow-hidden rounded-xl border text-left transition-all duration-200"
-          @click="openActorWorks(actor.name)"
+          class="group bg-base-200/45 hover:bg-base-200/75 flex h-full flex-col overflow-hidden rounded-xl border text-left transition-all duration-200"
+          :class="mergeSelectionMode && selectedActorKeys.has(actor.key)
+            ? 'border-[#B6F508] ring-2 ring-[#B6F508]'
+            : 'border-base-content/8 hover:border-primary/45'"
+          @click="handleActorCardClick(actor)"
           @contextmenu.prevent="openActorMenu($event, actor)"
         >
           <div class="bg-base-300/60 relative aspect-[3/4] w-full shrink-0 overflow-hidden">
             <img
-              v-if="getActorAvatar(actor) && !failedAvatars.has(actor.key)"
+              v-if="getActorAvatar(actor) && !failedAvatarUrls.has(getActorAvatar(actor))"
               :src="getActorAvatar(actor)"
               :alt="actor.name"
               loading="lazy"
               referrerpolicy="no-referrer"
               class="size-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
-              @error="markAvatarFailed(actor.key)"
+              @error="markAvatarFailed(getActorAvatar(actor))"
             >
             <div
               v-else
@@ -196,9 +213,18 @@
               <Icon :name="store.isActorFavorite(actor.key) ? I.HEART_FILL : I.HEART" size="custom" class="size-4" />
             </button>
 
-            <!-- 左上角：有打点作品数 -->
+            <!-- 左上角：多选勾选框或有打点作品数 -->
             <span
-              v-if="actor.markedCount > 0"
+              v-if="mergeSelectionMode"
+              class="pointer-events-none absolute top-1.5 left-1.5 z-10 flex size-5 items-center justify-center rounded-md border text-xs font-bold shadow-sm transition-colors"
+              :class="selectedActorKeys.has(actor.key)
+                ? 'border-[#B6F508] bg-[#B6F508] text-[#121215]'
+                : 'border-white/40 bg-black/60 text-transparent'"
+            >
+              ✓
+            </span>
+            <span
+              v-else-if="actor.markedCount > 0"
               title="有打点的作品数"
               class="lib-card-badge lib-card-badge-marker pointer-events-none absolute top-1.5 left-1.5"
             >
@@ -246,6 +272,51 @@
       </div>
     </div>
 
+    <!-- 底部悬浮合并操作栏 -->
+    <div
+      v-if="mergeSelectionMode"
+      class="ui-z-elevated pointer-events-none fixed right-0 bottom-16 left-[calc(var(--sider-width)+var(--rail2-width,0px))] flex justify-center px-4"
+    >
+      <div class="ui-glass-panel pointer-events-auto flex flex-wrap items-center gap-2 rounded-full px-4 py-2 shadow-xl">
+        <span class="px-1 text-xs text-[#F4F4F5] tabular-nums">
+          已选 <strong>{{ selectedActorKeys.size }}</strong> 位演员
+        </span>
+        <Button
+          size="xs"
+          color="primary"
+          class="gap-1 rounded-full"
+          :disabled="selectedActorKeys.size < 2"
+          @click="openMergeDialogFromSelection"
+        >
+          <Icon :name="I.PEOPLE" class="text-xs" />
+          <span>合并所选</span>
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          class="rounded-full"
+          :disabled="selectedActorKeys.size === 0"
+          @click="clearMergeSelection"
+        >
+          清空
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          class="rounded-full"
+          @click="exitMergeSelectionMode"
+        >
+          退出
+        </Button>
+      </div>
+    </div>
+
+    <ActorMergeDialog
+      v-model:open="mergeDialogOpen"
+      :initial-actors="mergeDialogInitialActors"
+      @merged="handleActorsMerged"
+    />
+
     <ActionMenu
       aria-label="演员操作"
       :groups="actorMenuGroups"
@@ -263,7 +334,7 @@ import { ActionMenu, Button, Empty } from '@115master/ui'
 import { format } from '@115master/utils'
 import { useWindowVirtualizer } from '@tanstack/vue-virtual'
 import { useEventListener, useResizeObserver, useStorage, useTitle } from '@vueuse/core'
-import { computed, h, nextTick, onActivated, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, h, nextTick, onActivated, onDeactivated, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
@@ -271,6 +342,7 @@ import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actionIcon } from '@/utils/action'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
+import ActorMergeDialog from './components/ActorMergeDialog.vue'
 
 defineOptions({ name: 'LibraryActors' })
 
@@ -292,11 +364,59 @@ const toast = useToast()
 const sortBy = useStorage<ActorSortBy>('115Master_library_actors_sort', 'count')
 const activeTab = useStorage<ActorTab>('115Master_library_actors_tab', 'female')
 const genderOverrides = useStorage<Record<string, 0 | 1>>('115Master_library_actor_gender_overrides', {})
-const failedAvatars = ref(new Set<string>())
+const failedAvatarUrls = ref(new Set<string>())
 
 const menuTarget = shallowRef<ActorFacetStat | undefined>(undefined)
 const menuOpen = shallowRef(false)
 const menuPosition = shallowRef({ x: 0, y: 0 })
+
+const mergeSelectionMode = shallowRef(false)
+const selectedActorKeys = reactive(new Set<string>())
+const mergeDialogOpen = shallowRef(false)
+const mergeDialogInitialActors = shallowRef<ActorFacetStat[]>([])
+
+function toggleMergeSelectionMode() {
+  mergeSelectionMode.value = !mergeSelectionMode.value
+  if (!mergeSelectionMode.value)
+    selectedActorKeys.clear()
+}
+
+function clearMergeSelection() {
+  selectedActorKeys.clear()
+}
+
+function exitMergeSelectionMode() {
+  mergeSelectionMode.value = false
+  selectedActorKeys.clear()
+}
+
+function handleActorCardClick(actor: ActorFacetStat) {
+  if (mergeSelectionMode.value) {
+    if (selectedActorKeys.has(actor.key))
+      selectedActorKeys.delete(actor.key)
+    else
+      selectedActorKeys.add(actor.key)
+    return
+  }
+  openActorWorks(actor.name)
+}
+
+function openMergeDialogFromSelection() {
+  const list = store.libraryIndex.actorStats.filter(actor => selectedActorKeys.has(actor.key))
+  if (list.length < 2)
+    return
+  mergeDialogInitialActors.value = list
+  mergeDialogOpen.value = true
+}
+
+function openMergeDialogForActor(actor: ActorFacetStat) {
+  mergeDialogInitialActors.value = [actor]
+  mergeDialogOpen.value = true
+}
+
+function handleActorsMerged() {
+  exitMergeSelectionMode()
+}
 
 function isMaleActor(actor: ActorFacetStat): boolean {
   const override = genderOverrides.value[actor.key]
@@ -391,6 +511,12 @@ const actorMenuGroups = computed<ActionMenuGroup[]>(() => {
         label: store.getActorNote(target.key) ? '编辑备注' : '添加备注',
         leading: actionIcon(I.DOCUMENT),
         onSelect: () => void handleEditActorNote(target),
+      },
+      {
+        id: 'merge-actor',
+        label: '合并到其他演员...',
+        leading: actionIcon(I.PEOPLE),
+        onSelect: () => openMergeDialogForActor(target),
       },
     ],
     [
@@ -572,6 +698,14 @@ watch(
   },
 )
 
+watch(
+  () => store.libraryIndex.actorStats.length,
+  (len) => {
+    if (isActive.value && len > 0)
+      store.ensureActorAvatarsMatched()
+  },
+)
+
 onMounted(() => {
   store.ensureActorAvatarsMatched()
   updateActorGridMetrics()
@@ -586,6 +720,8 @@ onActivated(() => {
 
 onDeactivated(() => {
   menuOpen.value = false
+  mergeSelectionMode.value = false
+  selectedActorKeys.clear()
   frozenActorRows.value = activeActorRows.value
   frozenActorVirtualItems.value = actorVirtualizer.value.getVirtualItems()
   frozenActorTotalSize.value = actorVirtualizer.value.getTotalSize()
@@ -600,8 +736,10 @@ function getActorAvatar(actor: ActorFacetStat): string {
   return store.getActorAvatarUrl(actor)
 }
 
-function markAvatarFailed(key: string) {
-  failedAvatars.value = new Set([...failedAvatars.value, key])
+function markAvatarFailed(url: string) {
+  if (!url)
+    return
+  failedAvatarUrls.value = new Set([...failedAvatarUrls.value, url])
 }
 
 function openActorWorks(name: string) {

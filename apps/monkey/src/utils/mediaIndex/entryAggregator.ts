@@ -4,6 +4,9 @@ import type {
   IndexedVideoLabel,
   LibraryEntry,
   LibraryFileItem,
+  ManualCollection,
+  MediaActor,
+  MediaCoverCandidate,
   UnifiedMediaMeta,
 } from './types'
 import type { MarkerDoc } from '@/utils/markers/types'
@@ -23,6 +26,8 @@ export interface AggregateLibraryOptions {
   customCollections?: Readonly<Record<string, CollectionCustomMeta>>
   /** 用户手动指定的番号绑定映射（mediaKey -> avNumber） */
   manualAvBindings?: Readonly<Record<string, string>>
+  /** 用户手动多选合并的合集列表 */
+  manualCollections?: readonly ManualCollection[]
   /** 目录名称反查函数（优先从本地目录路径缓存读取） */
   folderNameLookup?: (cid: string) => string | undefined
 }
@@ -143,7 +148,16 @@ function resolveMediaKey(
   collectionCids: ReadonlySet<string>,
   seriesCounts: ReadonlyMap<string, number>,
   options?: AggregateLibraryOptions,
+  fidToManualCollection?: ReadonlyMap<string, ManualCollection>,
 ): string {
+  const manualCollection = fidToManualCollection?.get(video.fid)
+  if (manualCollection) {
+    const mcSectionPrefix = manualCollection.sectionId
+      ? `sec:${manualCollection.sectionId}:`
+      : (video.sectionId ? `sec:${video.sectionId}:` : '')
+    return `${mcSectionPrefix}collection:manual:${manualCollection.id}`
+  }
+
   const sectionPrefix = video.sectionId ? `sec:${video.sectionId}:` : ''
   const folderName = video.cid && video.cid !== '0' ? options?.folderNameLookup?.(video.cid) : undefined
   const isEpisodic = isEpisodicSeriesFilename(video.name)
@@ -252,6 +266,115 @@ function buildCollectionMeta(
   }
 }
 
+function resolveVideoOriginalMeta(
+  video: IndexedVideo,
+  metaMap: Map<string, UnifiedMediaMeta>,
+  options?: AggregateLibraryOptions,
+): UnifiedMediaMeta | null {
+  const folderName = video.cid && video.cid !== '0' ? options?.folderNameLookup?.(video.cid) : undefined
+  if (video.libraryCategory === 'cinema' || video.customScrapeMode === 'cinema') {
+    const parsed = parseCinemaTitle(video.name, folderName)
+    const cinemaKey = parsed.mediaType === 'movie' && parsed.year
+      ? `movie:${parsed.normalizedKey}:${parsed.year}`
+      : `${parsed.mediaType}:${parsed.normalizedKey}`
+    const sectionPrefix = video.sectionId ? `sec:${video.sectionId}:` : ''
+    return metaMap.get(`${sectionPrefix}${cinemaKey}`) ?? metaMap.get(cinemaKey) ?? null
+  }
+  const resolvedAv = resolveVideoAvNumber(video, folderName)
+  if (resolvedAv) {
+    const normalized = normalizeAvNumber(resolvedAv)
+    if (normalized)
+      return metaMap.get(`jav:${normalized}`) ?? null
+  }
+  return metaMap.get(`file:${video.fid}`) ?? null
+}
+
+function buildManualCollectionMeta(
+  mc: ManualCollection,
+  videos: IndexedVideo[],
+  metaMap: Map<string, UnifiedMediaMeta>,
+  latestMtime: number,
+  options?: AggregateLibraryOptions,
+): UnifiedMediaMeta {
+  const memberMetas = videos
+    .map(video => resolveVideoOriginalMeta(video, metaMap, options))
+    .filter((meta): meta is UnifiedMediaMeta => Boolean(meta))
+
+  const coverUrl = mc.coverUrl?.trim()
+    || memberMetas.find(meta => Boolean(meta.coverUrl?.trim()))?.coverUrl?.trim()
+    || undefined
+  const coverReferer = mc.coverReferer?.trim()
+    || memberMetas.find(meta => meta.coverUrl?.trim() === coverUrl)?.coverReferer
+    || undefined
+
+  const coverFallbacks: MediaCoverCandidate[] = []
+  const seenCoverUrls = new Set<string>(coverUrl ? [coverUrl] : [])
+  for (const meta of memberMetas) {
+    if (meta.coverUrl && !seenCoverUrls.has(meta.coverUrl)) {
+      seenCoverUrls.add(meta.coverUrl)
+      coverFallbacks.push({
+        url: meta.coverUrl,
+        ...(meta.coverReferer ? { referer: meta.coverReferer } : {}),
+      })
+    }
+  }
+
+  let genres: string[] = []
+  if (mc.genres && mc.genres.length > 0) {
+    genres = [...mc.genres]
+  }
+  else {
+    const seenGenres = new Set<string>()
+    for (const meta of memberMetas) {
+      for (const genre of meta.genres) {
+        if (!genre || seenGenres.has(genre))
+          continue
+        seenGenres.add(genre)
+        genres.push(genre)
+      }
+    }
+  }
+
+  let actors: MediaActor[] = []
+  if (mc.actors && mc.actors.length > 0) {
+    actors = mc.actors.map(name => ({ name }))
+  }
+  else {
+    const seenActors = new Set<string>()
+    for (const meta of memberMetas) {
+      for (const actor of meta.actors) {
+        const key = actor.name.trim()
+        if (!key || seenActors.has(key))
+          continue
+        seenActors.add(key)
+        actors.push(actor)
+      }
+    }
+  }
+
+  const latestMemberYear = memberMetas.reduce<number | undefined>(
+    (max, meta) => (meta.year && (!max || meta.year > max) ? meta.year : max),
+    undefined,
+  )
+
+  return {
+    mediaKey: mc.sectionId ? `sec:${mc.sectionId}:collection:manual:${mc.id}` : `collection:manual:${mc.id}`,
+    kind: 'collection',
+    externalId: `manual:${mc.id}`,
+    title: mc.title,
+    ...(mc.overview?.trim() ? { overview: mc.overview.trim() } : {}),
+    ...(coverUrl ? { coverUrl } : {}),
+    ...(coverReferer ? { coverReferer } : {}),
+    ...(coverFallbacks.length > 0 ? { coverFallbacks } : {}),
+    ...(latestMemberYear ? { year: latestMemberYear } : {}),
+    directors: [],
+    actors,
+    genres,
+    source: 'collection',
+    updatedAt: mc.updatedAt ?? latestMtime,
+  }
+}
+
 /** 聚合网盘视频文件、统一元数据与本地打点计数 */
 export function aggregateLibraryEntries(
   videos: IndexedVideo[],
@@ -259,6 +382,22 @@ export function aggregateLibraryEntries(
   markerDocs: Record<string, MarkerDoc>,
   options?: AggregateLibraryOptions,
 ): LibraryEntry[] {
+  const manualCollectionById = new Map<string, ManualCollection>()
+  const fidToManualCollection = new Map<string, ManualCollection>()
+  const manualOrderByFid = new Map<string, number>()
+
+  for (const mc of options?.manualCollections ?? []) {
+    if (!mc?.id || !mc.title || !Array.isArray(mc.fids) || mc.fids.length === 0)
+      continue
+    manualCollectionById.set(mc.id, mc)
+    mc.fids.forEach((fid, index) => {
+      if (!fidToManualCollection.has(fid)) {
+        fidToManualCollection.set(fid, mc)
+        manualOrderByFid.set(fid, index)
+      }
+    })
+  }
+
   const collectionCids = resolveAutoCollectionCids(videos, options)
   const seriesCounts = new Map<string, number>()
   const seriesTitleMap = new Map<string, string>()
@@ -282,7 +421,7 @@ export function aggregateLibraryEntries(
   }>()
 
   videos.forEach((video) => {
-    const mediaKey = resolveMediaKey(video, collectionCids, seriesCounts, options)
+    const mediaKey = resolveMediaKey(video, collectionCids, seriesCounts, options, fidToManualCollection)
     const folderName = video.cid && video.cid !== '0' ? options?.folderNameLookup?.(video.cid) : undefined
     const avId = resolveVideoAvNumber(video, folderName) ?? undefined
     const group = groups.get(mediaKey)
@@ -309,7 +448,17 @@ export function aggregateLibraryEntries(
       : mediaKey
     const isCollection = unprefixedKey.startsWith('collection:')
     const isSeriesCollection = unprefixedKey.startsWith('collection:series:')
+    const isManualCollection = unprefixedKey.startsWith('collection:manual:')
+    const manualCollection = isManualCollection
+      ? manualCollectionById.get(unprefixedKey.slice('collection:manual:'.length))
+      : undefined
     const sortedVideos = [...group.videos].sort((a, b) => {
+      if (isManualCollection) {
+        const ia = manualOrderByFid.get(a.fid) ?? Number.MAX_SAFE_INTEGER
+        const ib = manualOrderByFid.get(b.fid) ?? Number.MAX_SAFE_INTEGER
+        if (ia !== ib)
+          return ia - ib
+      }
       if (isSeriesCollection) {
         const ea = seriesEpisodeMap.get(a.fid)
         const eb = seriesEpisodeMap.get(b.fid)
@@ -331,16 +480,18 @@ export function aggregateLibraryEntries(
       : undefined
     const manualAv = rawManualAv ? normalizeManualAvNumber(rawManualAv) || undefined : undefined
     const manualAvKey = manualAv ? normalizeAvNumber(manualAv) : ''
-    const rawMeta = isCollection
-      ? buildCollectionMeta(
-          unprefixedKey.slice('collection:'.length),
-          latestMtime,
-          options,
-          seriesTitleMap.get(mediaKey),
-        )
-      : manualAv
-        ? (manualAvKey ? (metaMap.get(`jav:${manualAvKey}`) ?? null) : null)
-        : (metaMap.get(mediaKey) ?? metaMap.get(unprefixedKey) ?? null)
+    const rawMeta = manualCollection
+      ? buildManualCollectionMeta(manualCollection, sortedVideos, metaMap, latestMtime, options)
+      : isCollection
+        ? buildCollectionMeta(
+            unprefixedKey.slice('collection:'.length),
+            latestMtime,
+            options,
+            seriesTitleMap.get(mediaKey),
+          )
+        : manualAv
+          ? (manualAvKey ? (metaMap.get(`jav:${manualAvKey}`) ?? null) : null)
+          : (metaMap.get(mediaKey) ?? metaMap.get(unprefixedKey) ?? null)
     const meta = !isCollection && manualAv && rawMeta && rawMeta.mediaKey !== mediaKey
       ? { ...rawMeta, mediaKey }
       : rawMeta
@@ -375,6 +526,7 @@ export function aggregateLibraryEntries(
       kind,
       externalId,
       ...(group.sectionId ? { sectionId: group.sectionId } : {}),
+      ...(manualCollection ? { collectionScope: manualCollection.scope } : {}),
       ...(group.customScrapeMode ? { customScrapeMode: group.customScrapeMode } : {}),
       meta,
       files,

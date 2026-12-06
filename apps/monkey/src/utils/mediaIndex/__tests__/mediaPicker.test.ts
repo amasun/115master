@@ -70,6 +70,10 @@ vi.mock('../actorProfileFetcher', () => ({
   fetchActorProfile: vi.fn().mockResolvedValue(null),
 }))
 
+vi.mock('../cinemaScraper', () => ({
+  searchTmdbPersonAvatars: vi.fn().mockResolvedValue([]),
+}))
+
 vi.mock('../videoIndexStore', () => ({
   getCustomCover: getCustomCoverMock,
   posterThumbCache: { get: posterCacheGetMock, set: vi.fn() },
@@ -79,10 +83,12 @@ vi.mock('../videoIndexStore', () => ({
 
 const { JAV_SOURCE } = await import('@/utils/jav/jav')
 const {
+  collectLocalAvatarCandidates,
   collectLocalCoverCandidates,
   compressCustomAvatar,
   compressCustomCover,
   MAX_UPLOAD_IMAGE_BYTES,
+  probeRemoteAvatarCandidates,
   searchAvatarCandidatesByKeyword,
   validateUploadImageFile,
 } = await import('../mediaPicker')
@@ -232,6 +238,74 @@ describe('mediaPicker', () => {
     expect(results.map(item => [item.url, item.sourceLabel])).toEqual([
       ['https://img.example/local.jpg', '搜索「三上悠亜」· gfriends · 1pon'],
       ['https://img.example/remote.jpg', '搜索「三上悠亜」· JavBus · 在线'],
+    ])
+  })
+
+  it('院线影视演员头像候选与远程探测彻底隔离 AV 女优库，仅使用院线与 TMDB 资源', async () => {
+    const { actressFaceDB } = await import('@/utils/actressFaceDB')
+    const { actorProfileCache, fetchActorProfile } = await import('../actorProfileFetcher')
+    const { performerFaceCache } = await import('@/utils/cache/performerFaceCache')
+    const { searchTmdbPersonAvatars } = await import('../cinemaScraper')
+
+    vi.mocked(actressFaceDB.findActressAll).mockClear()
+    vi.mocked(actorProfileCache.get).mockClear()
+    vi.mocked(performerFaceCache.getByName).mockClear()
+    vi.mocked(fetchActorProfile).mockClear()
+
+    const metaMap = new Map<string, UnifiedMediaMeta>([
+      [
+        'jav:AV001',
+        {
+          mediaKey: 'jav:AV001',
+          kind: 'jav',
+          externalId: 'AV-001',
+          title: '番号作品',
+          directors: [],
+          actors: [{ name: '长泽雅美', avatarUrl: 'https://jav.example/nagasawa.jpg' }],
+          genres: [],
+          source: 'JavBus',
+          updatedAt: 1,
+        },
+      ],
+      [
+        'movie:海街日记:2015',
+        {
+          mediaKey: 'movie:海街日记:2015',
+          kind: 'movie',
+          externalId: 'tmdb:300',
+          title: '海街日记',
+          directors: [],
+          actors: [{ name: '长泽雅美', avatarUrl: 'https://tmdb.example/nagasawa.jpg' }],
+          genres: [],
+          source: 'TMDB',
+          updatedAt: 2,
+        },
+      ],
+    ])
+
+    const local = await collectLocalAvatarCandidates(
+      { key: 'cinema:长泽雅美', name: '长泽雅美', scope: 'cinema' },
+      metaMap,
+    )
+
+    expect(actressFaceDB.findActressAll).not.toHaveBeenCalled()
+    expect(actorProfileCache.get).not.toHaveBeenCalled()
+    expect(performerFaceCache.getByName).not.toHaveBeenCalled()
+    expect(local.map(item => item.url)).toEqual(['https://tmdb.example/nagasawa.jpg'])
+
+    vi.mocked(searchTmdbPersonAvatars).mockResolvedValueOnce([
+      { name: '长泽雅美', url: 'https://tmdb.example/person-1.jpg', knownForDepartment: 'Acting' },
+    ])
+
+    const remote = await probeRemoteAvatarCandidates(
+      { name: '长泽雅美', scope: 'cinema' },
+      new Set(),
+    )
+
+    expect(fetchActorProfile).not.toHaveBeenCalled()
+    expect(searchTmdbPersonAvatars).toHaveBeenCalledWith('长泽雅美')
+    expect(remote.map(item => [item.url, item.sourceLabel])).toEqual([
+      ['https://tmdb.example/person-1.jpg', 'TMDB · 长泽雅美 (Acting)'],
     ])
   })
 })

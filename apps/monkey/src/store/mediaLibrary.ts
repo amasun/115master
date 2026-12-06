@@ -5,6 +5,8 @@ import type {
   AdVideoMatchMode,
   AutoTagId,
   CollectionCustomMeta,
+  CreateManualCollectionInput,
+  CustomActorMergeGroup,
   DuplicateGroup,
   IndexedVideo,
   IndexProgress,
@@ -12,6 +14,7 @@ import type {
   LibraryFilterState,
   LibraryIndex,
   LibraryView,
+  ManualCollection,
   ScrapeResult,
   UncensoredKind,
   UnifiedMediaMeta,
@@ -29,26 +32,36 @@ import {
 import { folderPathResolver } from '@/utils/driveFolderPath'
 import { appLogger } from '@/utils/logger'
 import {
+  ACTOR_MERGE_GROUPS_STORAGE_KEY,
   aggregateLibraryEntries,
   aggregateLibraryEntriesAsync,
   analyzeDuplicateGroupsInWorker,
+  appendFidsToManualCollection,
   buildLibraryIndex,
   clampAdMaxDurationSec,
   clampAdMaxSizeMB,
   COLLECTION_CUSTOM_META_STORAGE_KEY,
+  createManualCollectionRecord,
   DEFAULT_LIBRARY_AD_MATCH_MODE,
   DEFAULT_LIBRARY_AD_MAX_DURATION_SEC,
   DEFAULT_LIBRARY_AD_MAX_SIZE_MB,
   detectEntryUncensoredKind,
+  dissolveManualCollectionRecord,
   isAdLibraryEntry,
   isLtxFileName,
   MANUAL_AV_BINDINGS_STORAGE_KEY,
+  MANUAL_COLLECTIONS_STORAGE_KEY,
   needsCinemaFolderFallback,
   needsCinemaMetaEnrichment,
   normalizeAdMatchMode,
+  parseCollectionMediaKey,
+  removeFidsFromManualCollection,
+  sanitizeActorMergeGroups,
   sanitizeCollectionCustomMeta,
   sanitizeManualAvBindings,
+  sanitizeManualCollections,
   UNGROUPED_COLLECTION_CIDS_STORAGE_KEY,
+  updateManualCollectionRecord,
 } from '@/utils/mediaIndex'
 import { goToPlayer } from '@/utils/route'
 import { Scheduler } from '@/utils/scheduler'
@@ -139,12 +152,20 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   const actorNotes = useStorage<Record<string, string>>('115Master_library_actor_notes_v1', {})
   const mediaNotes = useStorage<Record<string, string>>('115Master_library_media_notes_v1', {})
   const customCollections = useStorage<Record<string, CollectionCustomMeta>>(COLLECTION_CUSTOM_META_STORAGE_KEY, {})
+  const manualCollections = useStorage<ManualCollection[]>(MANUAL_COLLECTIONS_STORAGE_KEY, [])
+  const sanitizedManualCollections = sanitizeManualCollections(manualCollections.value)
+  if (JSON.stringify(sanitizedManualCollections) !== JSON.stringify(manualCollections.value))
+    manualCollections.value = sanitizedManualCollections
   const ungroupedCollectionCids = useStorage<string[]>(UNGROUPED_COLLECTION_CIDS_STORAGE_KEY, [])
   const ungroupedCollectionCidSet = computed(() => new Set(ungroupedCollectionCids.value))
   const manualAvBindings = useStorage<Record<string, string>>(MANUAL_AV_BINDINGS_STORAGE_KEY, {})
   const sanitizedManualBindings = sanitizeManualAvBindings(manualAvBindings.value)
   if (JSON.stringify(sanitizedManualBindings) !== JSON.stringify(manualAvBindings.value))
     manualAvBindings.value = sanitizedManualBindings
+  const customActorMerges = useStorage<CustomActorMergeGroup[]>(ACTOR_MERGE_GROUPS_STORAGE_KEY, [])
+  const sanitizedActorMerges = sanitizeActorMergeGroups(customActorMerges.value)
+  if (JSON.stringify(sanitizedActorMerges) !== JSON.stringify(customActorMerges.value))
+    customActorMerges.value = sanitizedActorMerges
   const indexRootFolders = useUserSetting('indexRootFolders')
   const enableCinemaLibrary = useUserSetting('enableCinemaLibrary')
   const customSections = useUserSetting('customSections')
@@ -192,6 +213,8 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
 
   const actorAndNotes = createLibraryActorAndNotes({
     libraryIndex,
+    filter,
+    customActorMerges,
     hiddenActorKeys,
     hiddenActorKeySet,
     favoriteActorKeys,
@@ -204,6 +227,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     customAvatarUrls,
     imagePickerTarget,
     checkedAvatarActors,
+    rebuildIndexOnly: () => rebuildIndexOnly(),
     logger,
   })
   const {
@@ -222,6 +246,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     syncMediaNoteFromDrive,
     resolveActorStorageKey,
     getActorAvatarUrl,
+    setActorAvatarFallback,
     openCoverPicker,
     openAvatarPicker,
     closeImagePicker,
@@ -230,6 +255,10 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     resetCustomCover,
     applyCustomAvatar,
     resetCustomAvatar,
+    getActorMergeGroup,
+    mergeActors,
+    unmergeActorAlias,
+    dissolveActorMergeGroup,
   } = actorAndNotes
 
   async function runDuplicateAnalysis(force = false): Promise<DuplicateGroup[]> {
@@ -332,12 +361,13 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       ungroupedCids: ungroupedCollectionCidSet.value,
       customCollections: customCollections.value,
       manualAvBindings: manualAvBindings.value,
+      manualCollections: manualCollections.value,
       folderNameLookup: (cid: string) => folderPathResolver.getCached(cid)?.name,
     }
   }
 
   function commitEntries(nextEntries: LibraryEntry[], options: { preserveDuplicates?: boolean } = {}) {
-    const nextIndex = buildLibraryIndex(nextEntries, actorWorks.value)
+    const nextIndex = buildLibraryIndex(nextEntries, actorWorks.value, customActorMerges.value)
     entries.value = nextEntries
     libraryIndex.value = nextIndex
     if (!options.preserveDuplicates) {
@@ -348,7 +378,10 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     const missingFolderCids: string[] = []
     for (const item of nextEntries) {
       if (item.kind === 'collection') {
-        const cid = item.mediaKey.slice('collection:'.length)
+        const parsed = parseCollectionMediaKey(item.mediaKey)
+        if (!parsed || parsed.kind !== 'folder')
+          continue
+        const cid = parsed.id
         if (!cid || prefetchedCollectionCids.has(cid) || folderPathResolver.getCached(cid))
           continue
         prefetchedCollectionCids.add(cid)
@@ -420,7 +453,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     clearDeferredIndexTimer()
     if (entries.value.length === 0)
       return
-    libraryIndex.value = buildLibraryIndex(entries.value, actorWorks.value)
+    libraryIndex.value = buildLibraryIndex(entries.value, actorWorks.value, customActorMerges.value)
   }
 
   function scheduleDeferredIndexRefresh(delayMs = 3000) {
@@ -502,7 +535,10 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
 
       entries.value.forEach((item, index) => {
         if (item.kind === 'collection') {
-          const cid = item.mediaKey.slice('collection:'.length)
+          const parsed = parseCollectionMediaKey(item.mediaKey)
+          if (!parsed || parsed.kind !== 'folder')
+            return
+          const cid = parsed.id
           const cachedName = folderPathResolver.getCached(cid)?.name?.trim()
           if (!cachedName)
             return
@@ -587,7 +623,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       if (entry.sectionId) {
         sectionCounts[entry.sectionId] = (sectionCounts[entry.sectionId] ?? 0) + 1
       }
-      else if (isCinemaEntry(entry)) {
+      else if (isCinemaEntry(entry) || entry.collectionScope === 'cinema') {
         cinemaCount += 1
       }
       else {
@@ -808,6 +844,48 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       next.delete(normalizedCid)
     ungroupedCollectionCids.value = Array.from(next)
     rebuildEntries()
+  }
+
+  function createManualCollection(input: CreateManualCollectionInput): ManualCollection | null {
+    const { collections, created } = createManualCollectionRecord(manualCollections.value, input)
+    if (!created)
+      return null
+    manualCollections.value = collections
+    rebuildEntries({ preserveDuplicates: true })
+    return created
+  }
+
+  function appendToManualCollection(collectionId: string, fids: string[]) {
+    manualCollections.value = appendFidsToManualCollection(manualCollections.value, collectionId, fids)
+    rebuildEntries({ preserveDuplicates: true })
+  }
+
+  function updateManualCollectionMeta(
+    collectionId: string,
+    patch: {
+      title?: string
+      overview?: string
+      genres?: string[]
+      actors?: string[]
+      coverUrl?: string
+      coverReferer?: string
+    },
+  ) {
+    manualCollections.value = updateManualCollectionRecord(manualCollections.value, collectionId, patch)
+    rebuildEntries({ preserveDuplicates: true })
+  }
+
+  function removeFilesFromManualCollection(collectionId: string, fids: string[]): boolean {
+    const next = removeFidsFromManualCollection(manualCollections.value, collectionId, fids)
+    const stillExists = next.some(item => item.id === collectionId)
+    manualCollections.value = next
+    rebuildEntries({ preserveDuplicates: true })
+    return stillExists
+  }
+
+  function dissolveManualCollection(collectionId: string) {
+    manualCollections.value = dissolveManualCollectionRecord(manualCollections.value, collectionId)
+    rebuildEntries({ preserveDuplicates: true })
   }
 
   const wallTotalPages = computed(() =>
@@ -1078,20 +1156,32 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     getEntry,
     resolveActorStorageKey,
     getActorAvatarUrl,
+    setActorAvatarFallback,
     openCoverPicker,
     openAvatarPicker,
     closeImagePicker,
     openPlayerOverlay,
     closePlayerOverlay,
     customCollections,
+    manualCollections,
     ungroupedCollectionCids,
     saveCollectionMeta,
     isCollectionUngrouped,
     setCollectionUngrouped,
+    createManualCollection,
+    appendToManualCollection,
+    updateManualCollectionMeta,
+    removeFilesFromManualCollection,
+    dissolveManualCollection,
     applyCustomCover,
     resetCustomCover,
     applyCustomAvatar,
     resetCustomAvatar,
+    customActorMerges,
+    getActorMergeGroup,
+    mergeActors,
+    unmergeActorAlias,
+    dissolveActorMergeGroup,
     ensureActorAvatarsMatched,
     pauseActorAvatarMatch,
     applyMarkerDoc,
