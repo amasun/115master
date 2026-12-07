@@ -183,6 +183,8 @@ export interface XPlayerProps {
   markers?: MarkerItem[]
   /** 打点保存方式 */
   markerStorageMode?: MarkerStorageMode
+  /** 初始开启只播放打点片段模式 */
+  initialSegmentOnlyMode?: boolean
   /** hls 配置 */
   hlsConfig?: Partial<HlsConfig>
   /** avPlayer 配置 */
@@ -249,7 +251,7 @@ export interface XPlayerEmit {
   /** 添加打点 */
   'markerAdd': [time: number]
   /** 更新打点 */
-  'markerUpdate': [id: string, patch: { time?: number, endTime?: number, label?: string }]
+  'markerUpdate': [id: string, patch: { time?: number, endTime?: number | null, label?: string }]
   /** 删除打点 */
   'markerRemove': [id: string]
 }

@@ -130,6 +130,12 @@
           aria-label="排序方式"
           class="text-base-content cursor-pointer bg-transparent px-1 text-xs outline-none"
         >
+          <option
+            v-if="activePlaylist || store.filter.sortBy === 'playlistOrder'"
+            value="playlistOrder"
+          >
+            片单顺序
+          </option>
           <option value="mtime">
             最近入库
           </option>
@@ -243,7 +249,7 @@
           :disabled="store.indexing"
           @click="headerFolderAction.onClick()"
         >
-          <Icon :name="I.FOLDER_OPEN" class="text-sm" />
+          <Icon :name="headerFolderAction.icon ?? I.FOLDER_OPEN" class="text-sm" />
           <span>{{ headerFolderAction.label }}</span>
         </Button>
       </Tooltip>
@@ -375,10 +381,14 @@ function showWallFromFilter() {
 }
 
 function clearAllFilters() {
-  const preserveCinema = store.filter.view === 'cinema'
+  const preserveView = store.filter.view === 'cinema'
+    || store.filter.view.startsWith('section:')
+    || store.filter.view.startsWith('playlist:')
+    ? store.filter.view
+    : null
   store.resetFilters()
-  if (preserveCinema)
-    store.setView('cinema')
+  if (preserveView)
+    store.setView(preserveView)
   showWallFromFilter()
 }
 
@@ -417,11 +427,19 @@ const activeCustomSection = computed(() => {
   return store.customSections.find(sec => sec.id === id)
 })
 
+const activePlaylist = computed(() => {
+  if (!store.filter.view.startsWith('playlist:'))
+    return undefined
+  const id = store.filter.view.slice('playlist:'.length)
+  return store.playlists.find(item => item.id === id)
+})
+
 const breadcrumbs = computed(() =>
   buildLibraryBreadcrumbs({
     routeName: String(route.name ?? 'library'),
     view: store.filter.view,
     sectionName: activeCustomSection.value?.name,
+    playlistName: activePlaylist.value?.name,
     actor: store.filter.actor,
     genre: store.filter.genre,
     director: store.filter.director,
@@ -473,7 +491,10 @@ const hasActiveFilter = computed(() =>
     || store.filter.genre
     || store.filter.driveLabel
     || store.filter.autoTag
-    || (store.filter.view !== 'all' && store.filter.view !== 'cinema')
+    || (store.filter.view !== 'all'
+      && store.filter.view !== 'cinema'
+      && !store.filter.view.startsWith('section:')
+      && !store.filter.view.startsWith('playlist:'))
     || subFilterCount.value > 0,
   ),
 )
@@ -487,7 +508,16 @@ const hideAdTooltip = computed(() => {
     : `显示全部视频（点击隐藏疑似广告：${rule}${countText}）`
 })
 
-const headerFolderAction = computed(() => {
+const headerFolderAction = computed<{ label: string, tooltip: string, icon?: (typeof I)[keyof typeof I], onClick: () => void } | null>(() => {
+  if (activePlaylist.value) {
+    const playlist = activePlaylist.value
+    return {
+      label: '编辑片单',
+      tooltip: `编辑片单「${playlist.name}」的名称、简介与作品顺序`,
+      icon: I.RENAME,
+      onClick: () => store.openEditPlaylistDialog(playlist.id),
+    }
+  }
   if (store.filter.view === 'cinema') {
     const count = getIndexFoldersByCategory(store.indexRootFolders, 'cinema').length
     return {

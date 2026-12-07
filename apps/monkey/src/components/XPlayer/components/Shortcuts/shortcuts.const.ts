@@ -138,6 +138,7 @@ export const DEFAULT_ACTION_KEY_BINDINGS = {
 
   // marker
   addMarker: ['b'],
+  setMarkerOut: ['n'],
   prevMarker: [','],
   nextMarker: ['.'],
 

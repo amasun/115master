@@ -168,26 +168,32 @@
           transform: `translateY(${vRow.start - actorVirtualizer.options.scrollMargin}px)`,
         }"
       >
-        <button
+        <article
           v-for="actor in actorRows[vRow.index] ?? []"
           :key="actor.key"
-          type="button"
-          class="group bg-base-200/45 hover:bg-base-200/75 flex h-full flex-col overflow-hidden rounded-xl border text-left transition-all duration-200"
+          role="button"
+          tabindex="0"
+          :data-drag-select-key="actor.key"
+          class="group bg-base-200/45 hover:bg-base-200/75 flex h-full cursor-pointer flex-col overflow-hidden rounded-xl border text-left transition-all duration-200"
           :class="mergeSelectionMode && selectedActorKeys.has(actor.key)
             ? 'border-[#B6F508] ring-2 ring-[#B6F508]'
             : 'border-base-content/8 hover:border-primary/45'"
-          @click="handleActorCardClick(actor)"
+          @click="handleActorCardClick(actor, $event)"
+          @keydown.enter.prevent="handleActorCardKeydown(actor)"
+          @keydown.space.prevent="handleActorCardKeydown(actor)"
           @contextmenu.prevent="openActorMenu($event, actor)"
+          @dragstart.prevent
         >
           <div class="bg-base-300/60 relative aspect-[3/4] w-full shrink-0 overflow-hidden">
             <img
-              v-if="getActorAvatar(actor) && !failedAvatarUrls.has(getActorAvatar(actor))"
+              v-if="getActorAvatar(actor)"
               :src="getActorAvatar(actor)"
               :alt="actor.name"
               loading="lazy"
+              draggable="false"
               referrerpolicy="no-referrer"
               class="size-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
-              @error="markAvatarFailed(getActorAvatar(actor))"
+              @error="markAvatarFailed(actor, getActorAvatar(actor))"
             >
             <div
               v-else
@@ -268,7 +274,7 @@
               <span>{{ format.fileSize(actor.totalSize) }}</span>
             </div>
           </div>
-        </button>
+        </article>
       </div>
     </div>
 
@@ -338,6 +344,7 @@ import { computed, h, nextTick, onActivated, onDeactivated, onMounted, reactive,
 import { useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
+import { syncReactiveSet, useDragMultiSelect } from '@/hooks/useDragMultiSelect'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actionIcon } from '@/utils/action'
@@ -375,27 +382,42 @@ const selectedActorKeys = reactive(new Set<string>())
 const mergeDialogOpen = shallowRef(false)
 const mergeDialogInitialActors = shallowRef<ActorFacetStat[]>([])
 
+let enteredMergeViaDrag = false
+let actorDragSelect!: ReturnType<typeof useDragMultiSelect>
+
 function toggleMergeSelectionMode() {
   mergeSelectionMode.value = !mergeSelectionMode.value
-  if (!mergeSelectionMode.value)
+  if (!mergeSelectionMode.value) {
     selectedActorKeys.clear()
+    actorDragSelect.resetAnchor()
+  }
 }
 
 function clearMergeSelection() {
   selectedActorKeys.clear()
+  actorDragSelect.resetAnchor()
 }
 
 function exitMergeSelectionMode() {
   mergeSelectionMode.value = false
   selectedActorKeys.clear()
+  actorDragSelect.resetAnchor()
 }
 
-function handleActorCardClick(actor: ActorFacetStat) {
+function handleActorCardClick(actor: ActorFacetStat, event: MouseEvent) {
+  if (mergeSelectionMode.value || event.shiftKey || event.metaKey || event.ctrlKey) {
+    event.preventDefault()
+    if (!mergeSelectionMode.value)
+      mergeSelectionMode.value = true
+    actorDragSelect.selectItemClick(actor.key, event)
+    return
+  }
+  openActorWorks(actor.name)
+}
+
+function handleActorCardKeydown(actor: ActorFacetStat) {
   if (mergeSelectionMode.value) {
-    if (selectedActorKeys.has(actor.key))
-      selectedActorKeys.delete(actor.key)
-    else
-      selectedActorKeys.add(actor.key)
+    actorDragSelect.selectItemClick(actor.key)
     return
   }
   openActorWorks(actor.name)
@@ -636,6 +658,23 @@ const actorGridRef = ref<HTMLElement>()
 const actorGridWidth = shallowRef(960)
 const actorScrollMargin = shallowRef(0)
 
+actorDragSelect = useDragMultiSelect({
+  container: () => actorGridRef.value,
+  orderedKeys: () => sortedActors.value.map(actor => actor.key),
+  getSelectedKeys: () => selectedActorKeys,
+  setSelectedKeys: next => syncReactiveSet(selectedActorKeys, next),
+  onDragStart: () => {
+    enteredMergeViaDrag = !mergeSelectionMode.value
+    if (!mergeSelectionMode.value)
+      mergeSelectionMode.value = true
+  },
+  onDragEnd: ({ totalSelected }) => {
+    if (enteredMergeViaDrag && totalSelected === 0)
+      mergeSelectionMode.value = false
+    enteredMergeViaDrag = false
+  },
+})
+
 const actorColumns = computed(() =>
   Math.max(3, Math.floor((Math.max(280, actorGridWidth.value) + ACTOR_CARD_GAP) / (132 + ACTOR_CARD_GAP))),
 )
@@ -718,6 +757,7 @@ onMounted(() => {
 
 onActivated(() => {
   isActive.value = true
+  failedAvatarUrls.value = new Set()
   pageTitle.value = '演员 · 影视库 · 115Master Fusion'
   store.ensureActorAvatarsMatched()
   void nextTick().then(updateActorGridMetrics)
@@ -736,15 +776,32 @@ onDeactivated(() => {
 
 useResizeObserver(actorGridRef, updateActorGridMetrics)
 useEventListener(window, 'resize', updateActorGridMetrics)
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (event.key !== 'Escape' || !mergeSelectionMode.value)
+    return
+  if (menuOpen.value || mergeDialogOpen.value || store.playerOverlayPickCode)
+    return
+  if (document.querySelector('dialog[open], [role="dialog"]'))
+    return
+  event.preventDefault()
+  exitMergeSelectionMode()
+})
 
 function getActorAvatar(actor: ActorFacetStat): string {
-  return store.getActorAvatarUrl(actor)
+  const candidates = store.getActorAvatarCandidates(actor)
+  return candidates.find(url => !failedAvatarUrls.value.has(url)) ?? ''
 }
 
-function markAvatarFailed(url: string) {
+function markAvatarFailed(actor: ActorFacetStat, url: string) {
   if (!url)
     return
-  failedAvatarUrls.value = new Set([...failedAvatarUrls.value, url])
+  const nextFailed = new Set(failedAvatarUrls.value)
+  nextFailed.add(url)
+  failedAvatarUrls.value = nextFailed
+
+  const hasNextCandidate = store.getActorAvatarCandidates(actor).some(candidate => !nextFailed.has(candidate))
+  if (!hasNextCandidate)
+    void store.proxyFailedActorAvatar(actor, url)
 }
 
 function openActorWorks(name: string) {

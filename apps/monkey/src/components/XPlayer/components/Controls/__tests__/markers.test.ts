@@ -12,6 +12,12 @@ const state = vi.hoisted(() => {
   const mockHandleBarWrapperMouseDown = vi.fn()
   const mockSeekTo = vi.fn()
   const mockAddAtCurrentTime = vi.fn()
+  const mockMarkInAtCurrentTime = vi.fn()
+  const mockMarkOutAtCurrentTime = vi.fn()
+  const mockSetMarkerStartAtCurrentTime = vi.fn()
+  const mockSetMarkerEndAtCurrentTime = vi.fn()
+  const mockClearMarkerEnd = vi.fn()
+  const mockToggleSegmentOnlyMode = vi.fn()
   const mockSeekPrev = vi.fn()
   const mockSeekNext = vi.fn()
   const mockUpdate = vi.fn()
@@ -21,6 +27,12 @@ const state = vi.hoisted(() => {
     mockHandleBarWrapperMouseDown,
     mockSeekTo,
     mockAddAtCurrentTime,
+    mockMarkInAtCurrentTime,
+    mockMarkOutAtCurrentTime,
+    mockSetMarkerStartAtCurrentTime,
+    mockSetMarkerEndAtCurrentTime,
+    mockClearMarkerEnd,
+    mockToggleSegmentOnlyMode,
     mockSeekPrev,
     mockSeekNext,
     mockUpdate,
@@ -31,6 +43,7 @@ const state = vi.hoisted(() => {
 const durationRef = ref(100)
 const markersListRef = ref<MarkerItem[]>([])
 const storageModeRef = ref<MarkerStorageMode>('local')
+const segmentOnlyModeRef = ref(false)
 const canplayRef = ref(true)
 const progressBarWrapperRef = ref<HTMLDivElement | null>(null)
 
@@ -68,7 +81,15 @@ vi.mock('@/components/XPlayer/hooks/usePlayerProvide', () => ({
     markers: {
       list: markersListRef,
       storageMode: storageModeRef,
+      segmentOnlyMode: segmentOnlyModeRef,
+      segments: ref([]),
       addAtCurrentTime: state.mockAddAtCurrentTime,
+      markInAtCurrentTime: state.mockMarkInAtCurrentTime,
+      markOutAtCurrentTime: state.mockMarkOutAtCurrentTime,
+      setMarkerStartAtCurrentTime: state.mockSetMarkerStartAtCurrentTime,
+      setMarkerEndAtCurrentTime: state.mockSetMarkerEndAtCurrentTime,
+      clearMarkerEnd: state.mockClearMarkerEnd,
+      toggleSegmentOnlyMode: state.mockToggleSegmentOnlyMode,
       seekTo: state.mockSeekTo,
       seekPrev: state.mockSeekPrev,
       seekNext: state.mockSeekNext,
@@ -195,6 +216,7 @@ describe('markersButton 控制栏按钮及弹层列表', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     markersListRef.value = []
+    segmentOnlyModeRef.value = false
     canplayRef.value = true
   })
 
@@ -355,5 +377,40 @@ describe('markersButton 控制栏按钮及弹层列表', () => {
     storageModeRef.value = 'local_truncated'
     await nextTick()
     expect(document.body.textContent).toContain('本地保存（备注已满）')
+  })
+
+  it('支持标记起点/出点、行内设入出点/清除出点及切换只播打点片段', async () => {
+    markersListRef.value = [
+      { id: 'm1', time: 30, endTime: 90, label: '区间点' },
+    ]
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const app = createApp(MarkersButton)
+    app.mount(host)
+    apps.push(app)
+    await nextTick()
+
+    host.querySelector('button')!.click()
+    await nextTick()
+
+    expect(document.body.textContent).toContain('0:30 - 1:30')
+
+    document.body.querySelector<HTMLButtonElement>('[data-marker-mark-in]')!.click()
+    expect(state.mockMarkInAtCurrentTime).toHaveBeenCalledTimes(1)
+
+    document.body.querySelector<HTMLButtonElement>('[data-marker-mark-out]')!.click()
+    expect(state.mockMarkOutAtCurrentTime).toHaveBeenCalledTimes(1)
+
+    document.body.querySelector<HTMLButtonElement>('[data-marker-segment-toggle]')!.click()
+    expect(state.mockToggleSegmentOnlyMode).toHaveBeenCalledTimes(1)
+
+    document.body.querySelector<HTMLButtonElement>('[data-marker-set-in]')!.click()
+    expect(state.mockSetMarkerStartAtCurrentTime).toHaveBeenCalledWith('m1')
+
+    document.body.querySelector<HTMLButtonElement>('[data-marker-set-out]')!.click()
+    expect(state.mockSetMarkerEndAtCurrentTime).toHaveBeenCalledWith('m1')
+
+    document.body.querySelector<HTMLButtonElement>('[data-marker-clear-out]')!.click()
+    expect(state.mockClearMarkerEnd).toHaveBeenCalledWith('m1')
   })
 })

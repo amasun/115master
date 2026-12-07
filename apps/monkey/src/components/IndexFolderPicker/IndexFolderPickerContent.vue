@@ -8,10 +8,10 @@
     <div class="bg-base-200/50 border-base-content/10 flex flex-col gap-2 rounded-xl border p-2.5">
       <div class="flex items-center justify-between gap-2 text-xs">
         <span class="text-base-content/70 font-medium">
-          已选扫描目录
+          {{ selectedLabel || '已选扫描目录' }}
           <strong class="text-base-content tabular-nums">{{ modelValue.length }}</strong>
           <span v-if="modelValue.length === 0" class="text-base-content/50 font-normal">
-            {{ fixedCategory === 'cinema' ? '（未选择院线目录）' : '（不选将默认扫描全盘）' }}
+            {{ emptyHint ?? (fixedCategory === 'cinema' ? '（未选择院线目录）' : '（不选将默认扫描全盘）') }}
           </span>
         </span>
         <button
@@ -20,7 +20,7 @@
           class="btn btn-ghost btn-xs text-base-content/65 hover:text-error rounded-lg"
           @click="clearSelected"
         >
-          {{ fixedCategory === 'cinema' ? '清空' : '清空（恢复全盘）' }}
+          {{ clearText ?? (fixedCategory === 'cinema' ? '清空' : '清空（恢复全盘）') }}
         </button>
       </div>
 
@@ -181,6 +181,9 @@ const props = defineProps<{
   modelValue: IndexRootFolder[]
   description?: string
   fixedCategory?: IndexRootCategory
+  selectedLabel?: string
+  emptyHint?: string
+  clearText?: string
 }>()
 
 const emit = defineEmits<{

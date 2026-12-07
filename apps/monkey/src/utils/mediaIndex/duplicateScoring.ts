@@ -30,14 +30,23 @@ export interface DuplicateGroup {
 
 const DISC_IMAGE_EXT_RE = /\.iso$/i
 
-/** 判断是否为「SHA1 完全重复且命中明确垃圾/广告关键词」的可全删重复组（排除星标与 .iso 镜像） */
+/** 判断是否为「SHA1 完全重复且命中明确垃圾/广告关键词」的可全删重复组（排除星标、.iso 镜像与非垃圾白名单） */
 export function isExplicitAdDuplicateGroup(
-  group: Pick<DuplicateGroup, 'kind'> & { files: ReadonlyArray<Pick<IndexedVideo, 'name' | 'starred'>> },
+  group: Pick<DuplicateGroup, 'kind'> & {
+    files: ReadonlyArray<Pick<IndexedVideo, 'name' | 'starred'> & Partial<Pick<IndexedVideo, 'fid' | 'cid'>>>
+  },
+  options?: Pick<DedupeKeepOptions, 'excludedFids' | 'excludedCids'>,
 ): boolean {
   if (group.kind !== 'sha1' || group.files.length === 0)
     return false
-  if (group.files.some(file => file.starred || DISC_IMAGE_EXT_RE.test(file.name.trim())))
+  if (group.files.some(file =>
+    file.starred
+    || DISC_IMAGE_EXT_RE.test(file.name.trim())
+    || Boolean(file.fid && options?.excludedFids?.has(file.fid))
+    || Boolean(file.cid && options?.excludedCids?.has(file.cid)),
+  )) {
     return false
+  }
   return group.files.some(file => hasAdVideoKeyword(file.name))
 }
 
@@ -289,6 +298,15 @@ export function resolveFallbackMediaKey(video: IndexedVideo): string {
   return `file:${video.fid}`
 }
 
+export interface DedupeKeepOptions {
+  /** 优先保留最新入库版本（优先级高于 LTX / 清晰度 / 体积，仅次于星标与打点） */
+  preferNewest?: boolean
+  /** 手动标记为非垃圾的视频 fid 白名单 */
+  excludedFids?: ReadonlySet<string>
+  /** 手动标记为非垃圾的目录 cid 白名单 */
+  excludedCids?: ReadonlySet<string>
+}
+
 export function compareCandidates(a: DuplicateFileCandidate, b: DuplicateFileCandidate): number {
   return (
     b.keepScore - a.keepScore
@@ -296,6 +314,62 @@ export function compareCandidates(a: DuplicateFileCandidate, b: DuplicateFileCan
     || b.mtime - a.mtime
     || a.fid.localeCompare(b.fid)
   )
+}
+
+function compareCandidatesWithOptions(
+  a: DuplicateFileCandidate,
+  b: DuplicateFileCandidate,
+  options?: DedupeKeepOptions,
+): number {
+  if (!options?.preferNewest)
+    return compareCandidates(a, b)
+  return (
+    Number(Boolean(b.starred)) - Number(Boolean(a.starred))
+    || Number(b.markerCount > 0) - Number(a.markerCount > 0)
+    || b.mtime - a.mtime
+    || b.keepScore - a.keepScore
+    || b.size - a.size
+    || a.fid.localeCompare(b.fid)
+  )
+}
+
+/** 根据保留策略（如「优先保留最新」与非垃圾白名单）重排重复组内的推荐保留项与可释放空间 */
+export function applyDedupeKeepStrategy(
+  groups: readonly DuplicateGroup[],
+  options?: DedupeKeepOptions,
+): DuplicateGroup[] {
+  const hasExclusions = Boolean((options?.excludedFids?.size ?? 0) > 0 || (options?.excludedCids?.size ?? 0) > 0)
+  if (!options?.preferNewest && !hasExclusions)
+    return [...groups]
+
+  return groups.map((group) => {
+    const wasAdJunk = Boolean(group.allAdJunk || isExplicitAdDuplicateGroup(group))
+    const stillAdJunk = wasAdJunk && isExplicitAdDuplicateGroup(group, options)
+    if (stillAdJunk)
+      return group
+    if (!options?.preferNewest && !wasAdJunk)
+      return group
+
+    const sorted = [...group.files].sort((a, b) => compareCandidatesWithOptions(a, b, options))
+    const files = sorted.map((file, idx) => {
+      const recommendedKeep = idx === 0
+      const keepReasons = options?.preferNewest && recommendedKeep && file.mtime > 0 && !file.keepReasons.includes('最新入库')
+        ? ['最新入库', ...file.keepReasons]
+        : file.keepReasons
+      return {
+        ...file,
+        recommendedKeep,
+        keepReasons,
+      }
+    })
+    const keptSize = files[0]?.size ?? 0
+    return {
+      ...group,
+      allAdJunk: undefined,
+      files,
+      reclaimableSize: Math.max(0, group.totalSize - keptSize),
+    }
+  })
 }
 
 export function normalizeStem(name: string): string {
@@ -314,27 +388,51 @@ export function normalizeStem(name: string): string {
 export function scoreEntryFilesForDedupe(
   files: LibraryFileItem[],
   markerCountByPickCode?: Map<string, number>,
+  options?: DedupeKeepOptions,
 ): Array<{ file: LibraryFileItem, keepScore: number, keepReasons: string[], recommendedKeep: boolean }> {
+  const preferNewest = Boolean(options?.preferNewest)
   const scored = files
     .map((file) => {
-      const result = scoreFileForKeep(file, markerCountByPickCode?.get(file.pickCode) ?? 0)
+      const markerCount = markerCountByPickCode?.get(file.pickCode) ?? 0
+      const result = scoreFileForKeep(file, markerCount)
       return {
         file,
+        markerCount,
         keepScore: result.score,
         keepReasons: result.reasons,
       }
     })
-    .sort((a, b) => (
-      b.keepScore - a.keepScore
-      || b.file.size - a.file.size
-      || b.file.mtime - a.file.mtime
-      || a.file.fid.localeCompare(b.file.fid)
-    ))
+    .sort((a, b) => {
+      if (preferNewest) {
+        return (
+          Number(Boolean(b.file.starred)) - Number(Boolean(a.file.starred))
+          || Number(b.markerCount > 0) - Number(a.markerCount > 0)
+          || b.file.mtime - a.file.mtime
+          || b.keepScore - a.keepScore
+          || b.file.size - a.file.size
+          || a.file.fid.localeCompare(b.file.fid)
+        )
+      }
+      return (
+        b.keepScore - a.keepScore
+        || b.file.size - a.file.size
+        || b.file.mtime - a.file.mtime
+        || a.file.fid.localeCompare(b.file.fid)
+      )
+    })
 
-  return scored.map((item, idx) => ({
-    ...item,
-    recommendedKeep: idx === 0,
-  }))
+  return scored.map((item, idx) => {
+    const recommendedKeep = idx === 0
+    const keepReasons = recommendedKeep && preferNewest && item.file.mtime > 0 && !item.keepReasons.includes('最新入库')
+      ? ['最新入库', ...item.keepReasons]
+      : item.keepReasons
+    return {
+      file: item.file,
+      keepScore: item.keepScore,
+      keepReasons,
+      recommendedKeep,
+    }
+  })
 }
 
 /**
@@ -345,13 +443,18 @@ export function scoreEntryFilesForDedupe(
  */
 export function selectSmartRedundantFids(
   groups: readonly DuplicateGroup[],
+  options?: DedupeKeepOptions,
 ): { fids: Set<string>, skippedMultiPart: number, adJunkGroupCount: number } {
+  const hasExclusions = Boolean((options?.excludedFids?.size ?? 0) > 0 || (options?.excludedCids?.size ?? 0) > 0)
+  const resolvedGroups = (options?.preferNewest || hasExclusions)
+    ? applyDedupeKeepStrategy(groups, options)
+    : groups
   const fids = new Set<string>()
   let skippedMultiPart = 0
   let adJunkGroupCount = 0
 
-  for (const group of groups) {
-    if (group.allAdJunk || isExplicitAdDuplicateGroup(group)) {
+  for (const group of resolvedGroups) {
+    if (group.allAdJunk || isExplicitAdDuplicateGroup(group, options)) {
       for (const file of group.files)
         fids.add(file.fid)
       adJunkGroupCount += 1

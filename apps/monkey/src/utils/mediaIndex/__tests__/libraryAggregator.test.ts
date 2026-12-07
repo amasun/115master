@@ -777,4 +777,66 @@ describe('libraryAggregator auto collection', () => {
     expect(index.query({ ...baseFilter, view: 'cinema', recentDays: 7 }).map(e => e.files[0]?.fid)).toEqual(['rc1'])
     expect(index.query({ ...baseFilter, view: 'cinema', recentDays: 30 }).map(e => e.files[0]?.fid)).toEqual(['rc1', 'rc2'])
   })
+
+  it('queries cross-library playlist entries in playlistOrder and supports cross-scope actor filtering', () => {
+    const videos = [
+      makeVideo({ fid: 'p1', cid: 'd1', name: 'SSIS-001.mp4', avNumber: 'SSIS-001', mtime: 100 }),
+      makeVideo({ fid: 'p2', cid: 'd2', libraryCategory: 'cinema', name: 'Dune.2021.mp4', mtime: 200 }),
+      makeVideo({ fid: 'p3', cid: 'd3', name: 'SSIS-002.mp4', avNumber: 'SSIS-002', mtime: 300 }),
+    ]
+    const buildMeta = (mediaKey: string, partial: Partial<UnifiedMediaMeta>): UnifiedMediaMeta => ({
+      mediaKey,
+      kind: 'jav',
+      externalId: mediaKey,
+      title: mediaKey,
+      directors: [],
+      actors: [],
+      genres: [],
+      source: 'test',
+      updatedAt: 100,
+      ...partial,
+    })
+    const entries = aggregateLibraryEntries(videos, new Map([
+      ['jav:SSIS001', buildMeta('jav:SSIS001', { title: 'AV作品', externalId: 'SSIS-001', actors: [{ name: '三上悠亚' }] })],
+    ]), {})
+    const cinemaEntry = entries.find(e => e.files.some(f => f.fid === 'p2'))!
+    const cinemaMeta = buildMeta(cinemaEntry.mediaKey, { kind: 'movie', title: '沙丘', actors: [{ name: '提莫西·查拉梅' }] })
+    const entriesWithMeta = aggregateLibraryEntries(videos, new Map([
+      ['jav:SSIS001', buildMeta('jav:SSIS001', { title: 'AV作品', externalId: 'SSIS-001', actors: [{ name: '三上悠亚' }] })],
+      [cinemaEntry.mediaKey, cinemaMeta],
+    ]), {})
+    const index = buildLibraryIndex(entriesWithMeta)
+
+    const includeKeys = new Set([cinemaEntry.mediaKey, 'jav:SSIS001'])
+    const playlistOrderMap = new Map([
+      [cinemaEntry.mediaKey, 0],
+      ['jav:SSIS001', 1],
+    ])
+
+    const baseFilter = {
+      view: 'playlist:pl_1' as const,
+      keyword: '',
+      scrapeStatus: 'all' as const,
+      onlyStarred: false,
+      onlyMarked: false,
+      sortBy: 'playlistOrder' as const,
+      sortAsc: false,
+    }
+
+    expect(
+      index.query(baseFilter, { includeKeys, playlistOrderMap }).map(e => e.mediaKey),
+    ).toEqual([cinemaEntry.mediaKey, 'jav:SSIS001'])
+
+    expect(
+      index.query({ ...baseFilter, sortAsc: true }, { includeKeys, playlistOrderMap }).map(e => e.mediaKey),
+    ).toEqual(['jav:SSIS001', cinemaEntry.mediaKey])
+
+    expect(
+      index.query({ ...baseFilter, actor: '提莫西·查拉梅' }, { includeKeys, playlistOrderMap }).map(e => e.mediaKey),
+    ).toEqual([cinemaEntry.mediaKey])
+
+    expect(
+      index.query({ ...baseFilter, actor: '三上悠亚' }, { includeKeys, playlistOrderMap }).map(e => e.mediaKey),
+    ).toEqual(['jav:SSIS001'])
+  })
 })

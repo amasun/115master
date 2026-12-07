@@ -15,6 +15,9 @@ import type {
   LibraryIndex,
   LibraryView,
   ManualCollection,
+  MediaPlaylist,
+  MediaPlaylistItem,
+  NonJunkWhitelistState,
   ScrapeResult,
   UncensoredKind,
   UnifiedMediaMeta,
@@ -23,6 +26,7 @@ import type { ActorWorksCacheEntry } from '@/utils/superSearch'
 import { useStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { openIndexFolderPicker } from '@/components/IndexFolderPicker'
 import {
   clampWallPage,
   DEFAULT_WALL_PAGE_SIZE,
@@ -33,35 +37,58 @@ import { folderPathResolver } from '@/utils/driveFolderPath'
 import { appLogger } from '@/utils/logger'
 import {
   ACTOR_MERGE_GROUPS_STORAGE_KEY,
+  addEntriesToMediaPlaylist,
   aggregateLibraryEntries,
   aggregateLibraryEntriesAsync,
   analyzeDuplicateGroupsInWorker,
   appendFidsToManualCollection,
+  applyBatchPlaylistSelection,
   buildLibraryIndex,
+  buildPlaylistMembershipIndex,
   clampAdMaxDurationSec,
   clampAdMaxSizeMB,
+  clearMediaPlaylistItemsRecord,
+  clearNonJunkFiles,
+  clearNonJunkFolders,
   COLLECTION_CUSTOM_META_STORAGE_KEY,
+  createEmptyNonJunkWhitelist,
   createManualCollectionRecord,
+  createMediaPlaylistRecord,
   DEFAULT_LIBRARY_AD_MATCH_MODE,
   DEFAULT_LIBRARY_AD_MAX_DURATION_SEC,
   DEFAULT_LIBRARY_AD_MAX_SIZE_MB,
+  deleteMediaPlaylistRecord,
   detectEntryUncensoredKind,
   dissolveManualCollectionRecord,
   isAdLibraryEntry,
+  isAdVideo,
   isLtxFileName,
   MANUAL_AV_BINDINGS_STORAGE_KEY,
   MANUAL_COLLECTIONS_STORAGE_KEY,
+  MEDIA_PLAYLISTS_STORAGE_KEY,
   needsCinemaFolderFallback,
   needsCinemaMetaEnrichment,
+  NON_JUNK_WHITELIST_STORAGE_KEY,
   normalizeAdMatchMode,
   parseCollectionMediaKey,
+  parsePlaylistViewId,
+  removeEntriesFromMediaPlaylist,
   removeFidsFromManualCollection,
+  removeNonJunkFiles,
+  removeNonJunkFolders,
+  replaceNonJunkFolders,
+  resolveEffectiveNonJunkCids,
   sanitizeActorMergeGroups,
   sanitizeCollectionCustomMeta,
   sanitizeManualAvBindings,
   sanitizeManualCollections,
+  sanitizeMediaPlaylists,
+  sanitizeNonJunkWhitelist,
   UNGROUPED_COLLECTION_CIDS_STORAGE_KEY,
   updateManualCollectionRecord,
+  updateMediaPlaylistRecord,
+  upsertNonJunkFiles,
+  upsertNonJunkFolders,
 } from '@/utils/mediaIndex'
 import { goToPlayer } from '@/utils/route'
 import { Scheduler } from '@/utils/scheduler'
@@ -134,6 +161,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     wallPageSize.value = initialWallPageSize
   const wallPage = shallowRef(1)
   const hideAdVideos = useStorage<boolean>('115Master_library_hide_ad_videos', true)
+  const dedupePreferNewest = useStorage<boolean>('115Master_library_dedupe_prefer_newest', false)
   const adMaxDurationSec = useStorage<number>('115Master_library_ad_max_duration_sec', DEFAULT_LIBRARY_AD_MAX_DURATION_SEC)
   const adMaxSizeMB = useStorage<number>('115Master_library_ad_max_size_mb', DEFAULT_LIBRARY_AD_MAX_SIZE_MB)
   const adMatchMode = useStorage<AdVideoMatchMode>('115Master_library_ad_match_mode', DEFAULT_LIBRARY_AD_MATCH_MODE)
@@ -168,6 +196,31 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   const sanitizedActorMerges = sanitizeActorMergeGroups(customActorMerges.value)
   if (JSON.stringify(sanitizedActorMerges) !== JSON.stringify(customActorMerges.value))
     customActorMerges.value = sanitizedActorMerges
+  const playlists = useStorage<MediaPlaylist[]>(MEDIA_PLAYLISTS_STORAGE_KEY, [])
+  const sanitizedPlaylists = sanitizeMediaPlaylists(playlists.value)
+  if (JSON.stringify(sanitizedPlaylists) !== JSON.stringify(playlists.value))
+    playlists.value = sanitizedPlaylists
+  const playlistPickerOpen = shallowRef(false)
+  const playlistPickerEntries = shallowRef<LibraryEntry[]>([])
+  const playlistFormTarget = shallowRef<{ mode: 'create' } | { mode: 'edit', playlistId: string } | null>(null)
+  const rawNonJunkWhitelist = useStorage<NonJunkWhitelistState>(
+    NON_JUNK_WHITELIST_STORAGE_KEY,
+    createEmptyNonJunkWhitelist(),
+  )
+  const nonJunkDialogOpen = shallowRef(false)
+  const nonJunkWhitelist = computed(() => sanitizeNonJunkWhitelist(rawNonJunkWhitelist.value))
+  const nonJunkFiles = computed(() =>
+    Object.values(nonJunkWhitelist.value.files).sort((a, b) => b.addedAt - a.addedAt),
+  )
+  const nonJunkFolders = computed(() =>
+    Object.values(nonJunkWhitelist.value.folders).sort((a, b) => b.addedAt - a.addedAt),
+  )
+  const nonJunkFidSet = computed(() => new Set(Object.keys(nonJunkWhitelist.value.files)))
+  const directNonJunkCidSet = computed(() => new Set(Object.keys(nonJunkWhitelist.value.folders)))
+  const effectiveNonJunkCidSet = computed(() => {
+    void folderPathResolver.version.value
+    return resolveEffectiveNonJunkCids(nonJunkWhitelist.value.folders, folderPathResolver.getAllCached())
+  })
   const indexRootFolders = useUserSetting('indexRootFolders')
   const enableCinemaLibrary = useUserSetting('enableCinemaLibrary')
   const customSections = useUserSetting('customSections')
@@ -186,6 +239,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   const imagePickerTarget = shallowRef<MediaImagePickerTarget | null>(null)
   const playerOverlayPickCode = shallowRef<string | null>(null)
   const playerOverlayStartTime = shallowRef<number | null>(null)
+  const playerOverlayMarkersOnly = shallowRef(false)
   const scrapingKeys = shallowRef<Set<string>>(new Set())
   const viewportScrapingKeys = shallowRef<Set<string>>(new Set())
   const missedScrapeKeys = shallowRef<Set<string>>(new Set())
@@ -247,7 +301,9 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     setMediaNote,
     syncMediaNoteFromDrive,
     resolveActorStorageKey,
+    getActorAvatarCandidates,
     getActorAvatarUrl,
+    proxyFailedActorAvatar,
     setActorAvatarFallback,
     openCoverPicker,
     openAvatarPicker,
@@ -600,7 +656,41 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     maxSizeMB: clampAdMaxSizeMB(adMaxSizeMB.value),
     matchMode: normalizeAdMatchMode(adMatchMode.value),
     excludeStarred: true,
+    excludedFids: nonJunkFidSet.value,
+    excludedCids: effectiveNonJunkCidSet.value,
   }))
+
+  watch(
+    [() => nonJunkFolders.value.length, videos, adMaxSizeMB, adMaxDurationSec, adMatchMode],
+    ([folderCount, list]) => {
+      if (folderCount === 0 || list.length === 0)
+        return
+      const rawOptions: AdVideoDetectOptions = {
+        maxDurationSec: clampAdMaxDurationSec(adMaxDurationSec.value),
+        maxSizeMB: clampAdMaxSizeMB(adMaxSizeMB.value),
+        matchMode: normalizeAdMatchMode(adMatchMode.value),
+        excludeStarred: true,
+      }
+      const missingCids = new Set<string>()
+      for (const folder of nonJunkFolders.value) {
+        if (folder.cid && folder.cid !== '0' && !folderPathResolver.getCached(folder.cid))
+          missingCids.add(folder.cid)
+      }
+      for (const video of list) {
+        if (
+          video.cid
+          && video.cid !== '0'
+          && !folderPathResolver.getCached(video.cid)
+          && isAdVideo(video, rawOptions)
+        ) {
+          missingCids.add(video.cid)
+        }
+      }
+      if (missingCids.size > 0)
+        folderPathResolver.prefetch(missingCids)
+    },
+    { immediate: true },
+  )
   const adEntryKeySet = computed(() =>
     new Set(
       entries.value
@@ -615,16 +705,36 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       : entries.value,
   )
   const totalVisibleEntryCount = computed(() => visibleEntries.value.length)
-  const filteredEntries = computed(() =>
-    libraryIndex.value.query(
+  const playlistMembership = computed(() =>
+    buildPlaylistMembershipIndex(playlists.value, entries.value, libraryIndex.value.entryMap),
+  )
+  const playlistCounts = computed<Record<string, number>>(() => {
+    const counts: Record<string, number> = {}
+    for (const playlist of playlists.value) {
+      const resolved = playlistMembership.value.resolvedEntriesByPlaylistId.get(playlist.id) ?? []
+      counts[playlist.id] = hideAdVideos.value
+        ? resolved.filter(entry => !adEntryKeySet.value.has(entry.mediaKey)).length
+        : resolved.length
+    }
+    return counts
+  })
+  const filteredEntries = computed(() => {
+    const activePlaylistId = parsePlaylistViewId(filter.view)
+    return libraryIndex.value.query(
       filter,
       {
+        ...(activePlaylistId
+          ? {
+              includeKeys: playlistMembership.value.entryKeysByPlaylistId.get(activePlaylistId) ?? new Set<string>(),
+              playlistOrderMap: playlistMembership.value.orderMapByPlaylistId.get(activePlaylistId),
+            }
+          : {}),
         ...(hideAdVideos.value ? { excludeKeys: adEntryKeySet.value } : {}),
         mediaNotes: mediaNotes.value,
         actorNotes: actorNotes.value,
       },
-    ),
-  )
+    )
+  })
   const visibleEntryStats = computed(() => {
     let visibleEntryCount = 0
     let cinemaCount = 0
@@ -767,10 +877,20 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     filter.view = view
     if (view !== prevView)
       wallSelectionMode.value = false
-    if (view === 'cinema' || prevView === 'cinema' || view.startsWith('section:')) {
+    const isPlaylist = view.startsWith('playlist:')
+    const wasPlaylist = prevView.startsWith('playlist:')
+    if (view === 'cinema' || prevView === 'cinema' || view.startsWith('section:') || isPlaylist || wasPlaylist) {
       filter.actor = undefined
       filter.keyword = ''
       resetSubFilters()
+    }
+    if (isPlaylist && view !== prevView) {
+      filter.sortBy = 'playlistOrder'
+      filter.sortAsc = false
+    }
+    else if (!isPlaylist && wasPlaylist && filter.sortBy === 'playlistOrder') {
+      filter.sortBy = 'mtime'
+      filter.sortAsc = false
     }
     if (view === 'starred')
       filter.onlyStarred = false
@@ -808,23 +928,26 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   function openPlayerOverlay(
     pickCode: string,
     startTime?: number,
-    options?: { forceOverlay?: boolean },
+    options?: { forceOverlay?: boolean, markersOnly?: boolean },
   ) {
     if (!pickCode)
       return
+    const markersOnly = Boolean(options?.markersOnly)
     if (!options?.forceOverlay && userSettings.value.playerOpenMode === 'newTab') {
-      void goToPlayer({ pickCode }, true, startTime)
+      void goToPlayer({ pickCode }, true, startTime, { markersOnly })
       return
     }
     playerOverlayPickCode.value = pickCode
     playerOverlayStartTime.value = typeof startTime === 'number' && Number.isFinite(startTime) && startTime > 0
       ? Math.floor(startTime)
       : null
+    playerOverlayMarkersOnly.value = markersOnly
   }
 
   function closePlayerOverlay() {
     playerOverlayPickCode.value = null
     playerOverlayStartTime.value = null
+    playerOverlayMarkersOnly.value = false
   }
 
   function saveCollectionMeta(
@@ -903,6 +1026,182 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   function dissolveManualCollection(collectionId: string) {
     manualCollections.value = dissolveManualCollectionRecord(manualCollections.value, collectionId)
     rebuildEntries({ preserveDuplicates: true })
+  }
+
+  function getEntryPlaylists(mediaKey: string): MediaPlaylist[] {
+    return playlistMembership.value.playlistsByMediaKey.get(mediaKey) ?? []
+  }
+
+  function openAddToPlaylistDialog(targetEntries: readonly LibraryEntry[]) {
+    const valid = targetEntries.filter(entry => Boolean(entry?.mediaKey))
+    if (valid.length === 0)
+      return
+    playlistPickerEntries.value = [...valid]
+    playlistPickerOpen.value = true
+  }
+
+  function closeAddToPlaylistDialog() {
+    playlistPickerOpen.value = false
+    playlistPickerEntries.value = []
+  }
+
+  function openCreatePlaylistDialog() {
+    playlistFormTarget.value = { mode: 'create' }
+  }
+
+  function openEditPlaylistDialog(playlistId: string) {
+    if (!playlists.value.some(item => item.id === playlistId))
+      return
+    playlistFormTarget.value = { mode: 'edit', playlistId }
+  }
+
+  function closePlaylistFormDialog() {
+    playlistFormTarget.value = null
+  }
+
+  function isNonJunkFile(fid: string): boolean {
+    return nonJunkFidSet.value.has(fid)
+  }
+
+  function isNonJunkFolder(cid: string): boolean {
+    return Boolean(cid && cid !== '0' && effectiveNonJunkCidSet.value.has(cid))
+  }
+
+  function isDirectNonJunkFolder(cid: string): boolean {
+    return Boolean(cid && cid !== '0' && directNonJunkCidSet.value.has(cid))
+  }
+
+  function markFilesAsNonJunk(files: ReadonlyArray<{ fid: string, cid?: string, name?: string }>): number {
+    const res = upsertNonJunkFiles(nonJunkWhitelist.value, files)
+    rawNonJunkWhitelist.value = res.state
+    return res.addedCount
+  }
+
+  function unmarkFilesAsNonJunk(fids: Iterable<string>): number {
+    const res = removeNonJunkFiles(nonJunkWhitelist.value, fids)
+    rawNonJunkWhitelist.value = res.state
+    return res.removedCount
+  }
+
+  function clearAllNonJunkFiles() {
+    rawNonJunkWhitelist.value = clearNonJunkFiles(nonJunkWhitelist.value)
+  }
+
+  function markFoldersAsNonJunk(folders: ReadonlyArray<{ cid: string, name?: string, path?: string }>): number {
+    const uncachedCids: string[] = []
+    const enriched = folders.map((item) => {
+      const cached = folderPathResolver.getCached(item.cid)
+      if (!cached && item.cid && item.cid !== '0')
+        uncachedCids.push(item.cid)
+      return {
+        cid: item.cid,
+        name: item.name?.trim() || cached?.name || '',
+        path: item.path?.trim() || cached?.fullPath || item.name?.trim() || '',
+      }
+    })
+    const res = upsertNonJunkFolders(nonJunkWhitelist.value, enriched)
+    rawNonJunkWhitelist.value = res.state
+    if (uncachedCids.length > 0)
+      folderPathResolver.prefetch(uncachedCids)
+    return res.addedCount
+  }
+
+  function unmarkFoldersAsNonJunk(cids: Iterable<string>): number {
+    const res = removeNonJunkFolders(nonJunkWhitelist.value, cids)
+    rawNonJunkWhitelist.value = res.state
+    return res.removedCount
+  }
+
+  function clearAllNonJunkFolders() {
+    rawNonJunkWhitelist.value = clearNonJunkFolders(nonJunkWhitelist.value)
+  }
+
+  async function pickNonJunkFolders(): Promise<boolean> {
+    const initialFolders = nonJunkFolders.value.map((folder) => {
+      const cached = folderPathResolver.getCached(folder.cid)
+      return {
+        cid: folder.cid,
+        name: cached?.name || folder.name,
+        path: cached?.fullPath || folder.path || folder.name,
+        category: 'jav' as const,
+      }
+    })
+    const picked = await openIndexFolderPicker({
+      title: '选择非垃圾视频白名单目录（可多选）',
+      description: '选中的目录（及其子目录）下的所有视频均不会被列为疑似广告/垃圾视频，也不会在展示墙被自动隐藏。',
+      fixedCategory: 'jav',
+      selectedLabel: '已选白名单目录',
+      emptyHint: '（暂未添加白名单目录）',
+      clearText: '清空',
+      initialFolders,
+    })
+    if (picked === null)
+      return false
+    rawNonJunkWhitelist.value = replaceNonJunkFolders(nonJunkWhitelist.value, picked)
+    const missing = picked.map(item => item.cid).filter(cid => cid && cid !== '0' && !folderPathResolver.getCached(cid))
+    if (missing.length > 0)
+      folderPathResolver.prefetch(missing)
+    return true
+  }
+
+  function openNonJunkWhitelistDialog() {
+    nonJunkDialogOpen.value = true
+  }
+
+  function closeNonJunkWhitelistDialog() {
+    nonJunkDialogOpen.value = false
+  }
+
+  function createPlaylist(input: {
+    name: string
+    description?: string
+    entries?: readonly LibraryEntry[]
+  }): MediaPlaylist | null {
+    const { playlists: next, created } = createMediaPlaylistRecord(playlists.value, input)
+    if (!created)
+      return null
+    playlists.value = next
+    return created
+  }
+
+  function updatePlaylist(
+    playlistId: string,
+    patch: {
+      name?: string
+      description?: string
+      items?: readonly MediaPlaylistItem[]
+    },
+  ) {
+    playlists.value = updateMediaPlaylistRecord(playlists.value, playlistId, patch)
+  }
+
+  function deletePlaylist(playlistId: string) {
+    playlists.value = deleteMediaPlaylistRecord(playlists.value, playlistId)
+    if (filter.view === `playlist:${playlistId}`)
+      setView('all')
+  }
+
+  function clearPlaylistItems(playlistId: string) {
+    playlists.value = clearMediaPlaylistItemsRecord(playlists.value, playlistId)
+  }
+
+  function addEntriesToPlaylist(playlistId: string, targetEntries: readonly LibraryEntry[]): number {
+    const { playlists: next, addedCount } = addEntriesToMediaPlaylist(playlists.value, playlistId, targetEntries)
+    playlists.value = next
+    return addedCount
+  }
+
+  function removeEntriesFromPlaylist(playlistId: string, targetEntries: readonly LibraryEntry[]): number {
+    const { playlists: next, removedCount } = removeEntriesFromMediaPlaylist(playlists.value, playlistId, targetEntries)
+    playlists.value = next
+    return removedCount
+  }
+
+  function applyPlaylistSelection(
+    targetEntries: readonly LibraryEntry[],
+    changes: ReadonlyArray<{ playlistId: string, action: 'add' | 'remove' }>,
+  ) {
+    playlists.value = applyBatchPlaylistSelection(playlists.value, targetEntries, changes)
   }
 
   const wallTotalPages = computed(() =>
@@ -1038,6 +1337,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     enableCinemaLibrary,
     customSections,
     manualAvBindings,
+    playlists,
     missedScrapeKeys,
     customCoverKeys,
     customAvatarUrls,
@@ -1071,6 +1371,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     setWallPage,
     setWallPageSize,
     hideAdVideos,
+    dedupePreferNewest,
     adMaxDurationSec,
     adMaxSizeMB,
     adMatchMode,
@@ -1102,6 +1403,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     imagePickerTarget,
     playerOverlayPickCode,
     playerOverlayStartTime,
+    playerOverlayMarkersOnly,
     scrapingKeys,
     scrapingCount,
     missedScrapeCount,
@@ -1175,7 +1477,9 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     resetFilters,
     getEntry,
     resolveActorStorageKey,
+    getActorAvatarCandidates,
     getActorAvatarUrl,
+    proxyFailedActorAvatar,
     setActorAvatarFallback,
     openCoverPicker,
     openAvatarPicker,
@@ -1185,6 +1489,25 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     customCollections,
     manualCollections,
     ungroupedCollectionCids,
+    playlists,
+    playlistMembership,
+    playlistCounts,
+    playlistPickerOpen,
+    playlistPickerEntries,
+    playlistFormTarget,
+    getEntryPlaylists,
+    openAddToPlaylistDialog,
+    closeAddToPlaylistDialog,
+    openCreatePlaylistDialog,
+    openEditPlaylistDialog,
+    closePlaylistFormDialog,
+    createPlaylist,
+    updatePlaylist,
+    deletePlaylist,
+    clearPlaylistItems,
+    addEntriesToPlaylist,
+    removeEntriesFromPlaylist,
+    applyPlaylistSelection,
     saveCollectionMeta,
     isCollectionUngrouped,
     setCollectionUngrouped,
@@ -1205,5 +1528,23 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     ensureActorAvatarsMatched,
     pauseActorAvatarMatch,
     applyMarkerDoc,
+    nonJunkDialogOpen,
+    nonJunkFiles,
+    nonJunkFolders,
+    nonJunkFidSet,
+    directNonJunkCidSet,
+    effectiveNonJunkCidSet,
+    isNonJunkFile,
+    isNonJunkFolder,
+    isDirectNonJunkFolder,
+    markFilesAsNonJunk,
+    unmarkFilesAsNonJunk,
+    clearAllNonJunkFiles,
+    markFoldersAsNonJunk,
+    unmarkFoldersAsNonJunk,
+    clearAllNonJunkFolders,
+    pickNonJunkFolders,
+    openNonJunkWhitelistDialog,
+    closeNonJunkWhitelistDialog,
   }
 })

@@ -67,9 +67,22 @@
 
     <!-- 已保存打点列表 -->
     <section v-if="activeMarkers.length > 0" class="flex flex-col gap-3">
-      <h2 class="text-base-content text-base font-semibold">
-        播放打点 ({{ activeMarkers.length }})
-      </h2>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-base-content text-base font-semibold">
+          播放打点 ({{ activeMarkers.length }})
+        </h2>
+        <Button
+          variant="soft"
+          color="primary"
+          size="xs"
+          class="gap-1.5 rounded-full px-3"
+          title="仅按打点片段顺序播放（单点播 5 分钟，出入点完整播放）"
+          @click="emit('playAt', activeFile.pickCode, activeMarkers[0]?.time ?? 0, { markersOnly: true })"
+        >
+          <Icon :name="I.PLAY" class="text-xs" />
+          <span>只播打点片段</span>
+        </Button>
+      </div>
       <div class="flex flex-wrap gap-2">
         <button
           v-for="marker in activeMarkers"
@@ -79,7 +92,7 @@
           @click="emit('playAt', activeFile.pickCode, marker.time)"
         >
           <Icon :name="I.MARKER" class="text-secondary text-sm" />
-          <span class="font-mono font-medium">{{ formatTime(marker.time) }}</span>
+          <span class="font-mono font-medium">{{ formatMarkerRange(marker.time, marker.endTime) }}</span>
           <span v-if="marker.label" class="text-base-content/75 max-w-48 truncate">
             {{ marker.label }}
           </span>
@@ -132,10 +145,11 @@ import { calculateVideoCoverTimes, getVideoCover } from '@/hooks/useVideoCover'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { markerStore } from '@/utils/cache/markerStore'
+import { videoCoverCacheVersion } from '@/utils/cache/videoCoverCache'
 import { drive115 } from '@/utils/drive115Instance'
 import { errorFeedback } from '@/utils/errorFeedback'
 import { createGMImageFallbackLoader } from '@/utils/imageLoader'
-import { syncMarkersFromFileDesc } from '@/utils/markers'
+import { formatMarkerRange, syncMarkersFromFileDesc } from '@/utils/markers'
 import { userSettings, useUserSetting } from '@/utils/userSettings'
 import 'photoswipe/style.css'
 
@@ -147,7 +161,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  playAt: [pickCode: string, seconds?: number]
+  playAt: [pickCode: string, seconds?: number, options?: { markersOnly?: boolean }]
 }>()
 
 const store = useMediaLibraryStore()
@@ -353,6 +367,7 @@ watch(
     () => props.activeFile?.duration ?? 0,
     enableFilelistPreview,
     previewSlotCount,
+    videoCoverCacheVersion,
   ],
   () => {
     void loadTimelineCovers(props.activeFile)

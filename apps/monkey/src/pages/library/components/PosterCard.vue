@@ -1,13 +1,15 @@
 <template>
   <article
     ref="cardRef"
+    :data-drag-select-key="entry.mediaKey"
     class="group flex h-full cursor-pointer flex-col overflow-hidden rounded-xl bg-[#18181B] p-2 transition-colors duration-200 hover:bg-[#27272A]"
     :class="selectable && selected
       ? 'ring-2 ring-[#B6F508]'
       : 'ring-1 ring-white/[0.04]'"
     tabindex="0"
-    @click="handleCardActivate"
+    @click="handleCardClick"
     @contextmenu.prevent="handleContextMenu"
+    @dragstart.prevent
     @keydown.enter.prevent="handleCardActivate"
   >
     <!-- 封面区域 -->
@@ -253,6 +255,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   toggleSelect: []
+  selectClick: [event: MouseEvent]
   openContextMenu: [event: MouseEvent, entry: LibraryEntry]
 }>()
 
@@ -287,7 +290,7 @@ function handleContextMenu(event: MouseEvent) {
 
 function handleActorClick(name: string) {
   if (props.entry.kind === 'movie' || props.entry.kind === 'tv') {
-    if (store.filter.view !== 'cinema') {
+    if (store.filter.view !== 'cinema' && !store.filter.view.startsWith('playlist:')) {
       store.setView('cinema')
       store.filter.actor = name
       return
@@ -495,6 +498,15 @@ onUnmounted(() => {
   store.cancelScrape(props.entry.mediaKey)
   cleanupResource()
 })
+
+function handleCardClick(event: MouseEvent) {
+  if (props.selectable || event.shiftKey || event.metaKey || event.ctrlKey) {
+    event.preventDefault()
+    emit('selectClick', event)
+    return
+  }
+  openDetail()
+}
 
 function handleCardActivate() {
   if (props.selectable) {

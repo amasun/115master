@@ -21,6 +21,7 @@ vi.mock('@/utils/cache/javCache', () => ({
 const {
   analyzeDuplicateGroups,
   analyzeDuplicateGroupsAsync,
+  applyDedupeKeepStrategy,
   dedupeEntryDisplayTags,
   hasUniformSha1,
   isSameFolderEpisodeGroup,
@@ -638,6 +639,72 @@ describe('deduplicator', () => {
       const selected = selectSmartRedundantFids(groups)
       expect(selected.adJunkGroupCount).toBe(0)
       expect(selected.fids.size).toBe(2)
+    })
+
+    it('prioritizes newest mtime above LTX/4K/size when preferNewest=true, while still protecting starred and marked files', () => {
+      const oldLtx = makeVideo({
+        fid: 'old-ltx',
+        name: 'SSIS-900-4K-LTX.mp4',
+        avNumber: 'SSIS-900',
+        size: 8_000_000_000,
+        mtime: 1000,
+      })
+      const newestNormal = makeVideo({
+        fid: 'new-normal',
+        name: 'SSIS-900.mp4',
+        avNumber: 'SSIS-900',
+        size: 1_500_000_000,
+        mtime: 9000,
+      })
+      const starredOld = makeVideo({
+        fid: 'star-old',
+        name: 'ABP-900.mp4',
+        avNumber: 'ABP-900',
+        starred: true,
+        mtime: 500,
+      })
+      const unstarredNew = makeVideo({
+        fid: 'unstar-new',
+        name: 'ABP-900-new.mp4',
+        avNumber: 'ABP-900',
+        mtime: 8000,
+      })
+      const ad1 = makeVideo({ fid: 'ad-n1', sha1: 'sha-ad-new', name: '澳门新葡京推广.mp4', mtime: 1000 })
+      const ad2 = makeVideo({ fid: 'ad-n2', sha1: 'sha-ad-new', name: '澳门新葡京推广.mp4', mtime: 9000 })
+
+      const groups = analyzeDuplicateGroups(
+        [oldLtx, newestNormal, starredOld, unstarredNew, ad1, ad2],
+        [
+          makeEntry('jav:SSIS900', [oldLtx, newestNormal]),
+          makeEntry('jav:ABP900', [starredOld, unstarredNew]),
+          makeEntry('file:ad-n1', [ad1, ad2]),
+        ],
+      )
+
+      const updated = applyDedupeKeepStrategy(groups, { preferNewest: true })
+      const ssisGroup = updated.find(g => g.mediaKey === 'jav:SSIS900')
+      expect(ssisGroup?.files[0]?.fid).toBe('new-normal')
+      expect(ssisGroup?.files[0]?.recommendedKeep).toBe(true)
+      expect(ssisGroup?.files[0]?.keepReasons[0]).toBe('最新入库')
+
+      const abpGroup = updated.find(g => g.mediaKey === 'jav:ABP900')
+      expect(abpGroup?.files[0]?.fid).toBe('star-old')
+      expect(abpGroup?.files[0]?.recommendedKeep).toBe(true)
+
+      const selected = selectSmartRedundantFids(groups, { preferNewest: true })
+      expect(Array.from(selected.fids).sort()).toEqual(['ad-n1', 'ad-n2', 'old-ltx', 'unstar-new'])
+
+      const detailScored = scoreEntryFilesForDedupe(
+        [
+          { fid: 'old-ltx', cid: 'c1', pickCode: 'pc1', name: 'SSIS-900-LTX.mp4', size: 8_000_000_000, duration: 3600, mtime: 1000 },
+          { fid: 'new-normal', cid: 'c1', pickCode: 'pc2', name: 'SSIS-900.mp4', size: 1_500_000_000, duration: 3600, mtime: 9000 },
+        ],
+        undefined,
+        { preferNewest: true },
+      )
+      expect(detailScored[0]?.file.fid).toBe('new-normal')
+      expect(detailScored[0]?.recommendedKeep).toBe(true)
+      expect(detailScored[0]?.keepReasons[0]).toBe('最新入库')
     })
   })
 })

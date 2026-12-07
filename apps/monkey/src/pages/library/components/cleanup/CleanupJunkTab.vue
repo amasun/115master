@@ -101,7 +101,10 @@
             </button>
           </div>
         </div>
-        <label class="flex items-center gap-1.5">
+        <label
+          class="flex items-center gap-1.5"
+          title="同时约束短视频判定与推广/广告关键词匹配（超过此体积上限的视频即使命中关键词也不会列为疑似广告）"
+        >
           <span>体积上限 (MB)</span>
           <input
             v-model.number="adSizeDraft"
@@ -124,6 +127,35 @@
         <span class="text-base-content/50">
           {{ adScanning ? '正在分析广告短视频...' : `本地索引检出 ${adVideoItems.length} 个疑似广告短视频（已排除星标、.iso 及 >500MB 大文件 · 与展示墙共用阈值）` }}
         </span>
+      </div>
+
+      <!-- 非垃圾白名单快捷入口 -->
+      <div class="text-base-content/70 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2.5 text-xs">
+        <span>
+          非垃圾白名单：已保护
+          <strong class="text-base-content tabular-nums">{{ store.nonJunkFolders.length }}</strong> 个目录（含子目录）与
+          <strong class="text-base-content tabular-nums">{{ store.nonJunkFiles.length }}</strong> 个视频，筛选时自动排除
+        </span>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            size="xs"
+            variant="soft"
+            color="primary"
+            class="gap-1 rounded-full"
+            @click="handlePickNonJunkFolders"
+          >
+            <Icon :name="I.FOLDER_OPEN" class="text-xs" />
+            <span>添加非垃圾目录…</span>
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            class="rounded-full"
+            @click="store.openNonJunkWhitelistDialog()"
+          >
+            管理非垃圾白名单 ({{ store.nonJunkFiles.length + store.nonJunkFolders.length }})
+          </Button>
+        </div>
       </div>
 
       <!-- 扫描进度 -->
@@ -211,6 +243,27 @@
         <Button
           v-if="selectedJunkFids.size > 0"
           size="xs"
+          variant="soft"
+          color="primary"
+          class="rounded-full"
+          title="将勾选的视频或目录标记为非垃圾，后续筛选不再列出"
+          @click="markSelectedAsNonJunk"
+        >
+          标为非垃圾 ({{ selectedJunkFids.size }})
+        </Button>
+        <Button
+          v-if="selectedNonRootParentCids.length > 0"
+          size="xs"
+          variant="soft"
+          class="rounded-full"
+          title="将所选文件所在的父目录加入非垃圾目录白名单（含子目录）"
+          @click="markSelectedFoldersAsNonJunk"
+        >
+          排除所选目录
+        </Button>
+        <Button
+          v-if="selectedJunkFids.size > 0"
+          size="xs"
           variant="ghost"
           class="rounded-full"
           @click="selectedJunkFids = new Set()"
@@ -228,10 +281,11 @@
       <Empty description="暂无匹配的待清理文件，可点击上方「扫描网盘垃圾文件」" size="lg" />
     </div>
 
-    <div v-else class="flex flex-col gap-1.5">
+    <div v-else ref="junkListRef" class="relative flex flex-col gap-1.5">
       <div
         v-for="item in renderedJunkItems"
         :key="item.fid"
+        :data-drag-select-key="item.fid"
         class="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-xs transition-colors"
         :class="selectedJunkFids.has(item.fid)
           ? 'border-[#F43F5E]/35 bg-[#F43F5E]/[0.08]'
@@ -242,7 +296,7 @@
             type="checkbox"
             class="checkbox checkbox-xs shrink-0"
             :checked="selectedJunkFids.has(item.fid)"
-            @change="toggleJunkFid(item.fid)"
+            @click="handleJunkCheckboxClick(item.fid, $event)"
           >
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">
             <span class="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-[#F4F4F5]" :title="item.name">
@@ -259,6 +313,37 @@
         </label>
 
         <div class="flex shrink-0 items-center gap-1">
+          <Button
+            v-if="item.isFolder"
+            size="xs"
+            variant="ghost"
+            class="rounded-full text-[#B6F508] hover:bg-[#B6F508]/10"
+            title="将此目录加入非垃圾白名单（含子目录），后续筛选不再列出"
+            @click="markItemFolderNonJunk(item)"
+          >
+            非垃圾目录
+          </Button>
+          <template v-else>
+            <Button
+              size="xs"
+              variant="ghost"
+              class="rounded-full text-[#B6F508] hover:bg-[#B6F508]/10"
+              title="将此文件标记为非垃圾，后续筛选不再列出"
+              @click="markItemFileNonJunk(item)"
+            >
+              非垃圾
+            </Button>
+            <Button
+              v-if="item.cid && item.cid !== '0'"
+              size="xs"
+              variant="ghost"
+              class="rounded-full text-[#A1A1AA] hover:text-[#F4F4F5]"
+              title="将所在目录及子目录标记为非垃圾，目录下视频今后不再列出"
+              @click="markItemParentFolderNonJunk(item)"
+            >
+              排除目录
+            </Button>
+          </template>
           <Button
             v-if="item.isVideo && item.pickCode"
             size="xs"
@@ -385,6 +470,7 @@ import { useStorage } from '@vueuse/core'
 import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useToast } from '@/components'
 import { formatTime } from '@/components/XPlayer/utils/time'
+import { useDragMultiSelect } from '@/hooks/useDragMultiSelect'
 import { I, Icon } from '@/icons'
 import { openNativeFolder } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
@@ -448,6 +534,7 @@ const initialJunkPageSize = normalizePageSize(junkPageSize.value, DEFAULT_JUNK_P
 if (junkPageSize.value !== initialJunkPageSize)
   junkPageSize.value = initialJunkPageSize
 const junkPage = ref(1)
+const junkListRef = ref<HTMLElement>()
 const selectedJunkFids = ref(new Set<string>())
 let junkController: AbortController | null = null
 let adScanTimer: ReturnType<typeof setTimeout> | null = null
@@ -520,15 +607,43 @@ watch(
   },
 )
 
+function isItemInNonJunkWhitelist(item: JunkFileItem): boolean {
+  if (store.nonJunkFidSet.has(item.fid))
+    return true
+  if (item.cid && store.effectiveNonJunkCidSet.has(item.cid))
+    return true
+  if (item.isFolder && store.effectiveNonJunkCidSet.has(item.fid))
+    return true
+  return false
+}
+
 const allJunkItems = computed<JunkFileItem[]>(() => {
   const map = new Map<string, JunkFileItem>()
-  for (const item of scannedDriveJunk.value)
-    map.set(item.fid, item)
+  for (const item of scannedDriveJunk.value) {
+    if (!isItemInNonJunkWhitelist(item))
+      map.set(item.fid, item)
+  }
   for (const item of adVideoItems.value) {
-    if (!map.has(item.fid))
+    if (!map.has(item.fid) && !isItemInNonJunkWhitelist(item))
       map.set(item.fid, item)
   }
   return Array.from(map.values())
+})
+
+watch(allJunkItems, (items) => {
+  if (selectedJunkFids.value.size === 0)
+    return
+  const validFids = new Set(items.map(item => item.fid))
+  let changed = false
+  const next = new Set<string>()
+  for (const fid of selectedJunkFids.value) {
+    if (validFids.has(fid))
+      next.add(fid)
+    else
+      changed = true
+  }
+  if (changed)
+    selectedJunkFids.value = next
 })
 
 const junkCategoryTabs = computed(() => [
@@ -625,13 +740,96 @@ function junkCategoryLabel(cat: JunkCategory): string {
   return '安装包/脚本'
 }
 
-function toggleJunkFid(fid: string) {
-  const next = new Set(selectedJunkFids.value)
-  if (next.has(fid))
-    next.delete(fid)
-  else
-    next.add(fid)
-  selectedJunkFids.value = next
+const junkDragSelect = useDragMultiSelect({
+  container: () => junkListRef.value,
+  enabled: () => props.active,
+  orderedKeys: () => renderedJunkItems.value.map(item => item.fid),
+  getSelectedKeys: () => selectedJunkFids.value,
+  setSelectedKeys: (next) => {
+    selectedJunkFids.value = new Set(next)
+  },
+})
+
+function handleJunkCheckboxClick(fid: string, event: MouseEvent) {
+  const checked = junkDragSelect.selectItemClick(fid, event)
+  const input = event.currentTarget as HTMLInputElement | null
+  if (input)
+    input.checked = checked
+}
+
+const selectedNonRootParentCids = computed(() => {
+  if (selectedJunkFids.value.size === 0)
+    return []
+  const cids = new Set<string>()
+  for (const item of allJunkItems.value) {
+    if (!selectedJunkFids.value.has(item.fid))
+      continue
+    if (!item.isFolder && item.cid && item.cid !== '0')
+      cids.add(item.cid)
+  }
+  return Array.from(cids)
+})
+
+async function handlePickNonJunkFolders() {
+  const updated = await store.pickNonJunkFolders()
+  if (updated)
+    toast.success(`已更新非垃圾目录白名单（共 ${store.nonJunkFolders.length} 个目录）`)
+}
+
+function markItemFileNonJunk(item: JunkFileItem) {
+  store.markFilesAsNonJunk([{ fid: item.fid, cid: item.cid, name: item.name }])
+  toast.success(`已将「${item.name}」标为非垃圾，后续筛选不再列出`)
+}
+
+function markItemFolderNonJunk(item: JunkFileItem) {
+  store.markFoldersAsNonJunk([{ cid: item.fid, name: item.name, path: item.name }])
+  toast.success(`已将目录「${item.name}」标为非垃圾目录`)
+}
+
+function markItemParentFolderNonJunk(item: JunkFileItem) {
+  if (!item.cid || item.cid === '0')
+    return
+  const info = folderPaths.getInfo(item.cid)
+  store.markFoldersAsNonJunk([{
+    cid: item.cid,
+    name: info?.name,
+    path: info?.fullPath,
+  }])
+  toast.success(`已将目录「${info?.name || item.cid}」加入非垃圾白名单（含子目录）`)
+}
+
+function markSelectedAsNonJunk() {
+  const selected = allJunkItems.value.filter(item => selectedJunkFids.value.has(item.fid))
+  if (selected.length === 0)
+    return
+  const files = selected.filter(item => !item.isFolder).map(item => ({
+    fid: item.fid,
+    cid: item.cid,
+    name: item.name,
+  }))
+  const folders = selected.filter(item => item.isFolder).map(item => ({
+    cid: item.fid,
+    name: item.name,
+    path: item.name,
+  }))
+  if (files.length > 0)
+    store.markFilesAsNonJunk(files)
+  if (folders.length > 0)
+    store.markFoldersAsNonJunk(folders)
+  selectedJunkFids.value = new Set()
+  toast.success(`已将 ${selected.length} 项标记为非垃圾，后续筛选不再列出`)
+}
+
+function markSelectedFoldersAsNonJunk() {
+  const cids = selectedNonRootParentCids.value
+  if (cids.length === 0)
+    return
+  store.markFoldersAsNonJunk(cids.map((cid) => {
+    const info = folderPaths.getInfo(cid)
+    return { cid, name: info?.name, path: info?.fullPath }
+  }))
+  selectedJunkFids.value = new Set()
+  toast.success(`已将 ${cids.length} 个所在目录加入非垃圾白名单（含子目录）`)
 }
 
 function selectAllVisibleJunk() {
@@ -678,6 +876,8 @@ async function startJunkScan() {
       includeMagnetSearch: scanCategories.textMagnet,
       includeEmptyFolders: scanCategories.emptyFolder,
       ...(emptyFolderRootCids.length > 0 ? { emptyFolderRootCids } : {}),
+      excludedFids: store.nonJunkFidSet,
+      excludedCids: store.effectiveNonJunkCidSet,
       signal: controller.signal,
       onBatch: (added) => {
         if (junkController !== controller || added.length === 0)

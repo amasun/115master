@@ -43,6 +43,17 @@
             >
             <span>隐藏疑似分段 (CD1/CD2)</span>
           </label>
+          <label
+            class="ml-1.5 flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]"
+            title="开启后智能选择优先保留最新入库版本（高于 LTX / 清晰度 / 体积，仅次于星标与打点）"
+          >
+            <input
+              v-model="store.dedupePreferNewest"
+              type="checkbox"
+              class="checkbox checkbox-xs"
+            >
+            <span>优先保留最新</span>
+          </label>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -82,7 +93,7 @@
       </div>
 
       <!-- 重复组列表 -->
-      <div v-else class="flex flex-col gap-3">
+      <div v-else ref="actorDupListRef" class="relative flex flex-col gap-3">
         <article
           v-for="group in visibleGroups"
           :key="group.id"
@@ -103,6 +114,16 @@
               >
                 垃圾广告 · 建议全删
               </span>
+              <Button
+                v-if="group.allAdJunk"
+                size="xs"
+                variant="ghost"
+                class="rounded-full text-[11px] text-[#B6F508] hover:bg-[#B6F508]/10"
+                title="标记为非垃圾视频，今后不再被列为广告全删"
+                @click="markGroupAsNonJunk(group)"
+              >
+                标为非垃圾
+              </Button>
               <span
                 v-if="group.suspectedMultiPart"
                 class="rounded-md border border-[#ECA617]/30 bg-[#ECA617]/10 px-2 py-0.5 text-[11px] text-[#ECA617]"
@@ -132,6 +153,7 @@
             <div
               v-for="candidate in group.files"
               :key="candidate.fid"
+              :data-drag-select-key="candidate.fid"
               class="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition-colors"
               :class="selectedFids.has(candidate.fid)
                 ? 'border-[#F43F5E]/35 bg-[#F43F5E]/[0.08]'
@@ -145,7 +167,7 @@
                   class="checkbox checkbox-xs shrink-0"
                   :disabled="deleting"
                   :checked="selectedFids.has(candidate.fid)"
-                  @change="toggleFid(candidate.fid)"
+                  @click="handleCandidateCheckboxClick(candidate.fid, $event)"
                 >
                 <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div class="flex min-w-0 items-center gap-2">
@@ -265,16 +287,17 @@
 import type { DuplicateGroup, DuplicateKind, SafeDeleteProgress } from '@/utils/mediaIndex'
 import { Button, Dialog, Empty } from '@115master/ui'
 import { format } from '@115master/utils'
-import { computed, reactive, shallowRef, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
 import { formatTime } from '@/components/XPlayer/utils/time'
+import { useDragMultiSelect } from '@/hooks/useDragMultiSelect'
 import { I, Icon } from '@/icons'
 import { openNativeFolder } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
-import { safeDeleteFiles, selectSmartRedundantFids } from '@/utils/mediaIndex'
+import { applyDedupeKeepStrategy, safeDeleteFiles, selectSmartRedundantFids } from '@/utils/mediaIndex'
 
 const props = defineProps<{
   open: boolean
@@ -292,6 +315,7 @@ const dialog = useAppDialog()
 const toast = useToast()
 const folderPaths = useFolderPathLabels()
 
+const actorDupListRef = ref<HTMLElement>()
 const filterKind = shallowRef<'all' | DuplicateKind>('all')
 const hideMultiPartGroups = shallowRef(false)
 const deleteEmptyParent = shallowRef(true)
@@ -334,8 +358,16 @@ const kindOptions = computed(() => {
   ]
 })
 
+const effectiveGroups = computed(() =>
+  applyDedupeKeepStrategy(props.groups, {
+    preferNewest: store.dedupePreferNewest,
+    excludedFids: store.nonJunkFidSet,
+    excludedCids: store.effectiveNonJunkCidSet,
+  }),
+)
+
 const visibleGroups = computed(() =>
-  props.groups
+  effectiveGroups.value
     .filter((group) => {
       if (filterKind.value !== 'all' && group.kind !== filterKind.value)
         return false
@@ -347,13 +379,13 @@ const visibleGroups = computed(() =>
 )
 
 const redundantCount = computed(() =>
-  props.groups
+  effectiveGroups.value
     .filter(g => !g.suspectedMultiPart)
     .reduce((sum, g) => sum + Math.max(0, g.files.length - 1), 0),
 )
 
 const reclaimableSize = computed(() =>
-  props.groups
+  effectiveGroups.value
     .filter(g => !g.suspectedMultiPart)
     .reduce((sum, g) => sum + g.reclaimableSize, 0),
 )
@@ -419,21 +451,50 @@ function dupKindLabel(kind: DuplicateKind): string {
   return '疑似重复'
 }
 
-function toggleFid(fid: string) {
-  const next = new Set(selectedFids.value)
-  if (next.has(fid))
-    next.delete(fid)
-  else
-    next.add(fid)
-  selectedFids.value = next
+const actorDupDragSelect = useDragMultiSelect({
+  container: () => actorDupListRef.value,
+  enabled: () => props.open && !deleting.value,
+  orderedKeys: () => visibleGroups.value.flatMap(group => group.files.map(file => file.fid)),
+  getSelectedKeys: () => selectedFids.value,
+  setSelectedKeys: (next) => {
+    selectedFids.value = new Set(next)
+  },
+})
+
+function handleCandidateCheckboxClick(fid: string, event: MouseEvent) {
+  const checked = actorDupDragSelect.selectItemClick(fid, event)
+  const input = event.currentTarget as HTMLInputElement | null
+  if (input)
+    input.checked = checked
 }
 
 function clearSelection() {
   selectedFids.value = new Set()
+  actorDupDragSelect.resetAnchor()
+}
+
+function markGroupAsNonJunk(group: DuplicateGroup) {
+  store.markFilesAsNonJunk(group.files.map(file => ({
+    fid: file.fid,
+    cid: file.cid,
+    name: file.name,
+  })))
+  const next = new Set(selectedFids.value)
+  for (const file of group.files)
+    next.delete(file.fid)
+  selectedFids.value = next
+  toast.success('已将该组文件标记为非垃圾视频，恢复保留最优版本')
 }
 
 function smartSelectRedundant() {
-  const { fids, skippedMultiPart, adJunkGroupCount } = selectSmartRedundantFids(visibleGroups.value)
+  const { fids, skippedMultiPart, adJunkGroupCount } = selectSmartRedundantFids(
+    visibleGroups.value,
+    {
+      preferNewest: store.dedupePreferNewest,
+      excludedFids: store.nonJunkFidSet,
+      excludedCids: store.effectiveNonJunkCidSet,
+    },
+  )
   selectedFids.value = fids
   if (fids.size === 0) {
     toast.info('当前无可安全自动勾选的冗余文件')

@@ -7,6 +7,7 @@ export interface FolderPathInfo {
   parentName?: string
   displayLabel: string
   fullPath: string
+  ancestorCids?: string[]
   updatedAt: number
 }
 
@@ -138,13 +139,18 @@ export function buildFolderPathsFromTrail(
       ...(parent ? { parentName: parent.name } : {}),
       displayLabel,
       fullPath,
+      ...(parent ? { ancestorCids: segments.slice(0, index + 1).map(item => item.cid) } : {}),
       updatedAt: now,
     }
   })
 
   if (target && target !== '0' && matchIndex < 0 && results.length > 0) {
     const tail = results[results.length - 1]
-    results.push({ ...tail, cid: target })
+    results.push({
+      ...tail,
+      cid: target,
+      ancestorCids: [...(tail.ancestorCids ?? [tail.cid]), target],
+    })
   }
 
   return results

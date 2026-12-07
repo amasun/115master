@@ -15,6 +15,7 @@ import {
   actorProfileCache,
   compressCustomAvatar,
   compressCustomCover,
+  fetchCandidateBlob,
   getCustomAvatar,
   invalidatePosterThumbMemoryCache,
   mergeActorGroups,
@@ -47,13 +48,61 @@ export interface LibraryActorAndNotesContext {
   logger: { warn: (...args: unknown[]) => void }
 }
 
+const MAX_CONCURRENT_AVATAR_PROXY = 4
+
+function inferAvatarReferer(url: string): string | undefined {
+  try {
+    const host = new URL(url).hostname.toLowerCase()
+    if (host.includes('javbus.com') || host.includes('buscdn') || host.includes('busdmm'))
+      return 'https://www.javbus.com/'
+    if (host.includes('javdb.com') || host.includes('jdbstatic.com'))
+      return 'https://javdb.com/'
+    if (host.includes('dmm.co.jp'))
+      return 'https://www.dmm.co.jp/'
+    if (host.includes('mgstage.com'))
+      return 'https://www.mgstage.com/'
+    if (host.includes('avbase.net'))
+      return 'https://www.avbase.net/'
+    if (host.includes('minnano-av.com'))
+      return 'https://www.minnano-av.com/'
+  }
+  catch {
+    return undefined
+  }
+  return undefined
+}
+
 export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
   let avatarTaskRunning = false
   let avatarTaskPaused = false
-  let profileCacheHydrated = false
+  let pendingRescan = false
+  let lastHydratedProfileCount = -1
+  let activeAvatarProxyCount = 0
+  const avatarProxyWaiters: Array<() => void> = []
+  const proxiedAvatarUrls = new Map<string, string>()
+  const proxiedAttemptedUrls = new Set<string>()
+  const proxyingAvatarUrls = new Set<string>()
+
+  function acquireAvatarProxySlot(): Promise<void> {
+    if (activeAvatarProxyCount < MAX_CONCURRENT_AVATAR_PROXY) {
+      activeAvatarProxyCount += 1
+      return Promise.resolve()
+    }
+    return new Promise(resolve => avatarProxyWaiters.push(resolve))
+  }
+
+  function releaseAvatarProxySlot() {
+    const next = avatarProxyWaiters.shift()
+    if (next) {
+      next()
+      return
+    }
+    activeAvatarProxyCount = Math.max(0, activeAvatarProxyCount - 1)
+  }
 
   function pauseActorAvatarMatch() {
     avatarTaskPaused = true
+    pendingRescan = false
   }
 
   function setActorAvatarFallback(nameOrKey: string, avatarUrl: string) {
@@ -68,13 +117,19 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
   }
 
   async function hydrateCachedProfileAvatars(stats: ActorFacetStat[]) {
-    if (profileCacheHydrated || stats.length === 0)
+    if (stats.length === 0)
       return
-    profileCacheHydrated = true
+    const hasMissing = stats.some(stat =>
+      !ctx.actorAvatars.value[stat.name] || (Boolean(stat.key) && !ctx.actorAvatars.value[stat.key]),
+    )
+    if (!hasMissing)
+      return
+
     try {
       const entries = await readAllCacheEntries(actorProfileCache)
-      if (entries.length === 0)
+      if (entries.length === 0 || entries.length === lastHydratedProfileCount)
         return
+      lastHydratedProfileCount = entries.length
 
       const byKey = new Map<string, string>()
       const byName = new Map<string, string>()
@@ -127,21 +182,27 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
   }
 
   async function matchActorAvatars(stats: ActorFacetStat[]) {
-    if (avatarTaskRunning || stats.length === 0)
+    if (stats.length === 0)
       return
-
-    await hydrateCachedProfileAvatars(stats)
-
-    const pending = stats.filter(stat => !ctx.checkedAvatarActors.has(stat.name))
-    if (pending.length === 0)
+    if (avatarTaskRunning) {
+      pendingRescan = true
       return
+    }
 
     avatarTaskRunning = true
     avatarTaskPaused = false
     try {
-      await actressFaceDB.init()
-      let updates: Record<string, string> = {}
+      await hydrateCachedProfileAvatars(stats)
 
+      const pending = stats.filter(stat => !ctx.checkedAvatarActors.has(stat.name))
+      if (pending.length === 0)
+        return
+
+      await actressFaceDB.init()
+      if (!actressFaceDB.hasData())
+        return
+
+      let updates: Record<string, string> = {}
       let processed = 0
       for (const stat of pending) {
         if (avatarTaskPaused)
@@ -174,6 +235,10 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     }
     finally {
       avatarTaskRunning = false
+      if (pendingRescan && !avatarTaskPaused) {
+        pendingRescan = false
+        void matchActorAvatars(ctx.libraryIndex.value.actorStats)
+      }
     }
   }
 
@@ -188,6 +253,9 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
 
     try {
       await actressFaceDB.init()
+      if (!actressFaceDB.hasData())
+        return
+
       const updates: Record<string, string> = {}
       const stats = ctx.libraryIndex.value.actorStats
 
@@ -362,6 +430,52 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     return matched?.key ?? normalized
   }
 
+  function getActorAvatarCandidates(actor: {
+    key?: string
+    name: string
+    aliases?: string[]
+    avatarUrl?: string
+    scope?: 'jav' | 'cinema'
+  }): string[] {
+    const scope = actor.scope ?? 'jav'
+    const key = resolveActorStorageKey(actor.name, actor.key, scope)
+    const rawList: Array<string | undefined> = []
+
+    if (scope === 'cinema') {
+      rawList.push(ctx.customAvatarUrls.value[key], actor.avatarUrl)
+    }
+    else {
+      rawList.push(
+        ctx.customAvatarUrls.value[key],
+        ctx.actorAvatars.value[actor.name],
+        key ? ctx.actorAvatars.value[key] : undefined,
+      )
+      for (const alias of actor.aliases ?? []) {
+        rawList.push(ctx.actorAvatars.value[alias])
+        const aliasKey = normalizeActressName(alias)
+        if (aliasKey)
+          rawList.push(ctx.actorAvatars.value[aliasKey])
+      }
+      rawList.push(actor.avatarUrl)
+    }
+
+    const seen = new Set<string>()
+    const result: string[] = []
+    for (const raw of rawList) {
+      const trimmed = raw?.trim()
+      if (!trimmed || seen.has(trimmed))
+        continue
+      seen.add(trimmed)
+      const proxied = proxiedAvatarUrls.get(trimmed)
+      if (proxied && !seen.has(proxied)) {
+        seen.add(proxied)
+        result.push(proxied)
+      }
+      result.push(trimmed)
+    }
+    return result
+  }
+
   function getActorAvatarUrl(actor: {
     key?: string
     name: string
@@ -369,25 +483,64 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     avatarUrl?: string
     scope?: 'jav' | 'cinema'
   }): string {
+    return getActorAvatarCandidates(actor)[0] || ''
+  }
+
+  async function proxyFailedActorAvatar(
+    actor: {
+      key?: string
+      name: string
+      scope?: 'jav' | 'cinema'
+    },
+    failedUrl: string,
+  ): Promise<string | null> {
+    const targetUrl = failedUrl.trim()
+    if (!targetUrl || targetUrl.startsWith('blob:') || targetUrl.startsWith('data:'))
+      return null
+
     const scope = actor.scope ?? 'jav'
     const key = resolveActorStorageKey(actor.name, actor.key, scope)
-    if (scope === 'cinema')
-      return ctx.customAvatarUrls.value[key] || actor.avatarUrl || ''
-    if (ctx.customAvatarUrls.value[key])
-      return ctx.customAvatarUrls.value[key]!
-    if (ctx.actorAvatars.value[actor.name])
-      return ctx.actorAvatars.value[actor.name]!
-    if (key && ctx.actorAvatars.value[key])
-      return ctx.actorAvatars.value[key]!
-    for (const alias of actor.aliases ?? []) {
-      const direct = ctx.actorAvatars.value[alias]
-      if (direct)
-        return direct
-      const aliasKey = normalizeActressName(alias)
-      if (aliasKey && ctx.actorAvatars.value[aliasKey])
-        return ctx.actorAvatars.value[aliasKey]!
+    const cached = proxiedAvatarUrls.get(targetUrl)
+    if (cached) {
+      if (scope === 'jav') {
+        ctx.actorAvatars.value = {
+          ...ctx.actorAvatars.value,
+          [actor.name]: cached,
+          ...(key ? { [key]: cached } : {}),
+        }
+      }
+      return cached
     }
-    return actor.avatarUrl || ''
+
+    if (proxiedAttemptedUrls.has(targetUrl) || proxyingAvatarUrls.has(targetUrl))
+      return null
+
+    proxyingAvatarUrls.add(targetUrl)
+    proxiedAttemptedUrls.add(targetUrl)
+    await acquireAvatarProxySlot()
+    try {
+      const blob = await fetchCandidateBlob({
+        url: targetUrl,
+        referer: inferAvatarReferer(targetUrl),
+      })
+      const blobUrl = URL.createObjectURL(blob)
+      proxiedAvatarUrls.set(targetUrl, blobUrl)
+      if (scope === 'jav') {
+        ctx.actorAvatars.value = {
+          ...ctx.actorAvatars.value,
+          [actor.name]: blobUrl,
+          ...(key ? { [key]: blobUrl } : {}),
+        }
+      }
+      return blobUrl
+    }
+    catch {
+      return null
+    }
+    finally {
+      proxyingAvatarUrls.delete(targetUrl)
+      releaseAvatarProxySlot()
+    }
   }
 
   function openCoverPicker(mediaKey: string) {
@@ -656,7 +809,9 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     setMediaNote,
     syncMediaNoteFromDrive,
     resolveActorStorageKey,
+    getActorAvatarCandidates,
     getActorAvatarUrl,
+    proxyFailedActorAvatar,
     setActorAvatarFallback,
     openCoverPicker,
     openAvatarPicker,

@@ -267,4 +267,21 @@ describe('buildLibraryBreadcrumbs', () => {
       },
     ])
   })
+
+  it('builds breadcrumb for custom playlist view', () => {
+    expect(buildLibraryBreadcrumbs({
+      routeName: 'library',
+      view: 'playlist:pl_1',
+      playlistName: '周末待看',
+      count: 6,
+    })).toEqual([
+      { key: 'root', label: '番号影视', current: false, target: { kind: 'root' } },
+      {
+        key: 'view:playlist:pl_1',
+        label: '片单：周末待看',
+        current: true,
+        count: 6,
+      },
+    ])
+  })
 })

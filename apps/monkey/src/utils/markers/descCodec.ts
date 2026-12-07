@@ -18,9 +18,11 @@ function sanitizeLabel(label?: string): string {
 }
 
 function serializeMarkerLine(marker: Marker): string {
-  const time = Number(marker.time.toFixed(2))
+  const start = Number(marker.time.toFixed(2))
+  const hasEnd = typeof marker.endTime === 'number' && Number.isFinite(marker.endTime) && marker.endTime > marker.time
+  const rangePart = hasEnd ? `${start}-${Number(marker.endTime!.toFixed(2))}` : `${start}`
   const label = sanitizeLabel(marker.label)
-  return label ? `${time}|${label}` : `${time}`
+  return label ? `${rangePart}|${label}` : rangePart
 }
 
 function buildMarkerId(pickCode: string, time: number, index: number): string {
@@ -47,14 +49,29 @@ export function decodeMarkersFromDesc(desc: string, meta: CreateDocMeta, now = D
   const markers: Marker[] = []
   lines.forEach((line, index) => {
     const sepIndex = line.indexOf('|')
-    const rawTime = sepIndex >= 0 ? line.slice(0, sepIndex) : line
+    const rawTime = sepIndex >= 0 ? line.slice(0, sepIndex).trim() : line.trim()
     const rawLabel = sepIndex >= 0 ? line.slice(sepIndex + 1).trim() : ''
-    const time = Number(rawTime)
+    const dashIdx = rawTime.indexOf('-', 1)
+    let time = Number.NaN
+    let endTime: number | undefined
+    if (dashIdx > 0) {
+      const startCandidate = Number(rawTime.slice(0, dashIdx))
+      const endCandidate = Number(rawTime.slice(dashIdx + 1))
+      if (Number.isFinite(startCandidate) && startCandidate >= 0) {
+        time = startCandidate
+        if (Number.isFinite(endCandidate) && endCandidate > startCandidate)
+          endTime = endCandidate
+      }
+    }
+    else {
+      time = Number(rawTime)
+    }
     if (!Number.isFinite(time) || time < 0)
       return
     markers.push({
       id: buildMarkerId(meta.pickCode, time, index),
       time,
+      ...(endTime !== undefined ? { endTime } : {}),
       label: rawLabel,
       createdAt: now,
       updatedAt: now,
@@ -136,16 +153,37 @@ export async function syncMarkersFromFileDesc(
       return remoteDoc
     }
 
-    /** 按时间去重合并：保留本地已有时间点，补充云端新增的时间点，并顺手补写云端缺失点 */
+    /** 按时间去重合并：保留本地已有时间点，补充云端新增的时间点，并顺手补齐云端携带的出入点与补写云端缺失点 */
     const localTimes = new Set(
       visibleMarkers(localDoc).map(marker => Math.round(marker.time * 10)),
     )
+    const remoteByTime = new Map(
+      remoteDoc.markers.map(marker => [Math.round(marker.time * 10), marker] as const),
+    )
+    let patchedEndCount = 0
+    const patchedLocalMarkers = localDoc.markers.map((marker) => {
+      if (marker.deleted || (marker.endTime !== undefined && marker.endTime > marker.time))
+        return marker
+      const remoteMatch = remoteByTime.get(Math.round(marker.time * 10))
+      if (remoteMatch?.endTime !== undefined && remoteMatch.endTime > marker.time) {
+        patchedEndCount += 1
+        return {
+          ...marker,
+          endTime: remoteMatch.endTime,
+          updatedAt: Math.max(marker.updatedAt, remoteMatch.updatedAt),
+        }
+      }
+      return marker
+    })
+    const baseLocalDoc = patchedEndCount > 0
+      ? { ...localDoc, markers: patchedLocalMarkers, updatedAt: Date.now() }
+      : localDoc
     const missingRemote = remoteDoc.markers.filter(
       marker => !localTimes.has(Math.round(marker.time * 10)),
     )
     const finalDoc = missingRemote.length > 0
-      ? (mergeDocs(localDoc, { ...remoteDoc, markers: missingRemote }) ?? localDoc)
-      : localDoc
+      ? (mergeDocs(baseLocalDoc, { ...remoteDoc, markers: missingRemote }) ?? baseLocalDoc)
+      : baseLocalDoc
 
     if (finalDoc !== localDoc)
       await markerStore.saveDoc(finalDoc)

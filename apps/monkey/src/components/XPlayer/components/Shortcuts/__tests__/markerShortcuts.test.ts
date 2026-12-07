@@ -19,9 +19,14 @@ describe('shortcuts 默认按键互斥性校验', () => {
     }
 
     expect(seen.size).toBeGreaterThan(0)
-    // 确认打点三个快捷键正确设置且唯一
+    // 确认打点四个快捷键正确设置且唯一，无只播片段快捷键
     expect(seen.get('b')).toBe('addMarker')
+    expect(seen.get('n')).toBe('setMarkerOut')
     expect(seen.get(',')).toBe('prevMarker')
     expect(seen.get('.')).toBe('nextMarker')
+    expect(seen.has('i')).toBe(false)
+    expect(seen.has('o')).toBe(false)
+    expect('setMarkerIn' in DEFAULT_ACTION_KEY_BINDINGS).toBe(false)
+    expect('toggleMarkerSegmentMode' in DEFAULT_ACTION_KEY_BINDINGS).toBe(false)
   })
 })

@@ -33,10 +33,28 @@
       class="flex min-h-[50vh] flex-col items-center justify-center gap-3"
     >
       <Empty
-        :description="store.filter.view === 'cinema' && store.cinemaCount === 0 ? '尚未配置院线影视目录' : emptyDescription"
+        :description="isEmptyPlaylistView ? '该片单暂无作品，可在海报墙右键卡片、开启批量操作或在详情页将影片加入片单' : (store.filter.view === 'cinema' && store.cinemaCount === 0 ? '尚未配置院线影视目录' : emptyDescription)"
         size="lg"
       />
-      <div v-if="store.filter.view === 'cinema' && store.cinemaCount === 0" class="flex flex-wrap items-center justify-center gap-2">
+      <div v-if="isEmptyPlaylistView && activePlaylist" class="flex flex-wrap items-center justify-center gap-2">
+        <Button
+          variant="soft"
+          size="sm"
+          class="rounded-full"
+          @click="store.openEditPlaylistDialog(activePlaylist.id)"
+        >
+          编辑片单
+        </Button>
+        <Button
+          color="primary"
+          size="sm"
+          class="rounded-full"
+          @click="store.setView('all')"
+        >
+          浏览全部作品
+        </Button>
+      </div>
+      <div v-else-if="store.filter.view === 'cinema' && store.cinemaCount === 0" class="flex flex-wrap items-center justify-center gap-2">
         <Button
           color="primary"
           size="sm"
@@ -135,6 +153,7 @@
               :selectable="store.wallSelectionMode"
               :selected="selectedMediaKeys.has(entry.mediaKey)"
               @toggle-select="toggleSelect(entry.mediaKey)"
+              @select-click="handleCardSelectClick(entry.mediaKey, $event)"
               @open-context-menu="openCardContextMenu"
             />
           </div>
@@ -229,6 +248,28 @@
         </Button>
         <span class="h-4 w-px bg-white/10" aria-hidden="true" />
         <Button
+          size="xs"
+          variant="soft"
+          color="primary"
+          class="gap-1 rounded-full"
+          :disabled="selectedEntries.length === 0"
+          @click="openBatchAddToPlaylist"
+        >
+          <Icon :name="I.PLAYLIST" class="text-xs" />
+          <span>加入片单</span>
+        </Button>
+        <Button
+          v-if="activePlaylist"
+          size="xs"
+          variant="soft"
+          class="gap-1 rounded-full"
+          :disabled="selectedEntries.length === 0"
+          @click="handleBatchRemoveFromPlaylist"
+        >
+          <Icon :name="I.BACKSPACE" class="text-xs" />
+          <span>移出此片单</span>
+        </Button>
+        <Button
           v-if="canMergeToCollection"
           size="xs"
           variant="soft"
@@ -269,6 +310,16 @@
         >
           <Icon :name="I.STAR" class="text-xs" />
           <span>批量星标</span>
+        </Button>
+        <Button
+          size="xs"
+          variant="soft"
+          class="gap-1 rounded-full"
+          :disabled="selectedEntries.length === 0"
+          @click="handleBatchMarkNonJunk"
+        >
+          <Icon :name="I.TOAST_SUCCESS" class="text-xs" />
+          <span>标为非垃圾</span>
         </Button>
         <Button
           size="xs"
@@ -321,11 +372,14 @@ import { computed, h, nextTick, onActivated, onDeactivated, onMounted, onUnmount
 import { useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
+import { syncReactiveSet, useDragMultiSelect } from '@/hooks/useDragMultiSelect'
 import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actionIcon } from '@/utils/action'
+import { folderPathResolver } from '@/utils/driveFolderPath'
 import { errorFeedback } from '@/utils/errorFeedback'
+import { parseCollectionMediaKey } from '@/utils/mediaIndex'
 import MergeCollectionDialog from './MergeCollectionDialog.vue'
 import PosterCard from './PosterCard.vue'
 import {
@@ -360,6 +414,15 @@ const selectedFiles = computed(() =>
 )
 
 const mergeCollectionDialogOpen = shallowRef(false)
+const activePlaylist = computed(() => {
+  if (!store.filter.view.startsWith('playlist:'))
+    return undefined
+  const id = store.filter.view.slice('playlist:'.length)
+  return store.playlists.find(item => item.id === id)
+})
+const isEmptyPlaylistView = computed(() =>
+  Boolean(activePlaylist.value && (store.playlistCounts[activePlaylist.value.id] ?? 0) === 0),
+)
 const mergeCollectionScope = computed<ManualCollectionScope>(() =>
   store.filter.view === 'cinema' ? 'cinema' : 'jav',
 )
@@ -601,13 +664,42 @@ const baseCardMenuGroups = fileActions.buildFileMenuGroups(
       if (mediaKey)
         store.openCoverPicker(mediaKey)
     },
+    onMove: () => {
+      if (activeMenuEntry.value)
+        void fileActions.moveEntries([activeMenuEntry.value])
+    },
   },
 )
 
 const cardMenuGroups = computed<ActionMenuGroup[]>(() => {
   const entry = activeMenuEntry.value
   const currentNote = entry ? store.getMediaNote(entry.mediaKey) : ''
+  const entryPlaylists = entry ? store.getEntryPlaylists(entry.mediaKey) : []
   const [first, ...rest] = baseCardMenuGroups
+  const playlistItems = [
+    {
+      id: 'add-to-playlist',
+      label: entryPlaylists.length > 0 ? `加入 / 管理片单 (${entryPlaylists.length})…` : '加入片单…',
+      leading: actionIcon(I.PLAYLIST),
+      onSelect: () => {
+        if (entry)
+          store.openAddToPlaylistDialog([entry])
+      },
+    },
+    ...(activePlaylist.value
+      ? [{
+          id: 'remove-from-current-playlist',
+          label: '从当前片单移出',
+          leading: actionIcon(I.BACKSPACE),
+          onSelect: () => {
+            if (!entry || !activePlaylist.value)
+              return
+            store.removeEntriesFromPlaylist(activePlaylist.value.id, [entry])
+            toast.success(`已从片单「${activePlaylist.value.name}」移出`)
+          },
+        }]
+      : []),
+  ]
   const noteItem = {
     id: 'edit-media-note',
     label: currentNote ? '编辑片名备注' : '添加片名备注',
@@ -617,7 +709,78 @@ const cardMenuGroups = computed<ActionMenuGroup[]>(() => {
         void editCardMediaNote(entry)
     },
   }
-  return first ? [[...first, noteItem], ...rest] : [[noteItem], ...rest]
+  const parsedCollection = entry ? parseCollectionMediaKey(entry.mediaKey) : null
+  const primaryCid = entry?.files[0]?.cid
+  const nonJunkItems = entry
+    ? (parsedCollection?.kind === 'folder'
+        ? [{
+            id: 'toggle-non-junk-folder-collection',
+            label: store.isDirectNonJunkFolder(parsedCollection.id) ? '取消目录非垃圾标记' : '将此合集目录标为非垃圾',
+            leading: actionIcon(I.FOLDER_OPEN),
+            onSelect: () => {
+              if (store.isDirectNonJunkFolder(parsedCollection.id)) {
+                store.unmarkFoldersAsNonJunk([parsedCollection.id])
+                toast.success('已取消该合集目录的非垃圾标记')
+              }
+              else {
+                const info = folderPathResolver.getCached(parsedCollection.id)
+                store.markFoldersAsNonJunk([{
+                  cid: parsedCollection.id,
+                  name: info?.name || entry.meta?.title,
+                  path: info?.fullPath,
+                }])
+                toast.success('已将该合集目录标为非垃圾（含子目录）')
+              }
+            },
+          }]
+        : [
+            {
+              id: 'toggle-non-junk-files',
+              label: entry.files.every(file => store.isNonJunkFile(file.fid)) ? '取消非垃圾视频标记' : '标记为非垃圾视频',
+              leading: actionIcon(I.TOAST_SUCCESS),
+              onSelect: () => {
+                const allMarked = entry.files.every(file => store.isNonJunkFile(file.fid))
+                if (allMarked) {
+                  store.unmarkFilesAsNonJunk(entry.files.map(file => file.fid))
+                  toast.success('已取消非垃圾视频标记')
+                }
+                else {
+                  store.markFilesAsNonJunk(entry.files.map(file => ({
+                    fid: file.fid,
+                    cid: file.cid,
+                    name: file.name,
+                  })))
+                  toast.success('已标记为非垃圾视频，后续筛选不再列为垃圾')
+                }
+              },
+            },
+            ...(primaryCid && primaryCid !== '0'
+              ? [{
+                  id: 'toggle-non-junk-parent-folder',
+                  label: store.isDirectNonJunkFolder(primaryCid) ? '取消所在目录非垃圾标记' : '将所在目录标为非垃圾',
+                  leading: actionIcon(I.FOLDER_OPEN),
+                  onSelect: () => {
+                    if (store.isDirectNonJunkFolder(primaryCid)) {
+                      store.unmarkFoldersAsNonJunk([primaryCid])
+                      toast.success('已取消所在目录的非垃圾标记')
+                    }
+                    else {
+                      const info = folderPathResolver.getCached(primaryCid)
+                      store.markFoldersAsNonJunk([{
+                        cid: primaryCid,
+                        name: info?.name,
+                        path: info?.fullPath,
+                      }])
+                      toast.success('已将所在目录标为非垃圾（含子目录）')
+                    }
+                  },
+                }]
+              : []),
+          ])
+    : []
+  return first
+    ? [[...first, ...playlistItems, noteItem, ...nonJunkItems], ...rest]
+    : [[...playlistItems, noteItem, ...nonJunkItems], ...rest]
 })
 
 function openCardContextMenu(event: MouseEvent, entry: LibraryEntry) {
@@ -653,11 +816,36 @@ function handleMobilePageChange(event: Event) {
   handlePageChange(value)
 }
 
+let enteredViaDrag = false
+
+const dragSelect = useDragMultiSelect({
+  container: () => virtualContainerRef.value,
+  orderedKeys: () => pagedEntries.value.map(entry => entry.mediaKey),
+  getSelectedKeys: () => selectedMediaKeys,
+  setSelectedKeys: next => syncReactiveSet(selectedMediaKeys, next),
+  onDragStart: () => {
+    enteredViaDrag = !store.wallSelectionMode
+    if (!store.wallSelectionMode)
+      store.setWallSelectionMode(true)
+  },
+  onDragEnd: ({ totalSelected }) => {
+    if (enteredViaDrag && totalSelected === 0)
+      store.setWallSelectionMode(false)
+    enteredViaDrag = false
+  },
+})
+
 function toggleSelect(mediaKey: string) {
   if (selectedMediaKeys.has(mediaKey))
     selectedMediaKeys.delete(mediaKey)
   else
     selectedMediaKeys.add(mediaKey)
+}
+
+function handleCardSelectClick(mediaKey: string, event: MouseEvent) {
+  if (!store.wallSelectionMode)
+    store.setWallSelectionMode(true)
+  dragSelect.selectItemClick(mediaKey, event)
 }
 
 function selectCurrentPage() {
@@ -667,15 +855,32 @@ function selectCurrentPage() {
 
 function clearSelection() {
   selectedMediaKeys.clear()
+  dragSelect.resetAnchor()
 }
 
 function exitSelectionMode() {
   store.setWallSelectionMode(false)
   selectedMediaKeys.clear()
+  dragSelect.resetAnchor()
+}
+
+function openBatchAddToPlaylist() {
+  if (selectedEntries.value.length === 0)
+    return
+  store.openAddToPlaylistDialog(selectedEntries.value)
+}
+
+function handleBatchRemoveFromPlaylist() {
+  if (!activePlaylist.value || selectedEntries.value.length === 0)
+    return
+  const removed = store.removeEntriesFromPlaylist(activePlaylist.value.id, selectedEntries.value)
+  if (removed > 0)
+    toast.success(`已从片单「${activePlaylist.value.name}」移出 ${removed} 部作品`)
+  exitSelectionMode()
 }
 
 async function handleBatchMove() {
-  const moved = await fileActions.moveFilesBatch(selectedFiles.value)
+  const moved = await fileActions.moveEntries(selectedEntries.value)
   if (moved)
     exitSelectionMode()
 }
@@ -690,6 +895,32 @@ async function handleBatchStar() {
     exitSelectionMode()
 }
 
+function handleBatchMarkNonJunk() {
+  if (selectedEntries.value.length === 0)
+    return
+  const folderTargets: Array<{ cid: string, name?: string, path?: string }> = []
+  const fileTargets: Array<{ fid: string, cid?: string, name?: string }> = []
+  for (const entry of selectedEntries.value) {
+    const parsed = parseCollectionMediaKey(entry.mediaKey)
+    if (parsed?.kind === 'folder') {
+      const info = folderPathResolver.getCached(parsed.id)
+      folderTargets.push({
+        cid: parsed.id,
+        name: info?.name || entry.meta?.title,
+        path: info?.fullPath,
+      })
+    }
+    for (const file of entry.files)
+      fileTargets.push({ fid: file.fid, cid: file.cid, name: file.name })
+  }
+  if (folderTargets.length > 0)
+    store.markFoldersAsNonJunk(folderTargets)
+  if (fileTargets.length > 0)
+    store.markFilesAsNonJunk(fileTargets)
+  toast.success(`已将所选 ${selectedEntries.value.length} 部作品标记为非垃圾`)
+  exitSelectionMode()
+}
+
 async function handleBatchDelete() {
   const deleted = await fileActions.deleteFilesBatch(selectedFiles.value)
   if (deleted)
@@ -697,8 +928,10 @@ async function handleBatchDelete() {
 }
 
 watch(() => store.wallSelectionMode, (active) => {
-  if (!active)
+  if (!active) {
     selectedMediaKeys.clear()
+    dragSelect.resetAnchor()
+  }
 })
 
 watch(() => store.filter.view, () => {
@@ -752,4 +985,14 @@ onUnmounted(() => {
 
 useResizeObserver(trackRef, updateMetrics)
 useEventListener(window, 'resize', updateMetrics)
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (event.key !== 'Escape' || !store.wallSelectionMode)
+    return
+  if (cardMenuOpen.value || mergeCollectionDialogOpen.value || store.playerOverlayPickCode)
+    return
+  if (document.querySelector('dialog[open], [role="dialog"]'))
+    return
+  event.preventDefault()
+  exitSelectionMode()
+})
 </script>

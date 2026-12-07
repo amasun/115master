@@ -1,0 +1,130 @@
+import type { LibraryEntry, LibraryFileItem } from '@/utils/mediaIndex/types'
+import { describe, expect, it } from 'vitest'
+import { buildEntrySubfolderName, planEntriesMove, sanitizeFolderName } from '../moveEntriesPlan'
+
+function makeFile(fid: string, name: string): LibraryFileItem {
+  return {
+    fid,
+    cid: 'src-dir',
+    pickCode: `pc-${fid}`,
+    name,
+    size: 1024,
+    duration: 1800,
+    mtime: 1000,
+  }
+}
+
+function makeEntry(overrides: Partial<LibraryEntry>): LibraryEntry {
+  return {
+    mediaKey: 'jav:SSIS001',
+    kind: 'jav',
+    meta: null,
+    files: [makeFile('f1', 'SSIS-001.mp4')],
+    latestMtime: 1000,
+    markerCount: 0,
+    totalSize: 1024,
+    maxDuration: 1800,
+    starred: false,
+    driveLabels: [],
+    ...overrides,
+  }
+}
+
+describe('moveEntriesPlan', () => {
+  it('清洗文件夹名称中的非法字符并截断过长名称', () => {
+    expect(sanitizeFolderName('  ..A/B\\C:D*E?F"G<H>I|J..  ')).toBe('A B C D E F G H I J')
+    expect(sanitizeFolderName('x'.repeat(120)).length).toBe(80)
+  })
+
+  it('为 JAV、院线影视与合集生成合理且去重的子文件夹名称', () => {
+    const javEntry = makeEntry({
+      mediaKey: 'jav:SSIS001',
+      kind: 'jav',
+      externalId: 'SSIS-001',
+      files: [makeFile('j1', 'SSIS-001-cd1.mp4'), makeFile('j2', 'SSIS-001-cd2.mp4')],
+      meta: {
+        mediaKey: 'jav:SSIS001',
+        kind: 'jav',
+        externalId: 'SSIS-001',
+        title: '新作测试/标题:第一弹',
+        directors: [],
+        actors: [],
+        genres: [],
+        source: 'javbus',
+        updatedAt: 1,
+      },
+    })
+    expect(buildEntrySubfolderName(javEntry)).toBe('SSIS-001 新作测试 标题 第一弹')
+
+    const tvEntry = makeEntry({
+      mediaKey: 'tv:test:2024',
+      kind: 'tv',
+      files: [makeFile('t1', 'Test.S01E01.mp4'), makeFile('t2', 'Test.S01E02.mp4')],
+      meta: {
+        mediaKey: 'tv:test:2024',
+        kind: 'tv',
+        externalId: 'tmdb:tv:1',
+        title: '三体',
+        year: 2024,
+        directors: [],
+        actors: [],
+        genres: [],
+        source: 'tmdb',
+        updatedAt: 1,
+      },
+    })
+    expect(buildEntrySubfolderName(tvEntry)).toBe('三体 (2024)')
+  })
+
+  it('单文件直接移入目标目录，多文件自动分入独立子文件夹并处理同批重名', () => {
+    const single = makeEntry({
+      mediaKey: 'jav:ABP001',
+      externalId: 'ABP-001',
+      files: [makeFile('s1', 'ABP-001.mp4')],
+    })
+    const multiA = makeEntry({
+      mediaKey: 'collection:manual:a',
+      kind: 'collection',
+      files: [makeFile('a1', 'a1.mp4'), makeFile('a2', 'a2.mp4')],
+      meta: {
+        mediaKey: 'collection:manual:a',
+        kind: 'collection',
+        externalId: 'col-a',
+        title: '精选合集',
+        directors: [],
+        actors: [],
+        genres: [],
+        source: 'manual',
+        updatedAt: 1,
+      },
+    })
+    const multiB = makeEntry({
+      mediaKey: 'collection:manual:b',
+      kind: 'collection',
+      files: [makeFile('b1', 'b1.mp4'), makeFile('b2', 'b2.mp4')],
+      meta: {
+        mediaKey: 'collection:manual:b',
+        kind: 'collection',
+        externalId: 'col-b',
+        title: '精选合集',
+        directors: [],
+        actors: [],
+        genres: [],
+        source: 'manual',
+        updatedAt: 1,
+      },
+    })
+
+    const plan = planEntriesMove([single, multiA, multiB])
+    expect(plan.totalEntries).toBe(3)
+    expect(plan.totalFiles).toBe(5)
+    expect(plan.directFiles.map(f => f.fid)).toEqual(['s1'])
+    expect(plan.subfolderGroups.map(g => ({
+      folderName: g.folderName,
+      fids: g.files.map(f => f.fid),
+    }))).toEqual([
+      { folderName: '精选合集', fids: ['a1', 'a2'] },
+      { folderName: '精选合集 (2)', fids: ['b1', 'b2'] },
+    ])
+  })
+})

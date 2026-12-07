@@ -220,14 +220,27 @@
       v-if="dedupeMode && entry.files.length > 1"
       class="bg-base-200/55 border-base-content/8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs"
     >
-      <label class="text-base-content/80 flex cursor-pointer items-center gap-2">
-        <input
-          v-model="dedupeDeleteEmptyParent"
-          type="checkbox"
-          class="checkbox checkbox-xs"
+      <div class="flex flex-wrap items-center gap-4">
+        <label class="text-base-content/80 flex cursor-pointer items-center gap-2">
+          <input
+            v-model="dedupeDeleteEmptyParent"
+            type="checkbox"
+            class="checkbox checkbox-xs"
+          >
+          <span>同时安全删除空/独立父目录（仅在目录无其他作品与子目录时生效）</span>
+        </label>
+        <label
+          class="text-base-content/80 flex cursor-pointer items-center gap-2"
+          title="开启后智能推荐优先保留最新入库版本（高于 LTX / 清晰度 / 体积，仅次于星标与打点）"
         >
-        <span>同时安全删除空/独立父目录（仅在目录无其他作品与子目录时生效）</span>
-      </label>
+          <input
+            v-model="store.dedupePreferNewest"
+            type="checkbox"
+            class="checkbox checkbox-xs"
+          >
+          <span>优先保留最新</span>
+        </label>
+      </div>
 
       <div class="flex items-center gap-2">
         <span class="text-base-content/60 tabular-nums">
@@ -330,7 +343,7 @@ const dedupeScoredFiles = computed(() => {
     if (count > 0)
       markerMap.set(f.pickCode, count)
   }
-  return scoreEntryFilesForDedupe(files, markerMap)
+  return scoreEntryFilesForDedupe(files, markerMap, { preferNewest: store.dedupePreferNewest })
 })
 
 const dedupeScoreByFid = computed(() => {
@@ -398,6 +411,13 @@ const isDetailMultiPart = computed(() => {
   return files.length > 1
     && !hasUniformSha1(files)
     && isSuspectedMultiPartGroup(files.map(f => f.name))
+})
+
+watch(() => store.dedupePreferNewest, () => {
+  if (!dedupeMode.value || isDetailMultiPart.value || isEpisodeEntry.value)
+    return
+  const recommended = dedupeScoredFiles.value.find(item => item.recommendedKeep)?.file ?? props.entry.files[0]
+  keepFileFids.value = recommended ? new Set([recommended.fid]) : new Set()
 })
 
 const detailFilesToDelete = computed(() =>
@@ -551,20 +571,68 @@ const baseFileMenuGroups = fileActions.buildFileMenuGroups(
 )
 
 const fileMenuGroups = computed(() => {
-  if (!props.canRemoveFromCollection)
-    return baseFileMenuGroups
   const target = fileMenuTarget.value
+  const nonJunkItems = target
+    ? [
+        {
+          id: 'toggle-non-junk-file',
+          label: store.isNonJunkFile(target.fid) ? '取消非垃圾视频标记' : '标记为非垃圾视频',
+          leading: actionIcon(I.TOAST_SUCCESS),
+          onSelect: () => {
+            if (store.isNonJunkFile(target.fid)) {
+              store.unmarkFilesAsNonJunk([target.fid])
+              toast.success('已取消非垃圾视频标记')
+            }
+            else {
+              store.markFilesAsNonJunk([{ fid: target.fid, cid: target.cid, name: target.name }])
+              toast.success('已标记为非垃圾视频，后续筛选将不再列为垃圾')
+            }
+          },
+        },
+        ...(target.cid && target.cid !== '0'
+          ? [{
+              id: 'toggle-non-junk-folder',
+              label: store.isDirectNonJunkFolder(target.cid) ? '取消所在目录非垃圾标记' : '将所在目录标为非垃圾',
+              leading: actionIcon(I.FOLDER_OPEN),
+              onSelect: () => {
+                if (store.isDirectNonJunkFolder(target.cid)) {
+                  store.unmarkFoldersAsNonJunk([target.cid])
+                  toast.success('已取消所在目录的非垃圾标记')
+                }
+                else {
+                  const info = folderPaths.getInfo(target.cid)
+                  store.markFoldersAsNonJunk([{
+                    cid: target.cid,
+                    name: info?.name,
+                    path: info?.fullPath,
+                  }])
+                  toast.success('已将所在目录标为非垃圾，目录下所有视频后续不再列为垃圾')
+                }
+              },
+            }]
+          : []),
+      ]
+    : []
+
   const [first, ...rest] = baseFileMenuGroups
-  const removeItem = {
-    id: 'remove-from-collection',
-    label: '移出此合集',
-    leading: actionIcon(I.CLOSE),
-    onSelect: () => {
-      if (target)
-        emit('removeFromCollection', target)
-    },
-  }
-  return first ? [[...first, removeItem], ...rest] : [[removeItem], ...rest]
+  const extraItems = [
+    ...(props.canRemoveFromCollection
+      ? [{
+          id: 'remove-from-collection',
+          label: '移出此合集',
+          leading: actionIcon(I.CLOSE),
+          onSelect: () => {
+            if (target)
+              emit('removeFromCollection', target)
+          },
+        }]
+      : []),
+    ...nonJunkItems,
+  ]
+
+  if (extraItems.length === 0)
+    return baseFileMenuGroups
+  return first ? [[...first, ...extraItems], ...rest] : [extraItems, ...rest]
 })
 
 function openFileMenu(event: MouseEvent, file: LibraryFileItem) {

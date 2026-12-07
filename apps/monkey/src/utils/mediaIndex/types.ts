@@ -40,6 +40,22 @@ export interface ManualCollection {
   updatedAt: number
 }
 
+export interface MediaPlaylistItem {
+  mediaKey: string
+  /** 冗余记录源文件 fid，用于作品刮削/改绑番号导致 mediaKey 变化后自动回退定位 */
+  fids?: string[]
+  addedAt: number
+}
+
+export interface MediaPlaylist {
+  id: string
+  name: string
+  description?: string
+  items: MediaPlaylistItem[]
+  createdAt: number
+  updatedAt: number
+}
+
 export interface CollectionCustomMeta {
   cid: string
   title?: string
@@ -49,9 +65,9 @@ export interface CollectionCustomMeta {
   updatedAt: number
 }
 
-export type LibraryView = 'all' | 'cinema' | 'starred' | 'marked' | `section:${string}`
+export type LibraryView = 'all' | 'cinema' | 'starred' | 'marked' | `section:${string}` | `playlist:${string}`
 
-export type LibrarySortBy = 'mtime' | 'releaseDate' | 'rating' | 'duration' | 'size' | 'title'
+export type LibrarySortBy = 'mtime' | 'releaseDate' | 'rating' | 'duration' | 'size' | 'title' | 'playlistOrder'
 
 export type LibraryScrapeFilter = 'all' | 'scraped' | 'unscraped'
 

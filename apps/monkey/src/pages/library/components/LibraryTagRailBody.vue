@@ -332,7 +332,7 @@
     </div>
 
     <!-- 管理模式列表（支持单条编辑/删除及勾选批量删除） -->
-    <div v-else class="min-h-0 flex-1 overflow-y-auto px-2 py-2" :class="[...scrollbar()]">
+    <div v-else ref="manageListRef" class="relative min-h-0 flex-1 overflow-y-auto px-2 py-2" :class="[...scrollbar()]">
       <div
         v-if="tagStore.error && allItems.length === 0"
         class="flex flex-col items-center justify-center gap-2 px-3 py-10 text-center"
@@ -364,6 +364,7 @@
         <li
           v-for="item in visibleItems"
           :key="item.id"
+          :data-drag-select-key="item.fromDrive ? item.id : undefined"
           class="group hover:bg-base-content/5 flex h-9 items-center justify-between gap-1.5 rounded-xl px-2 transition-colors"
           :class="selectedTagIds.has(item.id) ? 'bg-primary/10' : ''"
         >
@@ -373,7 +374,7 @@
               type="checkbox"
               class="checkbox checkbox-xs checkbox-primary shrink-0"
               :checked="selectedTagIds.has(item.id)"
-              @change="toggleSelectTag(item.id)"
+              @click="handleTagCheckboxClick(item.id, $event)"
             >
             <span
               class="size-2.5 shrink-0 rounded-full"
@@ -452,6 +453,7 @@ import { computed, h, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
+import { useDragMultiSelect } from '@/hooks/useDragMultiSelect'
 import { I, Icon } from '@/icons'
 import TagFormContent from '@/pages/tags/TagFormContent'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
@@ -485,6 +487,7 @@ const dialog = useAppDialog()
 const toast = useToast()
 
 const managing = ref(false)
+const manageListRef = ref<HTMLElement>()
 const activeTab = useStorage<TagRailTab>('115Master_library_tag_rail_tab', 'all')
 const searchKeyword = ref('')
 const onlyWithWorks = ref(false)
@@ -542,19 +545,29 @@ const allVisibleSelected = computed(() =>
   && manageableVisibleIds.value.every(id => selectedTagIds.value.has(id)),
 )
 
+const tagDragSelect = useDragMultiSelect({
+  container: () => manageListRef.value,
+  enabled: () => managing.value,
+  orderedKeys: () => manageableVisibleIds.value,
+  getSelectedKeys: () => selectedTagIds.value,
+  setSelectedKeys: (next) => {
+    selectedTagIds.value = new Set(next)
+  },
+})
+
 function toggleManaging() {
   managing.value = !managing.value
-  if (!managing.value)
+  if (!managing.value) {
     selectedTagIds.value = new Set()
+    tagDragSelect.resetAnchor()
+  }
 }
 
-function toggleSelectTag(id: string) {
-  const next = new Set(selectedTagIds.value)
-  if (next.has(id))
-    next.delete(id)
-  else
-    next.add(id)
-  selectedTagIds.value = next
+function handleTagCheckboxClick(id: string, event: MouseEvent) {
+  const checked = tagDragSelect.selectItemClick(id, event)
+  const input = event.currentTarget as HTMLInputElement | null
+  if (input)
+    input.checked = checked
 }
 
 function toggleSelectAllVisible() {

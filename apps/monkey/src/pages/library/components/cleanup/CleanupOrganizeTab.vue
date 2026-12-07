@@ -23,7 +23,7 @@
             2. 开启批量操作
           </div>
           <p class="mt-1.5 text-xs leading-relaxed text-[#A1A1AA]">
-            点击顶部栏右侧的「批量操作」按钮进入批量操作模式，点击作品卡片勾选要处理的作品，底部操作栏支持「全选当前页」或「取消全选」。
+            直接在海报墙上按住鼠标滑动框选（或按住 <kbd class="kbd kbd-xs">Shift</kbd> 拖动多段加选），也可点击顶部栏右侧「批量操作」进入多选，支持 <kbd class="kbd kbd-xs">Shift</kbd> + 点击连续范围选片或「全选当前页」。
           </p>
         </div>
 

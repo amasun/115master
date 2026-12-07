@@ -77,6 +77,7 @@
             :pick-code="store.playerOverlayPickCode"
             :overlay="true"
             :start-time="store.playerOverlayStartTime ?? undefined"
+            :markers-only="store.playerOverlayMarkersOnly"
             @close="store.closePlayerOverlay()"
             @select-pick-code="code => store.openPlayerOverlay(code, undefined, { forceOverlay: true })"
           />

@@ -68,6 +68,7 @@ export type { CreateManualCollectionInput, ParsedCollectionMediaKey } from './co
 export {
   analyzeDuplicateGroups,
   analyzeDuplicateGroupsAsync,
+  applyDedupeKeepStrategy,
   dedupeEntryDisplayTags,
   detectEntryUncensoredKind,
   detectFileUncensoredKind,
@@ -85,6 +86,7 @@ export {
   selectSmartRedundantFids,
 } from './deduplicator'
 export type {
+  DedupeKeepOptions,
   DuplicateFileCandidate,
   DuplicateGroup,
   DuplicateKind,
@@ -163,12 +165,56 @@ export {
   searchAvatarCandidatesByKeyword,
   validateUploadImageFile,
 } from './mediaPicker'
-export type { ImageCandidateItem } from './mediaPicker'
+export type {
+  ImageCandidateItem,
+} from './mediaPicker'
 export {
   installNativeDeleteCapture,
   NATIVE_DELETE_SYNC_STORAGE_KEY,
   removeFidsFromVideoIndex,
 } from './nativeDeleteSync'
+export {
+  clearNonJunkFiles,
+  clearNonJunkFolders,
+  createEmptyNonJunkWhitelist,
+  mergeNonJunkWhitelists,
+  NON_JUNK_WHITELIST_STORAGE_KEY,
+  removeNonJunkFiles,
+  removeNonJunkFolders,
+  replaceNonJunkFolders,
+  resolveEffectiveNonJunkCids,
+  sanitizeNonJunkWhitelist,
+  upsertNonJunkFiles,
+  upsertNonJunkFolders,
+} from './nonJunkStore'
+export type {
+  NonJunkFileRecord,
+  NonJunkFolderPathHint,
+  NonJunkFolderRecord,
+  NonJunkWhitelistState,
+} from './nonJunkStore'
+export {
+  addEntriesToMediaPlaylist,
+  applyBatchPlaylistSelection,
+  buildPlaylistMembershipIndex,
+  clearMediaPlaylistItemsRecord,
+  createMediaPlaylistRecord,
+  deleteMediaPlaylistRecord,
+  MAX_PLAYLIST_DESCRIPTION_LENGTH,
+  MAX_PLAYLIST_NAME_LENGTH,
+  MEDIA_PLAYLISTS_STORAGE_KEY,
+  mergeMediaPlaylists,
+  parsePlaylistViewId,
+  removeEntriesFromMediaPlaylist,
+  sanitizeMediaPlaylists,
+  updateMediaPlaylistRecord,
+} from './playlistStore'
+export type {
+  CreateMediaPlaylistInput,
+  PlaylistMembershipIndex,
+  PlaylistSelectionChange,
+  UpdateMediaPlaylistPatch,
+} from './playlistStore'
 export {
   COMPANION_OR_JUNK_EXTENSIONS,
   evaluateParentFolderSafety,
@@ -217,6 +263,8 @@ export type {
   MediaActor,
   MediaCoverCandidate,
   MediaKind,
+  MediaPlaylist,
+  MediaPlaylistItem,
   MediaPreview,
   UncensoredKind,
   UnifiedMediaMeta,

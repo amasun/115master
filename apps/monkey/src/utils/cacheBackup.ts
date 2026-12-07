@@ -16,6 +16,12 @@ import { actorProfileCache } from '@/utils/mediaIndex/actorProfileFetcher'
 import { cinemaCache } from '@/utils/mediaIndex/cinemaScraper'
 import { aggregateLibraryEntries } from '@/utils/mediaIndex/libraryAggregator'
 import {
+  mergeNonJunkWhitelists,
+  NON_JUNK_WHITELIST_STORAGE_KEY,
+  sanitizeNonJunkWhitelist,
+} from '@/utils/mediaIndex/nonJunkStore'
+import { MEDIA_PLAYLISTS_STORAGE_KEY, mergeMediaPlaylists, sanitizeMediaPlaylists } from '@/utils/mediaIndex/playlistStore'
+import {
   customMediaCache,
   posterThumbCache,
   saveCustomAvatar,
@@ -93,6 +99,10 @@ const LIBRARY_PREF_KEYS = [
   '115Master_library_collection_meta_v1',
   '115Master_library_ungrouped_collections_v1',
   '115Master_library_manual_av_bindings_v1',
+  '115Master_library_manual_collections_v1',
+  '115Master_library_actor_merges_v1',
+  NON_JUNK_WHITELIST_STORAGE_KEY,
+  MEDIA_PLAYLISTS_STORAGE_KEY,
 ] as const
 
 const LIBRARY_PREF_KEY_SET = new Set<string>(LIBRARY_PREF_KEYS)
@@ -643,8 +653,33 @@ export async function importCacheBackup(
 
   if (data.libraryPrefs && typeof data.libraryPrefs === 'object' && typeof localStorage !== 'undefined') {
     for (const [key, value] of Object.entries(data.libraryPrefs)) {
-      if (LIBRARY_PREF_KEY_SET.has(key) && typeof value === 'string')
-        localStorage.setItem(key, value)
+      if (!LIBRARY_PREF_KEY_SET.has(key) || typeof value !== 'string')
+        continue
+      if (mode === 'merge' && key === NON_JUNK_WHITELIST_STORAGE_KEY) {
+        try {
+          const localRaw = localStorage.getItem(key)
+          const localState = sanitizeNonJunkWhitelist(localRaw ? JSON.parse(localRaw) : null)
+          const incomingState = sanitizeNonJunkWhitelist(JSON.parse(value))
+          localStorage.setItem(key, JSON.stringify(mergeNonJunkWhitelists(localState, incomingState)))
+        }
+        catch {
+          localStorage.setItem(key, value)
+        }
+        continue
+      }
+      if (mode === 'merge' && key === MEDIA_PLAYLISTS_STORAGE_KEY) {
+        try {
+          const localRaw = localStorage.getItem(key)
+          const localList = localRaw ? sanitizeMediaPlaylists(JSON.parse(localRaw)) : []
+          const incomingList = sanitizeMediaPlaylists(JSON.parse(value))
+          localStorage.setItem(key, JSON.stringify(mergeMediaPlaylists(localList, incomingList)))
+        }
+        catch {
+          localStorage.setItem(key, value)
+        }
+        continue
+      }
+      localStorage.setItem(key, value)
     }
   }
 

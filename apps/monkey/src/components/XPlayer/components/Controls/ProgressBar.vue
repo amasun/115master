@@ -51,11 +51,31 @@
         }"
       />
 
-      <!-- 打点刻度层（在 wrapper 层，避免被 track 的 overflow-hidden 裁切） -->
+      <!-- 打点刻度与区间高亮层（在 wrapper 层，避免被 track 的 overflow-hidden 裁切） -->
       <div
-        v-if="duration > 0 && markerList.length > 0"
+        v-if="duration > 0 && (markerList.length > 0 || (isSegmentOnly && activeSegments.length > 0))"
         :class="styles.markers.layer"
       >
+        <!-- 只播片段模式下的有效播放区间高亮条 -->
+        <template v-if="isSegmentOnly">
+          <div
+            v-for="seg in activeSegments"
+            :key="`seg:${seg.start}:${seg.end}`"
+            data-marker-segment
+            class="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-amber-400/45"
+            :style="getRangeStyle(seg.start, seg.end)"
+          />
+        </template>
+        <!-- 常规模式下的显式出入点区间高亮条 -->
+        <template v-else>
+          <div
+            v-for="marker in rangedMarkers"
+            :key="`range:${marker.id}`"
+            data-marker-range
+            class="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-amber-400/30"
+            :style="getRangeStyle(marker.time, marker.endTime!)"
+          />
+        </template>
         <div
           v-for="marker in markerList"
           :key="marker.id"
@@ -153,6 +173,24 @@ const { progressBar, playerCore, markers } = usePlayerContext()
 
 const duration = computed(() => progressBar.duration.value)
 const markerList = computed(() => markers.list.value)
+const isSegmentOnly = computed(() => Boolean(markers.segmentOnlyMode?.value))
+const activeSegments = computed(() => markers.segments?.value ?? [])
+const rangedMarkers = computed(() =>
+  markerList.value.filter(
+    marker => typeof marker.endTime === 'number' && Number.isFinite(marker.endTime) && marker.endTime > marker.time,
+  ),
+)
+
+function getRangeStyle(start: number, end: number) {
+  if (duration.value <= 0)
+    return { left: '0%', width: '0%' }
+  const left = Math.min(100, Math.max(0, (start / duration.value) * 100))
+  const right = Math.min(100, Math.max(left, (end / duration.value) * 100))
+  return {
+    left: `${left}%`,
+    width: `${Math.max(0.4, right - left)}%`,
+  }
+}
 const hoveredMarkerId = shallowRef<string | null>(null)
 
 const hoveredMarkerLabel = computed(() => {

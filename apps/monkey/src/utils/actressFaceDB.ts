@@ -46,7 +46,7 @@ export class ActressFaceDB {
    * @description 重复调用会返回同一个promise
    */
   async init(): Promise<void> {
-    if (this.isInit) {
+    if (this.isInit && this.initPromise) {
       await this.initPromise
       return
     }
@@ -54,14 +54,29 @@ export class ActressFaceDB {
 
     // eslint-disable-next-line no-async-promise-executor
     const promise = new Promise<ActressFaceDB>(async (resolve) => {
-      const loaded = await this.loadFromCache()
-      if (!loaded && await this.checkUpdate()) {
-        await this.updateDB()
+      try {
+        const loaded = await this.loadFromCache()
+        if (!loaded && await this.checkUpdate())
+          await this.updateDB()
       }
-      resolve(this)
+      catch (error) {
+        this.logger.warn('头像数据库初始化失败，后续将允许重试', error)
+      }
+      finally {
+        if (this.imageMap.size === 0) {
+          this.isInit = false
+          this.initPromise = null
+        }
+        resolve(this)
+      }
     })
     this.initPromise = promise
     await promise
+  }
+
+  /** 检查头像数据库是否已成功加载有效数据 */
+  hasData(): boolean {
+    return this.imageMap.size > 0
   }
 
   /**

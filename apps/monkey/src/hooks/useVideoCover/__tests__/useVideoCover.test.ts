@@ -1,9 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
-import { calculateVideoCoverTimes, getVideoCover, useSmartVideoCover } from '../index'
+import {
+  calculateVideoCoverTimes,
+  getVideoCover,
+  useSmartVideoCover,
+  VIDEO_COVER_MAX_HEIGHT,
+  VIDEO_COVER_MAX_WIDTH,
+  VIDEO_COVER_WEBP_QUALITY,
+} from '../index'
 
 const cacheStore = new Map<string, { value: unknown }>()
 const seekCalls: number[] = []
+const mockFrameSize = { width: 320, height: 180 }
 let blobCounter = 0
 
 vi.mock('@/utils/cache', () => ({
@@ -32,8 +40,8 @@ vi.mock('@/utils/clipper/m3u8Clipper', () => ({
       return {
         frameTime: time,
         videoFrame: {
-          displayWidth: 320,
-          displayHeight: 180,
+          displayWidth: mockFrameSize.width,
+          displayHeight: mockFrameSize.height,
           close: vi.fn(),
         },
       }
@@ -52,6 +60,8 @@ describe('useVideoCover', () => {
     cacheStore.clear()
     seekCalls.length = 0
     blobCounter = 0
+    mockFrameSize.width = 320
+    mockFrameSize.height = 180
     visibilityRef.value = false
 
     vi.stubGlobal('createImageBitmap', vi.fn(async () => ({})))
@@ -139,5 +149,29 @@ describe('useVideoCover', () => {
     // 200 和 500 与 8 张重合会命中缓存，其余 4 帧（300, 400, 600, 700）按 6 张时间点新截
     expect(seekCalls).toEqual([300, 400, 600, 700])
     scope.stop()
+  })
+
+  it('captures segmented screenshots at 480px @ 0.75 WebP quality', async () => {
+    expect(VIDEO_COVER_MAX_WIDTH).toBe(480)
+    expect(VIDEO_COVER_MAX_HEIGHT).toBe(480)
+    expect(VIDEO_COVER_WEBP_QUALITY).toBe(0.75)
+
+    const convertToBlob = vi.fn(async () => new Blob(['frame']))
+    vi.stubGlobal('OffscreenCanvas', class {
+      convertToBlob = convertToBlob
+      getContext() {
+        return { drawImage: vi.fn() }
+      }
+    })
+
+    mockFrameSize.width = 1920
+    mockFrameSize.height = 1080
+    const result = await getVideoCover('sha-hd', 'pick-hd', [120])
+    expect(result[0]?.width).toBe(480)
+    expect(result[0]?.height).toBe(270)
+    expect(convertToBlob).toHaveBeenCalledWith({
+      type: 'image/webp',
+      quality: 0.75,
+    })
   })
 })

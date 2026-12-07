@@ -77,6 +77,7 @@
             :on-ended="handleVideoEnded"
             :markers="DataMarkers.markers.value"
             :marker-storage-mode="DataMarkers.storageMode.value"
+            :initial-segment-only-mode="initialMarkersOnly"
             @play-previous="playPrevious"
             @play-next="playNext"
             @marker-add="DataMarkers.add"
@@ -287,6 +288,7 @@ const props = defineProps<{
   pickCode?: string
   overlay?: boolean
   startTime?: number
+  markersOnly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -369,6 +371,13 @@ const isViewportFill = computed(() => isFullscreen.value || preferences.value.th
 const showMovieInfo = useUserSetting('enablePlayerMovieInfo')
 /** 参数 */
 const route = useRoute()
+const initialMarkersOnly = computed(() => {
+  if (props.markersOnly)
+    return true
+  const raw = route.query.markers_only
+  const flag = Array.isArray(raw) ? raw[0] : raw
+  return flag === '1' || flag === 'true'
+})
 const params = useParamsVideoPage(() => props.pickCode)
 /** 视频源 */
 const DataVideoSources = useDataVideoSources()
@@ -676,9 +685,10 @@ async function changeVideo(item: Share.Entity.FilesItem) {
 
 function openStandalonePlayer() {
   const code = params.pickCode.value
+  const markersOnly = initialMarkersOnly.value
   emit('close')
   if (code) {
-    goToPlayer({ pickCode: code })
+    goToPlayer({ pickCode: code }, false, undefined, { markersOnly })
   }
 }
 
@@ -899,6 +909,8 @@ async function playNext(ctx: PlayerContext) {
 
 /** 处理视频播放结束 */
 async function handleVideoEnded(ctx: PlayerContext) {
+  if (ctx.markers.segmentOnlyMode.value)
+    return
   /** 自动播放下一集 */
   if (hasNext.value) {
     await playNext(ctx)

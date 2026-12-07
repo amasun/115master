@@ -35,6 +35,9 @@
       </Main>
     </Layout>
     <MediaImagePickerDialog />
+    <AddToPlaylistDialog />
+    <PlaylistFormDialog />
+    <NonJunkWhitelistDialog />
     <LibraryVideoOverlay />
   </div>
 </template>
@@ -47,12 +50,15 @@ import { Layout, Main, Sider, useToast } from '@/components'
 import { useCloudDownloadAction } from '@/hooks/useDriveAction/useCloudDownloadAction'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { setThemeOverride } from '@/utils/theme'
+import AddToPlaylistDialog from './components/AddToPlaylistDialog.vue'
 import FilterBar from './components/FilterBar.vue'
 import LibraryHeader from './components/LibraryHeader.vue'
 import LibrarySider from './components/LibrarySider.vue'
 import LibraryTagRail from './components/LibraryTagRail.vue'
 import LibraryVideoOverlay from './components/LibraryVideoOverlay.vue'
 import MediaImagePickerDialog from './components/MediaImagePickerDialog.vue'
+import NonJunkWhitelistDialog from './components/NonJunkWhitelistDialog.vue'
+import PlaylistFormDialog from './components/PlaylistFormDialog.vue'
 
 setThemeOverride('dark')
 
@@ -74,6 +80,11 @@ function parseRouteView(raw: unknown): LibraryView {
   if (typeof value === 'string' && value.startsWith('section:')) {
     const id = value.slice('section:'.length)
     if (store.customSections.some(s => s.id === id))
+      return value as LibraryView
+  }
+  if (typeof value === 'string' && value.startsWith('playlist:')) {
+    const id = value.slice('playlist:'.length)
+    if (store.playlists.some(p => p.id === id))
       return value as LibraryView
   }
   return 'all'

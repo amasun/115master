@@ -54,6 +54,7 @@ vi.mock('@/utils/mediaIndex/videoIndexStore', () => ({
 
 const {
   CACHE_BACKUP_SCHEMA_VERSION,
+  importCacheBackup,
   inspectBackupFile,
   mergeMarkerDocs,
   mergeVideoIndexSnapshots,
@@ -251,5 +252,49 @@ describe('cacheBackup', () => {
     const inspectedJson = await inspectBackupFile(legacyJsonBlob)
     expect(inspectedJson.format).toBe('json')
     expect(inspectedJson.stats.javMetaCount).toBe(1)
+  })
+
+  it('merges non-junk whitelist losslessly when importing libraryPrefs in merge mode', async () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value)
+      },
+      removeItem: (key: string) => {
+        store.delete(key)
+      },
+    })
+
+    const key = '115Master_library_non_junk_whitelist_v1'
+    localStorage.setItem(key, JSON.stringify({
+      files: { f1: { fid: 'f1', cid: 'c1', name: 'local.mp4', addedAt: 100 } },
+      folders: { c1: { cid: 'c1', name: '本地目录', path: '根目录 / 本地目录', addedAt: 100 } },
+    }))
+
+    try {
+      await importCacheBackup({
+        schemaVersion: 1,
+        exportedAt: 2000,
+        data: {
+          libraryPrefs: {
+            [key]: JSON.stringify({
+              files: { f2: { fid: 'f2', cid: 'c2', name: 'remote.mp4', addedAt: 200 } },
+              folders: { c2: { cid: 'c2', name: '远端目录', path: '根目录 / 远端目录', addedAt: 200 } },
+            }),
+          },
+        },
+      }, { mode: 'merge' })
+
+      const merged = JSON.parse(localStorage.getItem(key) || '{}') as {
+        files: Record<string, unknown>
+        folders: Record<string, unknown>
+      }
+      expect(Object.keys(merged.files).sort()).toEqual(['f1', 'f2'])
+      expect(Object.keys(merged.folders).sort()).toEqual(['c1', 'c2'])
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

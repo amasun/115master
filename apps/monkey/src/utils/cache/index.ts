@@ -7,4 +7,10 @@ export { MarkerStore, markerStore } from './markerStore'
 export { performerFaceCache, PerformerFaceCacheValue } from './performerFaceCache'
 export { SubtitleCache, subtitleCache } from './subtitleCache'
 export { SubtitlePreference, subtitlePreference } from './subtitlePreference'
-export { videoCoverCache } from './videoCoverCache'
+export {
+  clearVideoCoverHistory,
+  inspectVideoCoverCache,
+  videoCoverCache,
+  type VideoCoverCacheStats,
+  videoCoverCacheVersion,
+} from './videoCoverCache'

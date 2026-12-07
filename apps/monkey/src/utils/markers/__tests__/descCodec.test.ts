@@ -42,4 +42,46 @@ describe('descCodec user note & marker coexistence', () => {
     expect(cleared.desc).toBe('[115M:MARKERS:v1]\n12.5|开场\n[/115M]')
     expect(extractUserNoteFromDesc(cleared.desc)).toBe('')
   })
+
+  it('round-trips markers with endTime ranges alongside single-point markers', () => {
+    const doc = createDoc({ pickCode: 'pick-2' }, 1000)
+    doc.markers.push(
+      {
+        id: 'm1',
+        time: 12.5,
+        label: '单点',
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+      {
+        id: 'm2',
+        time: 60.25,
+        endTime: 185.5,
+        label: '完整片段',
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+      {
+        id: 'm3',
+        time: 240,
+        endTime: 300,
+        label: '',
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+    )
+
+    const encoded = encodeMarkersIntoDesc('', doc)
+    expect(encoded.truncated).toBe(false)
+    expect(encoded.desc).toContain('12.5|单点')
+    expect(encoded.desc).toContain('60.25-185.5|完整片段')
+    expect(encoded.desc).toContain('\n240-300\n')
+
+    const decoded = decodeMarkersFromDesc(encoded.desc, { pickCode: 'pick-2' })
+    expect(decoded?.markers).toHaveLength(3)
+    expect(decoded?.markers[0]).toMatchObject({ time: 12.5, label: '单点' })
+    expect(decoded?.markers[0].endTime).toBeUndefined()
+    expect(decoded?.markers[1]).toMatchObject({ time: 60.25, endTime: 185.5, label: '完整片段' })
+    expect(decoded?.markers[2]).toMatchObject({ time: 240, endTime: 300, label: '' })
+  })
 })

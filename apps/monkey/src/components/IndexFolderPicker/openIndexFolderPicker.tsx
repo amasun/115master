@@ -10,6 +10,9 @@ export interface OpenIndexFolderPickerOptions {
   description?: string
   initialFolders?: ReadonlyArray<IndexRootFolder>
   fixedCategory?: IndexRootCategory
+  selectedLabel?: string
+  emptyHint?: string
+  clearText?: string
   confirmText?: string
   cancelText?: string
   dialog?: AppDialogService
@@ -37,6 +40,9 @@ export async function openIndexFolderPicker(
           modelValue={selected.value}
           description={options.description}
           fixedCategory={options.fixedCategory}
+          selectedLabel={options.selectedLabel}
+          emptyHint={options.emptyHint}
+          clearText={options.clearText}
           onUpdate:modelValue={(next: IndexRootFolder[]) => {
             selected.value = next
           }}

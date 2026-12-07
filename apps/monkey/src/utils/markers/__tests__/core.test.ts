@@ -4,8 +4,10 @@ import {
   addMarker,
   buildSegments,
   createDoc,
+  DEFAULT_MARKER_SEGMENT_SECONDS,
   findNextMarker,
   findPrevMarker,
+  formatMarkerRange,
   formatMarkerTime,
   mergeDocs,
   nextSegmentAction,
@@ -754,5 +756,20 @@ describe('formatMarkerTime', () => {
     expect(formatMarkerTime(65.8)).toBe('1:05')
     expect(formatMarkerTime(-10)).toBe('0:00')
     expect(formatMarkerTime(Number.NaN)).toBe('0:00')
+  })
+
+  it('updateMarker 传 endTime: null 时清除出点恢复单点', () => {
+    const doc = addMarker(createDoc({ pickCode: 'pick1' }, 1000), { time: 10, endTime: 40, label: '片段' }, 1000, 'id-1')
+    const cleared = updateMarker(doc, 'id-1', { endTime: null }, 2000)
+    expect(cleared.markers[0].endTime).toBeUndefined()
+    expect(cleared.markers[0].time).toBe(10)
+    expect(cleared.markers[0].label).toBe('片段')
+  })
+
+  it('formatMarkerRange 与 DEFAULT_MARKER_SEGMENT_SECONDS (5 分钟)', () => {
+    expect(DEFAULT_MARKER_SEGMENT_SECONDS).toBe(300)
+    expect(formatMarkerRange(75)).toBe('1:15')
+    expect(formatMarkerRange(75, 195)).toBe('1:15 - 3:15')
+    expect(formatMarkerRange(75, 50)).toBe('1:15')
   })
 })

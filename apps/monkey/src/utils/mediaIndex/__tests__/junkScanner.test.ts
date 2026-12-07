@@ -133,7 +133,8 @@ describe('junkScanner', () => {
           duration: 3600,
           size: 200 * 1024 * 1024,
         })
-        expect(isAdVideo(video, { maxDurationSec: 60, maxSizeMB: 50, matchMode: 'and' })).toBe(true)
+        expect(isAdVideo(video, { maxDurationSec: 60, maxSizeMB: 50, matchMode: 'and' })).toBe(false)
+        expect(isAdVideo(video, { maxDurationSec: 60, maxSizeMB: 250, matchMode: 'and' })).toBe(true)
       }
 
       const normalFeature = makeVideo({
@@ -184,7 +185,7 @@ describe('junkScanner', () => {
       expect(clampAdMaxSizeMB(120.4)).toBe(120)
     })
 
-    it('detects Simplified & Traditional junk video keywords and ad domains while ignoring size and duration limits', () => {
+    it('detects Simplified & Traditional junk video keywords and ad domains within maxSizeMB while respecting size upper limit', () => {
       const junkNames = [
         '社區最新情報.mp4',
         '社区最新情报.mp4',
@@ -210,15 +211,27 @@ describe('junkScanner', () => {
         'GM.GM85.CC小舞歸來 鬥羅大陸成人版1.mp4',
       ]
 
-      const strictOptions = { maxDurationSec: 10, maxSizeMB: 1, matchMode: 'and' as const }
+      const strictOptions = { maxDurationSec: 10, maxSizeMB: 50, matchMode: 'and' as const }
       const candidates = junkNames.map((name, idx) =>
         makeVideo({
           fid: `junk-${idx}`,
           name,
           duration: 3600,
-          size: 800 * 1024 * 1024,
+          size: 30 * 1024 * 1024,
         }),
       )
+      const oversizedKeywordVideo = makeVideo({
+        fid: 'kw-oversized-80',
+        name: '社區最新情報.mp4',
+        duration: 3600,
+        size: 80 * 1024 * 1024,
+      })
+      const hugeKeywordVideo = makeVideo({
+        fid: 'kw-oversized-800',
+        name: '社區最新情報.mp4',
+        duration: 3600,
+        size: 800 * 1024 * 1024,
+      })
       const normalVideo = makeVideo({
         fid: 'normal-1',
         name: 'SSIS-001.mp4',
@@ -229,7 +242,7 @@ describe('junkScanner', () => {
         fid: 'starred-junk',
         name: '社區最新情報.mp4',
         duration: 3600,
-        size: 800 * 1024 * 1024,
+        size: 30 * 1024 * 1024,
         starred: true,
       })
       const isoJunk = makeVideo({
@@ -242,11 +255,17 @@ describe('junkScanner', () => {
       for (const candidate of candidates) {
         expect(isAdVideo(candidate, strictOptions)).toBe(true)
       }
+      expect(isAdVideo(oversizedKeywordVideo, strictOptions)).toBe(false)
+      expect(isAdVideo(oversizedKeywordVideo, { ...strictOptions, maxSizeMB: 100 })).toBe(true)
+      expect(isAdVideo(hugeKeywordVideo, { ...strictOptions, maxSizeMB: 500 })).toBe(false)
       expect(isAdVideo(normalVideo, strictOptions)).toBe(false)
       expect(isAdVideo(starredJunk, strictOptions)).toBe(false)
       expect(isAdVideo(isoJunk, strictOptions)).toBe(false)
 
-      const detected = detectAdVideos([...candidates, normalVideo, starredJunk, isoJunk], strictOptions)
+      const detected = detectAdVideos(
+        [...candidates, oversizedKeywordVideo, hugeKeywordVideo, normalVideo, starredJunk, isoJunk],
+        strictOptions,
+      )
       expect(detected).toHaveLength(junkNames.length)
       expect(detected.every(item => item.reason === '文件名含推广/广告关键词')).toBe(true)
     })

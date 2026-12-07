@@ -17,6 +17,8 @@ import {
 } from './duplicateScoring'
 
 export {
+  applyDedupeKeepStrategy,
+  type DedupeKeepOptions,
   type DuplicateFileCandidate,
   type DuplicateGroup,
   type DuplicateKind,

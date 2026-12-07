@@ -6,15 +6,19 @@ import { useElementVisibility, useScroll } from '@vueuse/core'
 import { computed, onUnmounted, reactive, watch } from 'vue'
 import { FRIENDLY_ERROR_MESSAGE } from '@/constants'
 import { videoCoverCache } from '@/utils/cache'
+import { videoCoverCacheVersion } from '@/utils/cache/videoCoverCache'
 import { M3U8ClipperNew } from '@/utils/clipper/m3u8Clipper'
 import { drive115 } from '@/utils/drive115Instance'
 import { Scheduler, SchedulerError, TaskStatus } from '@/utils/scheduler'
 
-/** 最大宽度 */
-const MAX_WIDTH = 1280
+/** 分段截图最大宽度 */
+export const VIDEO_COVER_MAX_WIDTH = 480
 
-/** 最大高度 */
-const MAX_HEIGHT = 1280
+/** 分段截图最大高度 */
+export const VIDEO_COVER_MAX_HEIGHT = 480
+
+/** 分段截图 WebP 压缩质量 */
+export const VIDEO_COVER_WEBP_QUALITY = 0.75
 
 /** 视频封面调度器 */
 const videoCoverScheduler = new Scheduler<VideoCover[]>({
@@ -83,7 +87,7 @@ export interface SmartLoadConfig {
  * 生成任务ID
  */
 function generateTaskId(options: VideoCoverOptions): string {
-  return `cover_${options.sha1}_${options.pickCode}_${options.coverNum}_${options.duration}`
+  return `cover_${options.sha1}_${options.pickCode}_${options.coverNum}_${options.duration}_${videoCoverCacheVersion.value}`
 }
 
 /**
@@ -136,8 +140,8 @@ async function generateVideoCoverRaw(clipper: M3U8ClipperNew, time: number): Pro
   const resize = imageUtil.resize(
     result.videoFrame.displayWidth,
     result.videoFrame.displayHeight,
-    MAX_WIDTH,
-    MAX_HEIGHT,
+    VIDEO_COVER_MAX_WIDTH,
+    VIDEO_COVER_MAX_HEIGHT,
   )
 
   /** 使用 OffscreenCanvas */
@@ -149,7 +153,7 @@ async function generateVideoCoverRaw(clipper: M3U8ClipperNew, time: number): Pro
 
   /** 绘制 */
   const bitmap = await createImageBitmap(result.videoFrame, {
-    resizeQuality: 'pixelated',
+    resizeQuality: 'medium',
     resizeWidth: resize.width,
     resizeHeight: resize.height,
   })
@@ -163,7 +167,7 @@ async function generateVideoCoverRaw(clipper: M3U8ClipperNew, time: number): Pro
   /** 转换成 blob */
   const blob = await canvas.convertToBlob({
     type: 'image/webp',
-    quality: 0.9,
+    quality: VIDEO_COVER_WEBP_QUALITY,
   })
 
   // 关闭

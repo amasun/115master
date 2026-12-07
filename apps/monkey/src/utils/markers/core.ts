@@ -13,6 +13,9 @@ import type {
 /** 30 天毫秒数 */
 const DEFAULT_MAX_TOMBSTONE_AGE_MS = 30 * 24 * 60 * 60 * 1000
 
+/** 单打点默认播放片段时长（秒，5 分钟） */
+export const DEFAULT_MARKER_SEGMENT_SECONDS = 300
+
 /**
  * 创建空白打点文档
  * @param meta 文档元信息
@@ -103,7 +106,10 @@ export function updateMarker(
   }
 
   let endTime: number | undefined
-  if (patch.endTime !== undefined) {
+  if (patch.endTime === null) {
+    endTime = undefined
+  }
+  else if (patch.endTime !== undefined) {
     if (typeof patch.endTime === 'number' && Number.isFinite(patch.endTime)) {
       const clampedEnd = Math.max(0, patch.endTime)
       if (clampedEnd > time)
@@ -576,4 +582,14 @@ export function formatMarkerTime(seconds: number): string {
   }
 
   return `${minutes}:${padSecs}`
+}
+
+/**
+ * 格式化打点时间范围（单点显示 `M:SS`，出入点区间显示 `M:SS - M:SS`）
+ */
+export function formatMarkerRange(time: number, endTime?: number): string {
+  const startText = formatMarkerTime(time)
+  if (typeof endTime === 'number' && Number.isFinite(endTime) && endTime > time)
+    return `${startText} - ${formatMarkerTime(endTime)}`
+  return startText
 }

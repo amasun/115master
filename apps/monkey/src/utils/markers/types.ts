@@ -65,7 +65,7 @@ export type AddMarkerInput = {
 // eslint-disable-next-line ts/consistent-type-definitions -- T1 规范要求使用 type 定义数据模型
 export type UpdateMarkerPatch = {
   time?: number
-  endTime?: number
+  endTime?: number | null
   label?: string
 }
 

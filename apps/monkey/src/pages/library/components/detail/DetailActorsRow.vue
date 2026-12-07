@@ -20,12 +20,12 @@
           @click="emit('openActor', actor.name)"
         >
           <img
-            v-if="getActorAvatar(actor) && !failedActorAvatars.has(actor.name)"
+            v-if="getActorAvatar(actor)"
             :src="getActorAvatar(actor)"
             :alt="actor.name"
             referrerpolicy="no-referrer"
             class="size-9 shrink-0 rounded-full object-cover object-top"
-            @error="markActorAvatarFailed(actor.name)"
+            @error="markActorAvatarFailed(actor, getActorAvatar(actor))"
           >
           <span
             v-else
@@ -100,7 +100,7 @@ const emit = defineEmits<{
 const store = useMediaLibraryStore()
 const toast = useToast()
 
-const failedActorAvatars = ref(new Set<string>())
+const failedAvatarUrls = ref(new Set<string>())
 const actorMenuOpen = shallowRef(false)
 const actorMenuTarget = shallowRef<MediaActor | null>(null)
 const actorMenuPosition = shallowRef({ x: 0, y: 0 })
@@ -152,22 +152,35 @@ watch(
 )
 
 watch(() => props.mediaKey, () => {
-  failedActorAvatars.value = new Set()
+  failedAvatarUrls.value = new Set()
 })
 
 watch(() => store.customAvatarUrls, () => {
-  failedActorAvatars.value = new Set()
+  failedAvatarUrls.value = new Set()
 })
 
 function getActorAvatar(actor: MediaActor): string {
-  return store.getActorAvatarUrl({
+  const candidates = store.getActorAvatarCandidates({
     ...actor,
     scope: props.isCinema ? 'cinema' : 'jav',
   })
+  return candidates.find(url => !failedAvatarUrls.value.has(url)) ?? ''
 }
 
-function markActorAvatarFailed(name: string) {
-  failedActorAvatars.value = new Set([...failedActorAvatars.value, name])
+function markActorAvatarFailed(actor: MediaActor, url: string) {
+  if (!url)
+    return
+  const nextFailed = new Set(failedAvatarUrls.value)
+  nextFailed.add(url)
+  failedAvatarUrls.value = nextFailed
+
+  const scopedActor = {
+    ...actor,
+    scope: props.isCinema ? 'cinema' as const : 'jav' as const,
+  }
+  const hasNextCandidate = store.getActorAvatarCandidates(scopedActor).some(candidate => !nextFailed.has(candidate))
+  if (!hasNextCandidate)
+    void store.proxyFailedActorAvatar(scopedActor, url)
 }
 
 function resolveActorKey(actorName: string): string {

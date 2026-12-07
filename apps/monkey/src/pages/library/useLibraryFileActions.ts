@@ -1,7 +1,7 @@
 import type { Share } from '@115master/drive115'
 import type { ActionMenuGroup } from '@115master/ui'
 import type { FileTagChange } from '@/utils/fileTag'
-import type { IndexedVideoLabel, LibraryFileItem } from '@/utils/mediaIndex'
+import type { IndexedVideoLabel, LibraryEntry, LibraryFileItem } from '@/utils/mediaIndex'
 import { Api } from '@115master/drive115'
 import { string } from '@115master/utils'
 import { h, ref } from 'vue'
@@ -17,8 +17,10 @@ import { useTagStore } from '@/store/tagList'
 import { actionIcon } from '@/utils/action'
 import { drive115 } from '@/utils/drive115Instance'
 import { enqueueBackgroundDriveTask } from '@/utils/driveBackgroundQueue'
+import { folderPathResolver } from '@/utils/driveFolderPath'
 import { safeDeleteFiles } from '@/utils/mediaIndex'
 import { buildNativeFolderUrl } from '@/utils/userSettings'
+import { planEntriesMove } from './moveEntriesPlan'
 
 /** 将影视库文件项映射为 useDriveAction 兼容的最小文件结构 */
 function toDriveFileItem(file: LibraryFileItem): Share.Entity.FileItem {
@@ -199,6 +201,129 @@ export function useLibraryFileActions() {
     return true
   }
 
+  function extractCreatedFolderCid(res: unknown): string | null {
+    if (!res || typeof res !== 'object')
+      return null
+    const root = res as Record<string, unknown>
+    const nested = root.data && typeof root.data === 'object'
+      ? (root.data as Record<string, unknown>)
+      : null
+    for (const candidate of [root.cid, root.file_id, nested?.cid, nested?.file_id]) {
+      if (typeof candidate === 'string' && candidate.trim())
+        return candidate.trim()
+      if (typeof candidate === 'number' && Number.isFinite(candidate))
+        return String(candidate)
+    }
+    return null
+  }
+
+  async function ensureTargetSubfolder(parentCid: string, folderName: string): Promise<string | null> {
+    try {
+      const addRes = await drive115.file.addFolder({ pid: parentCid, cname: folderName })
+      if (addRes.state) {
+        const directCid = extractCreatedFolderCid(addRes)
+        if (directCid)
+          return directCid
+      }
+    }
+    catch {
+      // 目录可能已存在或接口未直接返回 cid，降级查询父目录
+    }
+
+    try {
+      const listRes = await drive115.file.getFilesWithFallback({
+        aid: 1,
+        cid: parentCid,
+        show_dir: 1,
+        limit: 200,
+        offset: 0,
+      })
+      const items = listRes.data ?? []
+      const matched = items.find((item) => {
+        const isFile = 'fid' in item && Boolean(item.fid)
+        return !isFile && item.n === folderName && 'cid' in item && Boolean(item.cid)
+      })
+      if (matched && 'cid' in matched && matched.cid)
+        return String(matched.cid)
+    }
+    catch {
+      return null
+    }
+    return null
+  }
+
+  /** 按作品移动全部源文件：单文件直接移入目标目录，多文件自动新建独立子文件夹 */
+  async function moveEntries(entries: readonly LibraryEntry[]): Promise<boolean> {
+    const plan = planEntriesMove(entries)
+    if (plan.totalFiles === 0)
+      return false
+
+    const defaultCid = plan.directFiles[0]?.cid || plan.subfolderGroups[0]?.files[0]?.cid || '0'
+    const pid = await moveAction.moveDialog(defaultCid)
+    if (!pid)
+      return false
+
+    const subCount = plan.subfolderGroups.length
+    const hint = subCount > 0
+      ? `已将 ${plan.totalEntries} 部作品（共 ${plan.totalFiles} 个文件，含 ${subCount} 个多源自动建子文件夹）加入后台移动`
+      : `已将 ${plan.totalFiles} 个文件加入后台移动，完成后自动更新`
+    toast.info(hint)
+
+    void enqueueBackgroundDriveTask(`移动 ${plan.totalEntries} 部作品（${plan.totalFiles} 个文件）`, async () => {
+      const movedItems: Array<{ fid: string, targetCid: string }> = []
+      const createdSubCids: string[] = []
+      let failedDirect = false
+      let failedGroups = 0
+
+      if (plan.directFiles.length > 0) {
+        const ok = await moveAction.moveCore(pid, plan.directFiles.map(toDriveFileItem))
+        if (ok) {
+          for (const file of plan.directFiles)
+            movedItems.push({ fid: file.fid, targetCid: pid })
+        }
+        else {
+          failedDirect = true
+        }
+      }
+
+      for (const group of plan.subfolderGroups) {
+        const subCid = await ensureTargetSubfolder(pid, group.folderName)
+        if (!subCid) {
+          failedGroups += 1
+          continue
+        }
+        createdSubCids.push(subCid)
+        const ok = await moveAction.moveCore(subCid, group.files.map(toDriveFileItem))
+        if (ok) {
+          for (const file of group.files)
+            movedItems.push({ fid: file.fid, targetCid: subCid })
+        }
+        else {
+          failedGroups += 1
+        }
+      }
+
+      if (movedItems.length > 0)
+        await store.applyMovedFiles(movedItems)
+      if (createdSubCids.length > 0)
+        void folderPathResolver.syncCids(createdSubCids).catch(() => {})
+
+      if (movedItems.length === 0) {
+        toast.error('移动失败，请检查目标目录权限或稍后重试')
+        return
+      }
+      if (failedDirect || failedGroups > 0) {
+        toast.warning(`已移动 ${movedItems.length} 个文件，部分文件或子目录移动失败`)
+        return
+      }
+      if (subCount > 0)
+        toast.success(`已移动 ${movedItems.length} 个文件（其中 ${subCount} 部多源作品已自动收入独立子文件夹）`)
+      else
+        toast.success(`已移动 ${movedItems.length} 个文件到目标目录`)
+    })
+    return true
+  }
+
   async function tagFilesBatch(files: LibraryFileItem[], onQueued?: () => void): Promise<void> {
     if (files.length === 0)
       return
@@ -358,6 +483,7 @@ export function useLibraryFileActions() {
       onPlay?: (file: LibraryFileItem) => void
       onOpenDetail?: () => void
       onChangeCover?: () => void
+      onMove?: () => void
       hooks?: LibraryFileActionHooks
     },
   ): ActionMenuGroup[] {
@@ -456,6 +582,10 @@ export function useLibraryFileActions() {
         label: '移动到目录',
         leading: actionIcon(I.MOVE),
         onSelect: () => {
+          if (options?.onMove) {
+            options.onMove()
+            return
+          }
           const file = getFile()
           if (file)
             void moveFile(file)
@@ -487,6 +617,7 @@ export function useLibraryFileActions() {
     renameFile,
     moveFile,
     moveFilesBatch,
+    moveEntries,
     tagFilesBatch,
     starFilesBatch,
     deleteFilesBatch,

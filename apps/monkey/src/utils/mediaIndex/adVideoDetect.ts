@@ -8,9 +8,11 @@ export interface AdVideoDetectOptions {
   maxSizeMB?: number
   matchMode?: AdVideoMatchMode
   excludeStarred?: boolean
+  excludedFids?: ReadonlySet<string>
+  excludedCids?: ReadonlySet<string>
 }
 
-export type AdVideoCandidate = Pick<IndexedVideo, 'name' | 'size' | 'duration' | 'starred'>
+export type AdVideoCandidate = Pick<IndexedVideo, 'name' | 'size' | 'duration' | 'starred'> & Partial<Pick<IndexedVideo, 'fid' | 'cid'>>
 
 export interface JunkFileItem {
   fid: string
@@ -114,6 +116,11 @@ export function isAdVideo(
   video: AdVideoCandidate,
   options?: AdVideoDetectOptions,
 ): boolean {
+  if (video.fid && options?.excludedFids?.has(video.fid))
+    return false
+  if (video.cid && options?.excludedCids?.has(video.cid))
+    return false
+
   const maxDurationSec = typeof options?.maxDurationSec === 'number' && Number.isFinite(options.maxDurationSec) && options.maxDurationSec > 0
     ? options.maxDurationSec
     : DEFAULT_MAX_AD_DURATION_SEC
@@ -130,7 +137,7 @@ export function isAdVideo(
   if (DISC_IMAGE_EXT_RE.test(video.name.trim()))
     return false
 
-  if (hasAdVideoKeyword(video.name))
+  if (hasAdVideoKeyword(video.name) && video.size <= maxSizeBytes)
     return true
 
   if (isExcludedNonAdShortVideoName(video.name))
@@ -169,10 +176,15 @@ export function detectAdVideos(
   videos: IndexedVideo[],
   options?: AdVideoDetectOptions,
 ): JunkFileItem[] {
+  const maxSizeMB = typeof options?.maxSizeMB === 'number' && Number.isFinite(options.maxSizeMB) && options.maxSizeMB > 0
+    ? options.maxSizeMB
+    : DEFAULT_MAX_AD_SIZE_MB
+  const maxSizeBytes = maxSizeMB * 1024 * 1024
+
   return videos
     .filter(video => isAdVideo(video, options))
     .map((video): JunkFileItem => {
-      const hasAdKeyword = hasAdVideoKeyword(video.name)
+      const hasAdKeyword = hasAdVideoKeyword(video.name) && video.size <= maxSizeBytes
       const sizeMB = (video.size / (1024 * 1024)).toFixed(1)
       const reason = hasAdKeyword
         ? '文件名含推广/广告关键词'

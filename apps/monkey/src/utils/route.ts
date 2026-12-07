@@ -13,13 +13,24 @@ const logger = appLogger.sub('Route')
  * @param isOpenInTab 是否在新的标签页中打开
  * @param startTime 可选起始播放时间（秒）
  */
-export async function goToPlayer(playingVideoInfo: PlayingVideoInfo, isOpenInTab = false, startTime?: number) {
+export async function goToPlayer(
+  playingVideoInfo: PlayingVideoInfo,
+  isOpenInTab = false,
+  startTime?: number,
+  options?: { markersOnly?: boolean },
+) {
   GM_setValue(GM_VALUE_KEY.PLAYING_VIDEO_INFO, playingVideoInfo)
 
   const startSec = typeof startTime === 'number' && Number.isFinite(startTime) && startTime > 0
     ? Math.floor(startTime)
     : undefined
-  const querySuffix = startSec ? `?t=${startSec}` : ''
+  const queryParams = new URLSearchParams()
+  if (startSec)
+    queryParams.set('t', String(startSec))
+  if (options?.markersOnly)
+    queryParams.set('markers_only', '1')
+  const queryStr = queryParams.toString()
+  const querySuffix = queryStr ? `?${queryStr}` : ''
   const url = `https://${Share.CONSTANT.HOST_115.NORMAL}/web/lixian/master/#/video/${playingVideoInfo.pickCode}${querySuffix}`
   if (isOpenInTab) {
     GM_openInTab(url, {
@@ -41,12 +52,17 @@ export async function goToPlayer(playingVideoInfo: PlayingVideoInfo, isOpenInTab
   logger.info('开始加载 MASTER 播放路由', playingVideoInfo.pickCode)
 
   const { router } = await import('@/app/router')
+  const routeQuery: Record<string, string> = {}
+  if (startSec)
+    routeQuery.t = String(startSec)
+  if (options?.markersOnly)
+    routeQuery.markers_only = '1'
   await router.replace({
     name: 'video',
     params: {
       pickCode: playingVideoInfo.pickCode,
     },
-    query: startSec ? { t: String(startSec) } : undefined,
+    query: Object.keys(routeQuery).length > 0 ? routeQuery : undefined,
   })
 
   logger.info('MASTER 播放路由加载完成', playingVideoInfo.pickCode)

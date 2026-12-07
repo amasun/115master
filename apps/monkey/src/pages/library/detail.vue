@@ -296,6 +296,17 @@
                       />
                       <span>{{ label.name }}</span>
                     </button>
+                    <button
+                      v-for="playlist in entryPlaylists"
+                      :key="playlist.id"
+                      type="button"
+                      class="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#B6F508]/25 bg-[#B6F508]/10 px-2.5 py-0.5 text-xs font-medium text-[#B6F508] transition-colors hover:bg-[#B6F508]/20"
+                      :title="`前往片单「${playlist.name}」`"
+                      @click="openPlaylistInLibrary(playlist.id)"
+                    >
+                      <Icon :name="I.PLAYLIST" class="text-xs" />
+                      <span>{{ playlist.name }}</span>
+                    </button>
                   </div>
                   <h1 class="text-base-content text-xl leading-snug font-bold sm:text-2xl lg:text-[26px]">
                     {{ displayTitle }}
@@ -479,6 +490,16 @@
                 <Button
                   variant="soft"
                   shape="circle"
+                  :title="entryPlaylists.length > 0 ? `已加入 ${entryPlaylists.length} 个片单（点击管理）` : '加入片单'"
+                  aria-label="加入片单"
+                  :class="entryPlaylists.length > 0 ? 'bg-[#B6F508]/15 text-[#B6F508] ring-1 ring-[#B6F508]/40' : ''"
+                  @click="entry && store.openAddToPlaylistDialog([entry])"
+                >
+                  <Icon :name="I.PLAYLIST" class="text-lg" />
+                </Button>
+                <Button
+                  variant="soft"
+                  shape="circle"
                   title="更多文件操作"
                   aria-label="更多文件操作"
                   @click="openFileMenu($event, activeFile)"
@@ -588,6 +609,12 @@ function openFileMenu(event: MouseEvent, file: LibraryFileItem) {
   fileListSectionRef.value?.openFileMenu(event, file)
 }
 const manualAvBinding = computed(() => store.getManualAvBinding(mediaKey.value))
+const entryPlaylists = computed(() =>
+  entry.value ? store.getEntryPlaylists(entry.value.mediaKey) : [],
+)
+function openPlaylistInLibrary(playlistId: string) {
+  void router.push({ name: 'library', query: { view: `playlist:${playlistId}` } })
+}
 const parsedCollectionKey = computed(() =>
   isCollection.value ? parseCollectionMediaKey(mediaKey.value) : null,
 )
@@ -975,6 +1002,15 @@ const heroSettingsMenuGroups = computed<HeroSettingsMenuItem[][]>(() => {
 
   const secondaryGroup: HeroSettingsMenuItem[] = [
     {
+      id: 'add-to-playlist',
+      label: entryPlaylists.value.length > 0 ? `加入 / 管理片单 (${entryPlaylists.value.length})` : '加入片单',
+      icon: I.PLAYLIST,
+      onSelect: () => {
+        if (entry.value)
+          store.openAddToPlaylistDialog([entry.value])
+      },
+    },
+    {
       id: 'change-cover',
       label: '更换封面',
       icon: I.UPLOAD,
@@ -1262,8 +1298,8 @@ function openDriveLabelInLibrary(labelId: string) {
   void router.push({ name: 'library', query: { tags: '1' } })
 }
 
-function playAt(pickCode: string, seconds = 0) {
+function playAt(pickCode: string, seconds = 0, options?: { markersOnly?: boolean }) {
   const t = Math.max(0, Math.floor(seconds))
-  store.openPlayerOverlay(pickCode, t > 0 ? t : undefined)
+  store.openPlayerOverlay(pickCode, t > 0 ? t : undefined, { markersOnly: options?.markersOnly })
 }
 </script>

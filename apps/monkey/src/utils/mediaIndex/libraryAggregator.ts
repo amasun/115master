@@ -80,13 +80,13 @@ function toFacetCounts(map: Map<string, Set<string>>): FacetCount[] {
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
 }
 
-function intersectSets(sets: Array<Set<string> | undefined>): Set<string> | null {
+function intersectSets(sets: Array<ReadonlySet<string> | undefined>): Set<string> | null {
   if (sets.length === 0)
     return null
   if (sets.some(set => !set || set.size === 0))
     return new Set()
 
-  const valid = sets.filter((set): set is Set<string> => Boolean(set))
+  const valid = sets.filter((set): set is ReadonlySet<string> => Boolean(set))
   valid.sort((a, b) => a.size - b.size)
 
   const [first, ...rest] = valid
@@ -500,7 +500,9 @@ export function buildLibraryIndex(
   const QUERY_CACHE_LIMIT = 32
   const queryCache = new Map<string, LibraryEntry[]>()
   const excludeKeyIds = new WeakMap<ReadonlySet<string>, number>()
+  const orderMapIds = new WeakMap<ReadonlyMap<string, number>, number>()
   let nextExcludeKeyId = 1
+  let nextOrderMapId = 1
 
   function getExcludeKeysCacheToken(set?: ReadonlySet<string>): string {
     if (!set || set.size === 0)
@@ -511,6 +513,17 @@ export function buildLibraryIndex(
       excludeKeyIds.set(set, id)
     }
     return `${id}:${set.size}`
+  }
+
+  function getOrderMapCacheToken(map?: ReadonlyMap<string, number>): string {
+    if (!map || map.size === 0)
+      return '0'
+    let id = orderMapIds.get(map)
+    if (id === undefined) {
+      id = nextOrderMapId++
+      orderMapIds.set(map, id)
+    }
+    return `${id}:${map.size}`
   }
 
   function buildQueryCacheKey(filter: LibraryFilterState, options?: LibraryQueryOptions): string | null {
@@ -535,6 +548,8 @@ export function buildLibraryIndex(
       filter.uncensoredKind ?? '',
       filter.sortBy,
       filter.sortAsc,
+      options?.includeKeys ? getExcludeKeysCacheToken(options.includeKeys) : 'all',
+      getOrderMapCacheToken(options?.playlistOrderMap),
       getExcludeKeysCacheToken(options?.excludeKeys),
       Boolean(options?.hideAdVideos),
       adOpts?.maxDurationSec ?? '',
@@ -554,11 +569,22 @@ export function buildLibraryIndex(
       }
     }
 
-    const facetSets: Array<Set<string> | undefined> = []
+    const facetSets: Array<ReadonlySet<string> | undefined> = []
+    if (options?.includeKeys)
+      facetSets.push(options.includeKeys)
     if (filter.actor) {
       if (filter.view === 'cinema') {
         const cinemaKey = normalizeNameKey(cachedCleanActorName(filter.actor))
         facetSets.push(cinemaKey ? byCinemaActor.get(cinemaKey) : undefined)
+      }
+      else if (filter.view.startsWith('playlist:') || filter.view === 'starred' || filter.view === 'marked') {
+        const merged = new Set<string>()
+        const avSet = byActor.get(filter.actor) ?? byActorKey.get(resolveActorKey(filter.actor))
+        avSet?.forEach(key => merged.add(key))
+        const cinemaKey = normalizeNameKey(cachedCleanActorName(filter.actor))
+        const cinemaSet = cinemaKey ? byCinemaActor.get(cinemaKey) : undefined
+        cinemaSet?.forEach(key => merged.add(key))
+        facetSets.push(merged)
       }
       else {
         facetSets.push(byActor.get(filter.actor) ?? byActorKey.get(resolveActorKey(filter.actor)))
@@ -596,14 +622,20 @@ export function buildLibraryIndex(
         return false
       if (options?.hideAdVideos && isAdLibraryEntry(entry, options.adFilterOptions))
         return false
-      if (filter.view === 'all' && (entry.kind === 'movie' || entry.kind === 'tv' || entry.collectionScope === 'cinema' || Boolean(entry.sectionId)))
-        return false
-      if (filter.view === 'cinema' && (Boolean(entry.sectionId) || (entry.kind !== 'movie' && entry.kind !== 'tv' && entry.collectionScope !== 'cinema')))
-        return false
-      if (filter.view.startsWith('section:')) {
-        const targetSectionId = filter.view.slice('section:'.length)
-        if (entry.sectionId !== targetSectionId)
+      if (filter.view.startsWith('playlist:')) {
+        if (!options?.includeKeys?.has(entry.mediaKey))
           return false
+      }
+      else {
+        if (filter.view === 'all' && (entry.kind === 'movie' || entry.kind === 'tv' || entry.collectionScope === 'cinema' || Boolean(entry.sectionId)))
+          return false
+        if (filter.view === 'cinema' && (Boolean(entry.sectionId) || (entry.kind !== 'movie' && entry.kind !== 'tv' && entry.collectionScope !== 'cinema')))
+          return false
+        if (filter.view.startsWith('section:')) {
+          const targetSectionId = filter.view.slice('section:'.length)
+          if (entry.sectionId !== targetSectionId)
+            return false
+        }
       }
       if ((filter.view === 'starred' || filter.onlyStarred) && !entry.starred)
         return false
@@ -629,7 +661,7 @@ export function buildLibraryIndex(
       return true
     })
 
-    const sorted = filtered.sort((a, b) => compareEntries(a, b, filter))
+    const sorted = filtered.sort((a, b) => compareEntries(a, b, filter, options?.playlistOrderMap))
     if (cacheKey) {
       queryCache.set(cacheKey, sorted)
       while (queryCache.size > QUERY_CACHE_LIMIT) {

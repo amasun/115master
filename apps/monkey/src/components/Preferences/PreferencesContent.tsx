@@ -1,15 +1,21 @@
 import type { PropType } from 'vue'
 import type { IconValue } from '@/icons'
+import type { VideoCoverCacheStats } from '@/utils/cache/videoCoverCache'
 import type { IndexRootCategory, PlayerOpenMode } from '@/utils/userSettings'
 import { GM_info } from '$'
 import { format } from '@115master/utils'
-import { defineComponent, ref, shallowRef } from 'vue'
+import { defineComponent, onMounted, ref, shallowRef, watch } from 'vue'
 import PKG from '@/../package.json'
 import { openIndexFolderPicker } from '@/components/IndexFolderPicker'
 import ThemeToggle from '@/components/ThemeToggle'
 import { useDriveListMode } from '@/hooks/useDriveListMode'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
+import {
+  clearVideoCoverHistory,
+  inspectVideoCoverCache,
+  videoCoverCacheVersion,
+} from '@/utils/cache/videoCoverCache'
 import {
   downloadCacheArchiveFile,
   exportCacheArchive,
@@ -179,6 +185,56 @@ const PreferencesContent = defineComponent({
     const exportIncludePosterThumbs = shallowRef(false)
     const backupStatus = shallowRef<{ kind: 'success' | 'error' | 'info', text: string } | null>(null)
     const backupFileInputRef = ref<HTMLInputElement | null>(null)
+    const coverStats = shallowRef<VideoCoverCacheStats | null>(null)
+    const coverClearing = shallowRef(false)
+    const coverStatusText = shallowRef<string | null>(null)
+
+    const refreshCoverStats = async () => {
+      try {
+        coverStats.value = await inspectVideoCoverCache()
+      }
+      catch {
+        coverStats.value = { count: 0, totalBytes: 0 }
+      }
+    }
+
+    onMounted(() => {
+      void refreshCoverStats()
+    })
+
+    watch(videoCoverCacheVersion, () => {
+      void refreshCoverStats()
+    })
+
+    const handleClearVideoCoverHistory = async () => {
+      if (coverClearing.value || backupBusy.value)
+        return
+      const confirmed = window.confirm(
+        '确认清空全部本地视频分段截图历史缓存吗？\n\n清空后将立即释放浏览器数据库空间，后续浏览视频时会按 480px 新规格按需重新生成（不影响刮削封面与播放打点）。',
+      )
+      if (!confirmed)
+        return
+
+      coverClearing.value = true
+      coverStatusText.value = '正在清空分段截图缓存…'
+      try {
+        const stats = await clearVideoCoverHistory()
+        coverStats.value = { count: 0, totalBytes: 0 }
+        const msg = stats.count > 0
+          ? `已清空分段截图历史 ${stats.count} 张（约释放 ${format.fileSize(stats.totalBytes)}）`
+          : '分段截图历史缓存已清空'
+        coverStatusText.value = msg
+        backupStatus.value = { kind: 'success', text: msg }
+      }
+      catch (error) {
+        const errText = `清空分段截图历史失败：${error instanceof Error ? error.message : '未知错误'}`
+        coverStatusText.value = errText
+        backupStatus.value = { kind: 'error', text: errText }
+      }
+      finally {
+        coverClearing.value = false
+      }
+    }
 
     const triggerLibraryResync = () => {
       try {
@@ -477,6 +533,31 @@ const PreferencesContent = defineComponent({
                 </select>
               </label>
 
+              <div class="hover:bg-base-content/[0.06] flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors">
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <Icon name={I.DELETE} size="sm" class="text-base-content shrink-0" />
+                  <div class="flex min-w-0 flex-col">
+                    <span class="text-base-content text-sm leading-5 font-medium">分段截图历史缓存</span>
+                    <span class="pref-text-subtle text-xs leading-4">
+                      {coverStatusText.value
+                        || (coverStats.value === null
+                          ? '正在统计本地截图缓存…'
+                          : coverStats.value.count > 0
+                            ? `已缓存 ${coverStats.value.count} 张（约 ${format.fileSize(coverStats.value.totalBytes)}） · 新图规格 480px`
+                            : '当前暂无本地分段截图缓存（新图规格 480px）')}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-xs pref-surface-2-interactive text-base-content shrink-0 rounded-md border shadow-none"
+                  disabled={coverClearing.value || backupBusy.value || (coverStats.value !== null && coverStats.value.count === 0)}
+                  onClick={handleClearVideoCoverHistory}
+                >
+                  {coverClearing.value ? '清空中...' : '清空历史'}
+                </button>
+              </div>
+
               <label
                 class="hover:bg-base-content/[0.06] flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors"
                 for="player-open-mode"
@@ -709,15 +790,26 @@ const PreferencesContent = defineComponent({
                 <span>导入备份</span>
               </button>
             </div>
-            <button
-              type="button"
-              class="btn btn-xs pref-surface-2-interactive text-base-content w-full gap-1.5 rounded-lg border font-medium shadow-none"
-              disabled={backupBusy.value}
-              onClick={handlePruneOrphanCache}
-            >
-              <Icon name={I.DELETE} size="xs" />
-              <span>清理孤立刮削缓存</span>
-            </button>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                class="btn btn-xs pref-surface-2-interactive text-base-content gap-1.5 rounded-lg border font-medium shadow-none"
+                disabled={backupBusy.value || coverClearing.value}
+                onClick={handlePruneOrphanCache}
+              >
+                <Icon name={I.DELETE} size="xs" />
+                <span>清理孤立刮削缓存</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-xs pref-surface-2-interactive text-base-content gap-1.5 rounded-lg border font-medium shadow-none"
+                disabled={coverClearing.value || backupBusy.value || (coverStats.value !== null && coverStats.value.count === 0)}
+                onClick={handleClearVideoCoverHistory}
+              >
+                <Icon name={I.DELETE} size="xs" />
+                <span>{coverClearing.value ? '清空中...' : '清空分段截图历史'}</span>
+              </button>
+            </div>
             {backupStatus.value && (
               <p
                 class={[

@@ -496,12 +496,22 @@ const OTHER_ACTION_MAP = withGroup({
 /** 打点动作 */
 const MARKER_ACTION_MAP = withGroup({
   /**
-   * 添加打点
+   * 日常打点（入点）
    */
   addMarker: {
-    name: '添加打点',
+    name: '日常打点（入点）',
     keydown: (ctx) => {
-      ctx.markers.addAtCurrentTime()
+      ctx.markers.markInAtCurrentTime()
+    },
+  },
+
+  /**
+   * 标记打点出点
+   */
+  setMarkerOut: {
+    name: '标记打点出点',
+    keydown: (ctx) => {
+      ctx.markers.markOutAtCurrentTime()
     },
   },
 

@@ -147,6 +147,20 @@ function extractRawFid(item: DriveFilesItem): string {
   return raw.fid !== undefined && raw.fid !== null ? String(raw.fid).trim() : ''
 }
 
+function isExcludedJunkItem(
+  item: { fid: string, cid: string, isFolder?: boolean },
+  excludedFids?: ReadonlySet<string>,
+  excludedCids?: ReadonlySet<string>,
+): boolean {
+  if (excludedFids?.has(item.fid))
+    return true
+  if (item.cid && excludedCids?.has(item.cid))
+    return true
+  if (item.isFolder && excludedCids?.has(item.fid))
+    return true
+  return false
+}
+
 function collectPageJunkItems(
   list: DriveFilesItem[],
   seenRawFids: Set<string>,
@@ -154,6 +168,8 @@ function collectPageJunkItems(
   category: JunkCategory,
   reason: string,
   expectedSuffix?: string,
+  excludedFids?: ReadonlySet<string>,
+  excludedCids?: ReadonlySet<string>,
 ): { pageAdded: JunkFileItem[], sawNewRawFid: boolean } {
   const pageAdded: JunkFileItem[] = []
   let sawNewRawFid = false
@@ -166,7 +182,7 @@ function collectPageJunkItems(
     }
 
     const mapped = toJunkFileItem(raw, category, reason, expectedSuffix)
-    if (mapped && !byFid.has(mapped.fid)) {
+    if (mapped && !byFid.has(mapped.fid) && !isExcludedJunkItem(mapped, excludedFids, excludedCids)) {
       byFid.set(mapped.fid, mapped)
       pageAdded.push(mapped)
     }
@@ -328,6 +344,8 @@ export async function scanDriveJunkFiles(options: {
   includeMagnetSearch?: boolean
   includeEmptyFolders?: boolean
   emptyFolderRootCids?: string[]
+  excludedFids?: ReadonlySet<string>
+  excludedCids?: ReadonlySet<string>
   signal?: AbortSignal
   pageDelayMs?: number
   onBatch?: (added: JunkFileItem[]) => void
@@ -425,6 +443,8 @@ export async function scanDriveJunkFiles(options: {
           category,
           `匹配后缀 .${suffix}`,
           suffix,
+          options.excludedFids,
+          options.excludedCids,
         )
         if (pageAdded.length > 0)
           options.onBatch?.(pageAdded)
@@ -498,6 +518,9 @@ export async function scanDriveJunkFiles(options: {
           byFid,
           'textMagnet',
           '匹配磁力关键词搜索',
+          undefined,
+          options.excludedFids,
+          options.excludedCids,
         )
         if (pageAdded.length > 0)
           options.onBatch?.(pageAdded)
@@ -552,7 +575,7 @@ export async function scanDriveJunkFiles(options: {
         onBatch: (added) => {
           const fresh: JunkFileItem[] = []
           for (const item of added) {
-            if (!byFid.has(item.fid)) {
+            if (!byFid.has(item.fid) && !isExcludedJunkItem(item, options.excludedFids, options.excludedCids)) {
               byFid.set(item.fid, item)
               fresh.push(item)
             }

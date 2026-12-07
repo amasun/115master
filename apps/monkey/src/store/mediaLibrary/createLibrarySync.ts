@@ -5,6 +5,7 @@ import type {
   IndexProgress,
   LibraryEntry,
   LibraryFilterState,
+  MediaPlaylist,
   UnifiedMediaMeta,
 } from '@/utils/mediaIndex'
 import type { ActorWorksCacheEntry } from '@/utils/superSearch'
@@ -15,6 +16,7 @@ import { markerStore } from '@/utils/cache/markerStore'
 import {
   loadVideoIndexSnapshot,
   MANUAL_AV_BINDINGS_STORAGE_KEY,
+  MEDIA_PLAYLISTS_STORAGE_KEY,
   NATIVE_DELETE_SYNC_STORAGE_KEY,
   readActiveScrapeMissKeys,
   readAllCachedCinemaMeta,
@@ -23,6 +25,7 @@ import {
   readCustomCoverKeys,
   requestPersistentStorage,
   sanitizeManualAvBindings,
+  sanitizeMediaPlaylists,
   syncDriveVideoIndex,
 } from '@/utils/mediaIndex'
 import { getAllCachedActorWorks } from '@/utils/superSearch'
@@ -56,6 +59,7 @@ export interface LibrarySyncContext {
   enableCinemaLibrary: Ref<boolean>
   customSections: Ref<ReturnType<typeof normalizeCustomSectionsFn>>
   manualAvBindings: Ref<Record<string, string>>
+  playlists?: Ref<MediaPlaylist[]>
   missedScrapeKeys: ShallowRef<Set<string>>
   customCoverKeys: ShallowRef<Set<string>>
   customAvatarUrls: ShallowRef<Record<string, string>>
@@ -428,6 +432,17 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
         }
         catch {
           // 忽略损坏的手动绑定数据
+        }
+      }
+      if (ctx.playlists) {
+        const rawPlaylists = localStorage.getItem(MEDIA_PLAYLISTS_STORAGE_KEY)
+        if (rawPlaylists) {
+          try {
+            ctx.playlists.value = sanitizeMediaPlaylists(JSON.parse(rawPlaylists))
+          }
+          catch {
+            // 忽略损坏的自定义片单数据
+          }
         }
       }
     }

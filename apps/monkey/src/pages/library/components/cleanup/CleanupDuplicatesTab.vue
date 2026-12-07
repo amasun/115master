@@ -51,6 +51,17 @@
           >
           <span>隐藏疑似分段 (CD1/CD2)</span>
         </label>
+        <label
+          class="ml-2 flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]"
+          title="开启后智能选择优先保留最新入库版本（高于 LTX / 清晰度 / 体积，仅次于星标与打点）"
+        >
+          <input
+            v-model="store.dedupePreferNewest"
+            type="checkbox"
+            class="checkbox checkbox-xs"
+          >
+          <span>优先保留最新</span>
+        </label>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
@@ -139,7 +150,7 @@
     </div>
 
     <!-- 重复组列表 -->
-    <div v-else class="flex flex-col gap-3">
+    <div v-else ref="dupListRef" class="relative flex flex-col gap-3">
       <article
         v-for="group in renderedDuplicateGroups"
         :key="group.id"
@@ -160,6 +171,16 @@
             >
               垃圾广告 · 建议全删
             </span>
+            <Button
+              v-if="group.allAdJunk"
+              size="xs"
+              variant="ghost"
+              class="rounded-full text-[11px] text-[#B6F508] hover:bg-[#B6F508]/10"
+              title="标记为非垃圾视频，今后不再被列为广告全删"
+              @click="markDupGroupNonJunk(group)"
+            >
+              标为非垃圾
+            </Button>
             <span
               v-if="group.suspectedMultiPart"
               class="rounded-md border border-[#ECA617]/30 bg-[#ECA617]/10 px-2 py-0.5 text-[11px] text-[#ECA617]"
@@ -203,6 +224,7 @@
           <div
             v-for="candidate in group.files"
             :key="candidate.fid"
+            :data-drag-select-key="candidate.fid"
             class="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs transition-colors"
             :class="selectedDupFids.has(candidate.fid)
               ? 'border-[#F43F5E]/35 bg-[#F43F5E]/[0.08]'
@@ -215,7 +237,7 @@
                 type="checkbox"
                 class="checkbox checkbox-xs shrink-0"
                 :checked="selectedDupFids.has(candidate.fid)"
-                @change="toggleDupFid(candidate.fid)"
+                @click="handleDupCheckboxClick(candidate.fid, $event)"
               >
               <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                 <div class="flex min-w-0 items-center gap-2">
@@ -359,12 +381,13 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
 import { formatTime } from '@/components/XPlayer/utils/time'
+import { useDragMultiSelect } from '@/hooks/useDragMultiSelect'
 import { I, Icon } from '@/icons'
 import { openNativeFolder } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
 import { syncMarkersAcrossFiles } from '@/utils/markers'
-import { selectSmartRedundantFids } from '@/utils/mediaIndex'
+import { applyDedupeKeepStrategy, selectSmartRedundantFids } from '@/utils/mediaIndex'
 import {
   buildPaginationItems,
   DEFAULT_DUP_PAGE_SIZE,
@@ -439,10 +462,17 @@ const initialDupPageSize = normalizePageSize(dupPageSize.value, DEFAULT_DUP_PAGE
 if (dupPageSize.value !== initialDupPageSize)
   dupPageSize.value = initialDupPageSize
 const dupPage = ref(1)
+const dupListRef = ref<HTMLElement>()
 const selectedDupFids = ref(new Set<string>())
 const frozenDupOrder = shallowRef<Map<string, number> | null>(null)
 
-const duplicateGroups = computed(() => store.duplicateGroups)
+const duplicateGroups = computed(() =>
+  applyDedupeKeepStrategy(store.duplicateGroups, {
+    preferNewest: store.dedupePreferNewest,
+    excludedFids: store.nonJunkFidSet,
+    excludedCids: store.effectiveNonJunkCidSet,
+  }),
+)
 
 const lastAnalyzedLabel = computed(() => {
   if (!store.duplicateAnalyzedAt)
@@ -583,21 +613,50 @@ function dupKindLabel(kind: DuplicateKind): string {
   return '疑似重复'
 }
 
-function toggleDupFid(fid: string) {
-  const next = new Set(selectedDupFids.value)
-  if (next.has(fid))
-    next.delete(fid)
-  else
-    next.add(fid)
-  selectedDupFids.value = next
+const dupDragSelect = useDragMultiSelect({
+  container: () => dupListRef.value,
+  enabled: () => props.active,
+  orderedKeys: () => renderedDuplicateGroups.value.flatMap(group => group.files.map(file => file.fid)),
+  getSelectedKeys: () => selectedDupFids.value,
+  setSelectedKeys: (next) => {
+    selectedDupFids.value = new Set(next)
+  },
+})
+
+function handleDupCheckboxClick(fid: string, event: MouseEvent) {
+  const checked = dupDragSelect.selectItemClick(fid, event)
+  const input = event.currentTarget as HTMLInputElement | null
+  if (input)
+    input.checked = checked
 }
 
 function clearDupSelection() {
   selectedDupFids.value = new Set()
+  dupDragSelect.resetAnchor()
+}
+
+function markDupGroupNonJunk(group: (typeof duplicateGroups.value)[number]) {
+  store.markFilesAsNonJunk(group.files.map(file => ({
+    fid: file.fid,
+    cid: file.cid,
+    name: file.name,
+  })))
+  const next = new Set(selectedDupFids.value)
+  for (const file of group.files)
+    next.delete(file.fid)
+  selectedDupFids.value = next
+  toast.success('已将该组文件标记为非垃圾视频，恢复保留最优版本')
 }
 
 function smartSelectRedundant() {
-  const { fids: next, skippedMultiPart, adJunkGroupCount } = selectSmartRedundantFids(renderedDuplicateGroups.value)
+  const { fids: next, skippedMultiPart, adJunkGroupCount } = selectSmartRedundantFids(
+    renderedDuplicateGroups.value,
+    {
+      preferNewest: store.dedupePreferNewest,
+      excludedFids: store.nonJunkFidSet,
+      excludedCids: store.effectiveNonJunkCidSet,
+    },
+  )
   selectedDupFids.value = next
   if (next.size === 0) {
     toast.info('当前页无可安全自动勾选的冗余文件')

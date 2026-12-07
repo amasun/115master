@@ -3,7 +3,8 @@
 import type { PlayerContext } from '../usePlayerProvide'
 import type { MarkerItem } from '@/components/XPlayer/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, ref } from 'vue'
+import { effectScope, nextTick, ref } from 'vue'
+import { EventMitt, EVENTS } from '@/components/XPlayer/events'
 import { useMarkers } from '../useMarkers'
 
 describe('useMarkers', () => {
@@ -164,5 +165,136 @@ describe('useMarkers', () => {
 
     hook.remove('m1')
     expect(rootEmitMock).toHaveBeenCalledWith('markerRemove', 'm1')
+  })
+
+  it('markInAtCurrentTime 与 markOutAtCurrentTime 支持只打起点或配对出入点', () => {
+    const markersRef = ref<MarkerItem[]>([])
+    const currentTimeRef = ref(30)
+    const rootEmitMock = vi.fn()
+    const hudShowMock = vi.fn()
+
+    const ctx = {
+      rootProps: {
+        get markers() {
+          return markersRef.value
+        },
+      },
+      playerCore: ref({
+        get currentTime() {
+          return currentTimeRef.value
+        },
+        duration: 1200,
+        seek: vi.fn(),
+      }),
+      rootEmit: rootEmitMock,
+      hud: { show: hudShowMock },
+    } as unknown as PlayerContext
+
+    let hook!: ReturnType<typeof useMarkers>
+    scope.run(() => {
+      hook = useMarkers(ctx)
+    })
+
+    // 1. 仅按起点键：立即保存为单点
+    hook.markInAtCurrentTime()
+    expect(rootEmitMock).toHaveBeenCalledWith('markerAdd', 30)
+    expect(hudShowMock).toHaveBeenCalledWith(expect.objectContaining({ title: '已标记起点 0:30' }))
+
+    // 模拟异步写回列表后，在更晚位置按出点键自动闭合为区间
+    markersRef.value = [{ id: 'm-in', time: 30, label: '' }]
+    currentTimeRef.value = 95
+    hook.markOutAtCurrentTime()
+    expect(rootEmitMock).toHaveBeenCalledWith('markerUpdate', 'm-in', { endTime: 95 })
+    expect(hudShowMock).toHaveBeenCalledWith(expect.objectContaining({ title: '已标记区间 0:30 - 1:35' }))
+
+    // 清除出点恢复单点
+    hook.clearMarkerEnd('m-in')
+    expect(rootEmitMock).toHaveBeenCalledWith('markerUpdate', 'm-in', { endTime: null })
+  })
+
+  it('只播打点片段模式：单点播 +5 分钟，出入点完整播，段间自动跳转与末尾暂停', async () => {
+    const markersRef = ref<MarkerItem[]>([
+      { id: 'm1', time: 60, label: '单点' }, // [60, 360] (5分钟)
+      { id: 'm2', time: 500, endTime: 920, label: '长片段' }, // [500, 920] (7分钟完整播)
+    ])
+    const currentTimeRef = ref(10)
+    const pausedRef = ref(false)
+    const eventMitt = new EventMitt()
+    const seekMock = vi.fn((time: number) => {
+      currentTimeRef.value = time
+    })
+    const pauseMock = vi.fn(() => {
+      pausedRef.value = true
+    })
+    const playMock = vi.fn(() => {
+      pausedRef.value = false
+    })
+    const hudShowMock = vi.fn()
+
+    const ctx = {
+      rootProps: {
+        get markers() {
+          return markersRef.value
+        },
+      },
+      playerCore: ref({
+        get currentTime() {
+          return currentTimeRef.value
+        },
+        get paused() {
+          return pausedRef.value
+        },
+        duration: 1500,
+        canplay: true,
+        seek: seekMock,
+        pause: pauseMock,
+        play: playMock,
+      }),
+      eventMitt,
+      rootEmit: vi.fn(),
+      hud: { show: hudShowMock },
+    } as unknown as PlayerContext
+
+    let hook!: ReturnType<typeof useMarkers>
+    scope.run(() => {
+      hook = useMarkers(ctx)
+    })
+
+    expect(hook.segments.value).toEqual([
+      { start: 60, end: 360 },
+      { start: 500, end: 920 },
+    ])
+
+    // 开启只播片段：在段外 10s 自动跳到第一段起点 60s
+    hook.toggleSegmentOnlyMode(true)
+    expect(hook.segmentOnlyMode.value).toBe(true)
+    expect(seekMock).toHaveBeenCalledWith(60)
+    eventMitt.emit(EVENTS.SEEKED, ctx)
+
+    // 第一段播放到 360s（超过单点 +5 分钟）触发跳到第二段 500s
+    seekMock.mockClear()
+    currentTimeRef.value = 360
+    eventMitt.emit(EVENTS.TIMEUPDATE, ctx)
+    expect(seekMock).toHaveBeenCalledWith(500)
+    eventMitt.emit(EVENTS.SEEKED, ctx)
+
+    // 第二段处于 700s（出入点区间内），保持 stay 不跳转
+    seekMock.mockClear()
+    currentTimeRef.value = 700
+    eventMitt.emit(EVENTS.TIMEUPDATE, ctx)
+    expect(seekMock).not.toHaveBeenCalled()
+
+    // 播完第二段 920s，自动暂停并提示播放完毕
+    currentTimeRef.value = 920
+    eventMitt.emit(EVENTS.TIMEUPDATE, ctx)
+    await nextTick()
+    expect(pauseMock).toHaveBeenCalledTimes(1)
+    expect(hudShowMock).toHaveBeenCalledWith(expect.objectContaining({ title: '打点片段已播放完毕' }))
+
+    // 用户再次点击播放，自动回到首段 60s
+    seekMock.mockClear()
+    pausedRef.value = false
+    await nextTick()
+    expect(seekMock).toHaveBeenCalledWith(60)
   })
 })

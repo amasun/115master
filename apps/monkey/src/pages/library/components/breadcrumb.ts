@@ -32,6 +32,7 @@ export interface LibraryBreadcrumbContext {
   routeName: string
   view: LibraryView
   sectionName?: string
+  playlistName?: string
   actor?: string
   genre?: string
   director?: string
@@ -124,7 +125,9 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
     kept.push('view')
     const viewLabel = ctx.view.startsWith('section:')
       ? (ctx.sectionName || '自建栏目')
-      : VIEW_LABELS[ctx.view as 'cinema' | 'starred' | 'marked']
+      : ctx.view.startsWith('playlist:')
+        ? (ctx.playlistName ? `片单：${ctx.playlistName}` : '自定义片单')
+        : VIEW_LABELS[ctx.view as 'cinema' | 'starred' | 'marked']
     items.push({
       key: `view:${ctx.view}`,
       label: viewLabel,

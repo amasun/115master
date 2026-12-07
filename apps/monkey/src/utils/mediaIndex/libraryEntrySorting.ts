@@ -3,6 +3,8 @@ import type { LibraryEntry, LibraryFilterState, UncensoredKind } from './types'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 
 export interface LibraryQueryOptions {
+  includeKeys?: ReadonlySet<string>
+  playlistOrderMap?: ReadonlyMap<string, number>
   excludeKeys?: ReadonlySet<string>
   hideAdVideos?: boolean
   adFilterOptions?: AdVideoDetectOptions
@@ -82,7 +84,19 @@ export function getEntrySortKey(entry: LibraryEntry): string {
   return entry.externalId || entry.meta?.title || entry.files[0]?.name || ''
 }
 
-export function compareEntries(a: LibraryEntry, b: LibraryEntry, filter: LibraryFilterState): number {
+export function compareEntries(
+  a: LibraryEntry,
+  b: LibraryEntry,
+  filter: LibraryFilterState,
+  playlistOrderMap?: ReadonlyMap<string, number>,
+): number {
+  if (filter.sortBy === 'playlistOrder' && playlistOrderMap) {
+    const oa = playlistOrderMap.get(a.mediaKey) ?? Number.MAX_SAFE_INTEGER
+    const ob = playlistOrderMap.get(b.mediaKey) ?? Number.MAX_SAFE_INTEGER
+    if (oa !== ob)
+      return filter.sortAsc ? ob - oa : oa - ob
+  }
+
   const factor = filter.sortAsc ? 1 : -1
 
   if (filter.sortBy === 'releaseDate') {
