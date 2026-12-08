@@ -11,6 +11,7 @@ import {
   parsePlaylistViewId,
   removeEntriesFromMediaPlaylist,
   sanitizeMediaPlaylists,
+  toggleMediaPlaylistPinned,
   updateMediaPlaylistRecord,
 } from '../playlistStore'
 
@@ -166,5 +167,29 @@ describe('playlistStore', () => {
       { mediaKey: 'jav:A-1', fids: ['f1', 'f2'], addedAt: 100 },
       { mediaKey: 'movie:tmdb:99', fids: ['f9'], addedAt: 300 },
     ])
+  })
+
+  it('supports pinning playlists to the main sider area and preserving pinned state across merge', () => {
+    const created = createMediaPlaylistRecord([], { name: '置顶精选', pinnedToSider: true }, 1000)
+    expect(created.created?.pinnedToSider).toBe(true)
+
+    const toggledOff = toggleMediaPlaylistPinned(created.playlists, created.created!.id, 2000)
+    expect(toggledOff.pinned).toBe(false)
+    expect(toggledOff.playlists[0]?.pinnedToSider).toBeUndefined()
+
+    const toggledOn = toggleMediaPlaylistPinned(toggledOff.playlists, created.created!.id, 3000)
+    expect(toggledOn.pinned).toBe(true)
+    expect(toggledOn.playlists[0]?.pinnedToSider).toBe(true)
+
+    const sanitized = sanitizeMediaPlaylists([
+      { ...toggledOn.playlists[0]!, pinnedToSider: false as unknown as boolean },
+    ])
+    expect(sanitized[0]?.pinnedToSider).toBeUndefined()
+
+    const merged = mergeMediaPlaylists(
+      toggledOff.playlists,
+      toggledOn.playlists,
+    )
+    expect(merged[0]?.pinnedToSider).toBe(true)
   })
 })

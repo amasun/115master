@@ -31,6 +31,23 @@
         />
       </label>
 
+      <label class="flex cursor-pointer items-center gap-2.5 text-xs text-[#E4E4E7]">
+        <input
+          v-model="pinnedInput"
+          type="checkbox"
+          class="checkbox checkbox-xs checkbox-primary"
+        >
+        <span>置顶到左侧主栏目区（与物理栏目并列展示）</span>
+      </label>
+
+      <!-- 创建模式下预设收录作品提示 -->
+      <div
+        v-if="!isEdit && initialEntries.length > 0"
+        class="rounded-xl border border-[#B6F508]/25 bg-[#B6F508]/10 px-3 py-2 text-xs text-[#E4E4E7]"
+      >
+        创建后将自动收录 <span class="font-semibold text-[#B6F508]">{{ initialEntries.length }}</span> 部作品（不移动网盘原文件）。
+      </div>
+
       <!-- 编辑模式下管理片单内作品顺序 -->
       <div v-if="isEdit" class="flex flex-col gap-2 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -189,7 +206,9 @@ const toast = useToast()
 
 const nameInput = shallowRef('')
 const descriptionInput = shallowRef('')
+const pinnedInput = shallowRef(false)
 const draftItems = ref<MediaPlaylistItem[]>([])
+const initialEntries = shallowRef<LibraryEntry[]>([])
 
 const isEdit = computed(() => store.playlistFormTarget?.mode === 'edit')
 const editingPlaylist = computed(() => {
@@ -248,11 +267,14 @@ watch(
     if (!target)
       return
     if (target.mode === 'create') {
-      nameInput.value = ''
-      descriptionInput.value = ''
+      nameInput.value = target.initialName ?? ''
+      descriptionInput.value = target.initialDescription ?? ''
+      pinnedInput.value = false
       draftItems.value = []
+      initialEntries.value = target.initialEntries ? [...target.initialEntries] : []
       return
     }
+    initialEntries.value = []
     const existing = store.playlists.find(item => item.id === target.playlistId)
     if (!existing) {
       store.closePlaylistFormDialog()
@@ -260,6 +282,7 @@ watch(
     }
     nameInput.value = existing.name
     descriptionInput.value = existing.description ?? ''
+    pinnedInput.value = Boolean(existing.pinnedToSider)
     draftItems.value = existing.items.map(item => ({
       ...item,
       ...(item.fids ? { fids: [...item.fids] } : {}),
@@ -321,6 +344,7 @@ function handleSubmit() {
     store.updatePlaylist(editingPlaylist.value.id, {
       name,
       description: descriptionInput.value,
+      pinnedToSider: pinnedInput.value,
       items: draftItems.value,
     })
     toast.success(`已保存片单「${name}」`)
@@ -328,15 +352,24 @@ function handleSubmit() {
     return
   }
 
+  const presetEntries = initialEntries.value
   const created = store.createPlaylist({
     name,
     description: descriptionInput.value,
+    pinnedToSider: pinnedInput.value,
+    ...(presetEntries.length > 0 ? { entries: presetEntries } : {}),
   })
   if (!created) {
     toast.error('创建片单失败')
     return
   }
-  toast.success(`已创建片单「${created.name}」`)
+  if (presetEntries.length > 0) {
+    store.setView(`playlist:${created.id}`)
+    toast.success(`已创建片单「${created.name}」（收录 ${presetEntries.length} 部作品）`)
+  }
+  else {
+    toast.success(`已创建片单「${created.name}」`)
+  }
   store.closePlaylistFormDialog()
 }
 

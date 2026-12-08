@@ -292,6 +292,17 @@
           <span>批量移动</span>
         </Button>
         <Button
+          v-if="hasPhysicalSectionFolders"
+          size="xs"
+          variant="soft"
+          class="gap-1 rounded-full"
+          :disabled="selectedFiles.length === 0"
+          @click="handleBatchMoveToSection"
+        >
+          <Icon :name="I.FOLDER_OPEN" class="text-xs" />
+          <span>移到栏目目录</span>
+        </Button>
+        <Button
           size="xs"
           variant="soft"
           class="gap-1 rounded-full"
@@ -671,6 +682,10 @@ const baseCardMenuGroups = fileActions.buildFileMenuGroups(
   },
 )
 
+const hasPhysicalSectionFolders = computed(() =>
+  store.customSections.some(section => section.folders.length > 0),
+)
+
 const cardMenuGroups = computed<ActionMenuGroup[]>(() => {
   const entry = activeMenuEntry.value
   const currentNote = entry ? store.getMediaNote(entry.mediaKey) : ''
@@ -686,6 +701,16 @@ const cardMenuGroups = computed<ActionMenuGroup[]>(() => {
           store.openAddToPlaylistDialog([entry])
       },
     },
+    ...(hasPhysicalSectionFolders.value && entry
+      ? [{
+          id: 'quick-move-to-section',
+          label: '快捷移到物理栏目目录…',
+          leading: actionIcon(I.FOLDER_OPEN),
+          onSelect: () => {
+            void fileActions.moveEntriesToSectionDialog([entry])
+          },
+        }]
+      : []),
     ...(activePlaylist.value
       ? [{
           id: 'remove-from-current-playlist',
@@ -881,6 +906,12 @@ function handleBatchRemoveFromPlaylist() {
 
 async function handleBatchMove() {
   const moved = await fileActions.moveEntries(selectedEntries.value)
+  if (moved)
+    exitSelectionMode()
+}
+
+async function handleBatchMoveToSection() {
+  const moved = await fileActions.moveEntriesToSectionDialog(selectedEntries.value)
   if (moved)
     exitSelectionMode()
 }

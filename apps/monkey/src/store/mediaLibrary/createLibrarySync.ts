@@ -9,7 +9,7 @@ import type {
   UnifiedMediaMeta,
 } from '@/utils/mediaIndex'
 import type { ActorWorksCacheEntry } from '@/utils/superSearch'
-import type { IndexRootCategory, IndexRootFolder, normalizeCustomSections as normalizeCustomSectionsFn } from '@/utils/userSettings'
+import type { CustomLibrarySection, IndexRootCategory, IndexRootFolder, normalizeCustomSections as normalizeCustomSectionsFn } from '@/utils/userSettings'
 import { openCustomSectionDialog } from '@/components/CustomSectionDialog'
 import { openIndexFolderPicker } from '@/components/IndexFolderPicker'
 import { markerStore } from '@/utils/cache/markerStore'
@@ -361,14 +361,23 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
     return true
   }
 
+  async function addCustomSectionDirect(
+    section: CustomLibrarySection,
+    options: { sync?: boolean, switchView?: boolean } = {},
+  ): Promise<CustomLibrarySection> {
+    ctx.customSections.value = [...normalizeCustomSections(ctx.customSections.value), section]
+    if (options.sync !== false)
+      await syncIndex('full')
+    if (options.switchView !== false)
+      ctx.filter.view = `section:${section.id}`
+    return section
+  }
+
   async function createCustomSection() {
     const created = await openCustomSectionDialog()
     if (!created)
       return null
-    ctx.customSections.value = [...normalizeCustomSections(ctx.customSections.value), created]
-    await syncIndex('full')
-    ctx.filter.view = `section:${created.id}`
-    return created
+    return addCustomSectionDirect(created)
   }
 
   async function editCustomSection(sectionId: string) {
@@ -579,6 +588,7 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
     refreshLocalContext,
     configureIndexRootFolders,
     configureCategoryFolders,
+    addCustomSectionDirect,
     createCustomSection,
     editCustomSection,
     deleteCustomSection,

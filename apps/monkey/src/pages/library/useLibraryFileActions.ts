@@ -1,7 +1,9 @@
 import type { Share } from '@115master/drive115'
 import type { ActionMenuGroup } from '@115master/ui'
+import type { EntriesMovePlan } from './moveEntriesPlan'
 import type { FileTagChange } from '@/utils/fileTag'
-import type { IndexedVideoLabel, LibraryEntry, LibraryFileItem } from '@/utils/mediaIndex'
+import type { IndexedVideoLabel, LibraryEntry, LibraryFileItem, MediaPlaylist } from '@/utils/mediaIndex'
+import type { CustomScrapeMode } from '@/utils/userSettings'
 import { Api } from '@115master/drive115'
 import { string } from '@115master/utils'
 import { h, ref } from 'vue'
@@ -20,7 +22,7 @@ import { enqueueBackgroundDriveTask } from '@/utils/driveBackgroundQueue'
 import { folderPathResolver } from '@/utils/driveFolderPath'
 import { safeDeleteFiles } from '@/utils/mediaIndex'
 import { buildNativeFolderUrl } from '@/utils/userSettings'
-import { planEntriesMove } from './moveEntriesPlan'
+import { inferSectionScrapeMode, planEntriesMove, sanitizeFolderName } from './moveEntriesPlan'
 
 /** 将影视库文件项映射为 useDriveAction 兼容的最小文件结构 */
 function toDriveFileItem(file: LibraryFileItem): Share.Entity.FileItem {
@@ -252,6 +254,55 @@ export function useLibraryFileActions() {
     return null
   }
 
+  async function executeMovePlanToCid(
+    destCid: string,
+    plan: EntriesMovePlan,
+  ): Promise<{ movedItems: Array<{ fid: string, targetCid: string }>, failedDirect: boolean, failedGroups: number }> {
+    const movedItems: Array<{ fid: string, targetCid: string }> = []
+    const createdSubCids: string[] = []
+    let failedDirect = false
+    let failedGroups = 0
+
+    if (plan.directFiles.length > 0) {
+      const ok = await moveAction.moveCore(destCid, plan.directFiles.map(toDriveFileItem))
+      if (ok) {
+        for (const file of plan.directFiles)
+          movedItems.push({ fid: file.fid, targetCid: destCid })
+      }
+      else {
+        failedDirect = true
+      }
+    }
+
+    for (const group of plan.subfolderGroups) {
+      const subCid = await ensureTargetSubfolder(destCid, group.folderName)
+      if (!subCid) {
+        failedGroups += 1
+        continue
+      }
+      createdSubCids.push(subCid)
+      const ok = await moveAction.moveCore(subCid, group.files.map(toDriveFileItem))
+      if (ok) {
+        for (const file of group.files)
+          movedItems.push({ fid: file.fid, targetCid: subCid })
+      }
+      else {
+        failedGroups += 1
+      }
+    }
+
+    if (movedItems.length > 0)
+      await store.applyMovedFiles(movedItems)
+    if (createdSubCids.length > 0)
+      void folderPathResolver.syncCids(createdSubCids).catch(() => {})
+
+    return {
+      movedItems,
+      failedDirect,
+      failedGroups,
+    }
+  }
+
   /** 按作品移动全部源文件：单文件直接移入目标目录，多文件自动新建独立子文件夹 */
   async function moveEntries(entries: readonly LibraryEntry[]): Promise<boolean> {
     const plan = planEntriesMove(entries)
@@ -270,43 +321,7 @@ export function useLibraryFileActions() {
     toast.info(hint)
 
     void enqueueBackgroundDriveTask(`移动 ${plan.totalEntries} 部作品（${plan.totalFiles} 个文件）`, async () => {
-      const movedItems: Array<{ fid: string, targetCid: string }> = []
-      const createdSubCids: string[] = []
-      let failedDirect = false
-      let failedGroups = 0
-
-      if (plan.directFiles.length > 0) {
-        const ok = await moveAction.moveCore(pid, plan.directFiles.map(toDriveFileItem))
-        if (ok) {
-          for (const file of plan.directFiles)
-            movedItems.push({ fid: file.fid, targetCid: pid })
-        }
-        else {
-          failedDirect = true
-        }
-      }
-
-      for (const group of plan.subfolderGroups) {
-        const subCid = await ensureTargetSubfolder(pid, group.folderName)
-        if (!subCid) {
-          failedGroups += 1
-          continue
-        }
-        createdSubCids.push(subCid)
-        const ok = await moveAction.moveCore(subCid, group.files.map(toDriveFileItem))
-        if (ok) {
-          for (const file of group.files)
-            movedItems.push({ fid: file.fid, targetCid: subCid })
-        }
-        else {
-          failedGroups += 1
-        }
-      }
-
-      if (movedItems.length > 0)
-        await store.applyMovedFiles(movedItems)
-      if (createdSubCids.length > 0)
-        void folderPathResolver.syncCids(createdSubCids).catch(() => {})
+      const { movedItems, failedDirect, failedGroups } = await executeMovePlanToCid(pid, plan)
 
       if (movedItems.length === 0) {
         toast.error('移动失败，请检查目标目录权限或稍后重试')
@@ -322,6 +337,303 @@ export function useLibraryFileActions() {
         toast.success(`已移动 ${movedItems.length} 个文件到目标目录`)
     })
     return true
+  }
+
+  /** 将逻辑片单实体化移动到物理目录，并可选将该目录创建为物理栏目 */
+  async function materializePlaylistToFolder(
+    playlist: MediaPlaylist,
+    entries: readonly LibraryEntry[],
+  ): Promise<boolean> {
+    const plan = planEntriesMove(entries)
+    if (plan.totalFiles === 0) {
+      toast.info('该片单暂无可移动的视频文件')
+      return false
+    }
+
+    const defaultCid = plan.directFiles[0]?.cid || plan.subfolderGroups[0]?.files[0]?.cid || '0'
+    const parentCid = await moveAction.moveDialog(defaultCid)
+    if (!parentCid)
+      return false
+
+    const suggestedFolderName = sanitizeFolderName(playlist.name) || '片单归档'
+    const createSubfolder = ref(true)
+    const subfolderName = ref(suggestedFolderName)
+    const bindAsSection = ref(false)
+    const scrapeMode = ref<CustomScrapeMode>(inferSectionScrapeMode(entries))
+
+    const confirmed = await new Promise<boolean>((resolve) => {
+      let didConfirm = false
+      const instance = dialog.create({
+        title: `整理片单「${playlist.name}」到物理目录`,
+        size: 'md',
+        closeOnBackdrop: true,
+        confirmText: '开始整理',
+        cancelText: '取消',
+        content: () => h('div', { class: 'flex flex-col gap-3 py-1 text-xs text-base-content/90' }, [
+          h(
+            'p',
+            { class: 'rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[#A1A1AA]' },
+            `共 ${plan.totalEntries} 部作品（${plan.totalFiles} 个视频文件），多源作品将自动归入独立子文件夹。`,
+          ),
+          h('label', { class: 'flex cursor-pointer items-center gap-2.5' }, [
+            h('input', {
+              type: 'checkbox',
+              class: 'checkbox checkbox-xs checkbox-primary',
+              checked: createSubfolder.value,
+              onChange: (event: Event) => {
+                createSubfolder.value = (event.target as HTMLInputElement).checked
+              },
+            }),
+            h('span', null, `在目标目录下新建文件夹「${suggestedFolderName}」`),
+          ]),
+          createSubfolder.value
+            ? h('label', { class: 'flex flex-col gap-1 pl-6' }, [
+                h('span', { class: 'text-base-content/70' }, '新建文件夹名称'),
+                h('input', {
+                  type: 'text',
+                  class: 'input input-sm input-bordered rounded-xl bg-base-100/80 text-xs',
+                  value: subfolderName.value,
+                  maxlength: 80,
+                  onInput: (event: Event) => {
+                    subfolderName.value = (event.target as HTMLInputElement).value
+                  },
+                }),
+              ])
+            : null,
+          h('label', { class: 'flex cursor-pointer items-center gap-2.5' }, [
+            h('input', {
+              type: 'checkbox',
+              class: 'checkbox checkbox-xs checkbox-primary',
+              checked: bindAsSection.value,
+              onChange: (event: Event) => {
+                bindAsSection.value = (event.target as HTMLInputElement).checked
+              },
+            }),
+            h('span', null, '整理完成后将该目录创建为新的物理栏目'),
+          ]),
+          bindAsSection.value
+            ? h('label', { class: 'flex flex-col gap-1 pl-6' }, [
+                h('span', { class: 'text-base-content/70' }, '新栏目专属刮削模式'),
+                h('select', {
+                  class: 'select select-sm select-bordered rounded-xl bg-base-100/80 text-xs',
+                  value: scrapeMode.value,
+                  onChange: (event: Event) => {
+                    scrapeMode.value = (event.target as HTMLSelectElement).value as CustomScrapeMode
+                  },
+                }, [
+                  h('option', { value: 'jav' }, '番号刮削（JavBus / AVBASE 等）'),
+                  h('option', { value: 'cinema' }, '院线刮削（TMDB / 豆瓣）'),
+                  h('option', { value: 'folder_collection' }, '目录合集（按文件夹聚合，不刮削）'),
+                  h('option', { value: 'none' }, '纯本地平铺（不刮削）'),
+                ]),
+              ])
+            : null,
+        ]),
+        onConfirm: () => {
+          if (createSubfolder.value && !sanitizeFolderName(subfolderName.value)) {
+            void dialog.alert({ title: '提示', content: '请输入有效的文件夹名称' })
+            return false
+          }
+          didConfirm = true
+        },
+      })
+
+      void instance.closed.then(() => {
+        resolve(didConfirm)
+      }, () => {
+        resolve(false)
+      })
+    })
+
+    if (!confirmed)
+      return false
+
+    const useSubfolder = createSubfolder.value
+    const finalFolderName = sanitizeFolderName(subfolderName.value) || suggestedFolderName
+    const shouldBindSection = bindAsSection.value
+    const targetScrapeMode = scrapeMode.value
+
+    toast.info(`已将片单「${playlist.name}」（${plan.totalFiles} 个文件）加入后台整理`)
+
+    void enqueueBackgroundDriveTask(`整理片单「${playlist.name}」到物理目录`, async () => {
+      let destCid = parentCid
+      if (useSubfolder) {
+        const createdCid = await ensureTargetSubfolder(parentCid, finalFolderName)
+        if (!createdCid) {
+          toast.error(`创建目标文件夹「${finalFolderName}」失败，已取消移动`)
+          return
+        }
+        destCid = createdCid
+        void folderPathResolver.syncCids([destCid]).catch(() => {})
+      }
+
+      const { movedItems, failedDirect, failedGroups } = await executeMovePlanToCid(destCid, plan)
+
+      if (movedItems.length === 0) {
+        toast.error('整理失败，请检查目标目录权限或稍后重试')
+        return
+      }
+
+      if (shouldBindSection) {
+        const cachedFolder = folderPathResolver.getCached(destCid)
+        const resolvedFolderName = useSubfolder
+          ? finalFolderName
+          : (cachedFolder?.name || playlist.name)
+        const resolvedFolderPath = cachedFolder?.fullPath || `/${resolvedFolderName}`
+        await store.addCustomSectionDirect({
+          id: `sec_${Date.now().toString(36)}`,
+          name: playlist.name.slice(0, 24),
+          scrapeMode: targetScrapeMode,
+          folders: [{
+            cid: destCid,
+            name: resolvedFolderName,
+            path: resolvedFolderPath,
+            category: targetScrapeMode === 'cinema' ? 'cinema' : 'jav',
+          }],
+          createdAt: Date.now(),
+        }, { sync: true, switchView: false })
+      }
+
+      if (failedDirect || failedGroups > 0) {
+        toast.warning(
+          shouldBindSection
+            ? `已移动 ${movedItems.length} 个文件并创建物理栏目「${playlist.name}」，部分文件移动失败`
+            : `已移动 ${movedItems.length} 个文件，部分文件或子目录移动失败`,
+        )
+        return
+      }
+
+      toast.success(
+        shouldBindSection
+          ? `已将 ${movedItems.length} 个文件整理到物理目录，并创建物理栏目「${playlist.name}」`
+          : `已将片单「${playlist.name}」的 ${movedItems.length} 个文件整理到物理目录`,
+      )
+    })
+
+    return true
+  }
+
+  /** 按作品直接移动全部源文件到指定目录 cid（单文件直接移入，多文件自动建子目录） */
+  async function moveEntriesToCid(
+    entries: readonly LibraryEntry[],
+    targetCid: string,
+    targetLabel?: string,
+  ): Promise<boolean> {
+    const plan = planEntriesMove(entries)
+    if (plan.totalFiles === 0)
+      return false
+
+    const destText = targetLabel ? `「${targetLabel}」` : '目标目录'
+    const subCount = plan.subfolderGroups.length
+    const hint = subCount > 0
+      ? `已将 ${plan.totalEntries} 部作品（共 ${plan.totalFiles} 个文件，含 ${subCount} 个多源自动建子文件夹）加入后台移动到${destText}`
+      : `已将 ${plan.totalFiles} 个文件加入后台移动到${destText}`
+    toast.info(hint)
+
+    void enqueueBackgroundDriveTask(`移动到${destText}（${plan.totalFiles} 个文件）`, async () => {
+      const { movedItems, failedDirect, failedGroups } = await executeMovePlanToCid(targetCid, plan)
+
+      if (movedItems.length === 0) {
+        toast.error('移动失败，请检查目标目录权限或稍后重试')
+        return
+      }
+      if (failedDirect || failedGroups > 0) {
+        toast.warning(`已移动 ${movedItems.length} 个文件到${destText}，部分文件或子目录移动失败`)
+        return
+      }
+      if (subCount > 0)
+        toast.success(`已移动 ${movedItems.length} 个文件到${destText}（其中 ${subCount} 部多源作品已自动收入独立子文件夹）`)
+      else
+        toast.success(`已移动 ${movedItems.length} 个文件到${destText}`)
+    })
+    return true
+  }
+
+  /** 弹出物理栏目目录快捷选择器，一键将作品移动到任意自建物理栏目的绑定目录 */
+  async function moveEntriesToSectionDialog(entries: readonly LibraryEntry[]): Promise<boolean> {
+    const plan = planEntriesMove(entries)
+    if (plan.totalFiles === 0) {
+      toast.info('当前选中的作品暂无可移动的视频文件')
+      return false
+    }
+
+    const targets = store.customSections.flatMap(section =>
+      section.folders.map(folder => ({
+        key: `${section.id}:${folder.cid}`,
+        sectionName: section.name,
+        cid: folder.cid,
+        folderName: folder.name,
+        folderPath: folder.path || folder.name,
+        label: `${section.name} · ${folder.name}`,
+      })),
+    )
+    if (targets.length === 0) {
+      toast.info('暂无已绑定目录的物理栏目，请先新建物理栏目')
+      return false
+    }
+
+    const selectedKey = ref(targets[0]!.key)
+    const picked = await new Promise<(typeof targets)[number] | null>((resolve) => {
+      let result: (typeof targets)[number] | null = null
+      const instance = dialog.create({
+        title: `快捷移动到物理栏目目录（${plan.totalEntries} 部作品）`,
+        size: 'md',
+        closeOnBackdrop: true,
+        confirmText: '移动到选中目录',
+        cancelText: '取消',
+        content: () => h('div', { class: 'flex max-h-80 flex-col gap-1.5 overflow-y-auto py-1 text-xs' }, [
+          h(
+            'p',
+            { class: 'mb-1 text-[11px] text-[#A1A1AA]' },
+            '点击选中目标物理栏目目录（双击可直接移动）；多文件作品将自动归入独立子文件夹。',
+          ),
+          ...targets.map(target => h(
+            'button',
+            {
+              type: 'button',
+              class: [
+                'flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors',
+                selectedKey.value === target.key
+                  ? 'border-[#B6F508]/60 bg-[#B6F508]/10 text-[#F4F4F5]'
+                  : 'border-white/10 bg-white/[0.03] text-[#D4D4D8] hover:bg-white/[0.06]',
+              ].join(' '),
+              onClick: () => {
+                selectedKey.value = target.key
+              },
+              onDblclick: () => {
+                result = target
+                instance.close()
+              },
+            },
+            [
+              h('div', { class: 'flex min-w-0 flex-col gap-0.5' }, [
+                h('div', { class: 'flex items-center gap-2' }, [
+                  h('span', { class: 'badge badge-xs badge-soft badge-primary rounded-full' }, target.sectionName),
+                  h('span', { class: 'truncate font-medium' }, target.folderName),
+                ]),
+                h('span', { class: 'truncate text-[11px] text-[#71717A]' }, target.folderPath),
+              ]),
+            ],
+          )),
+        ]),
+        onConfirm: () => {
+          const matched = targets.find(item => item.key === selectedKey.value) ?? null
+          if (!matched)
+            return false
+          result = matched
+        },
+      })
+
+      void instance.closed.then(() => {
+        resolve(result)
+      }, () => {
+        resolve(null)
+      })
+    })
+
+    if (!picked)
+      return false
+    return moveEntriesToCid(entries, picked.cid, picked.label)
   }
 
   async function tagFilesBatch(files: LibraryFileItem[], onQueued?: () => void): Promise<void> {
@@ -618,6 +930,9 @@ export function useLibraryFileActions() {
     moveFile,
     moveFilesBatch,
     moveEntries,
+    moveEntriesToCid,
+    moveEntriesToSectionDialog,
+    materializePlaylistToFolder,
     tagFilesBatch,
     starFilesBatch,
     deleteFilesBatch,

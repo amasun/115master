@@ -1,4 +1,5 @@
 import type { LibraryEntry, LibraryFileItem } from '@/utils/mediaIndex/types'
+import type { CustomScrapeMode } from '@/utils/userSettings'
 import { string } from '@115master/utils'
 import { parseCinemaTitle } from '@/utils/mediaIndex/cinemaTitleParser'
 
@@ -113,4 +114,31 @@ export function planEntriesMove(entries: readonly LibraryEntry[]): EntriesMovePl
     totalFiles,
     totalEntries,
   }
+}
+
+/** 根据作品列表的主导类型推断适合新建物理栏目的刮削模式 */
+export function inferSectionScrapeMode(entries: readonly LibraryEntry[]): CustomScrapeMode {
+  let javCount = 0
+  let cinemaCount = 0
+  let collectionCount = 0
+  let otherCount = 0
+
+  for (const entry of entries) {
+    if (entry.kind === 'jav')
+      javCount += 1
+    else if (entry.kind === 'movie' || entry.kind === 'tv')
+      cinemaCount += 1
+    else if (entry.kind === 'collection')
+      collectionCount += 1
+    else
+      otherCount += 1
+  }
+
+  if (cinemaCount > javCount && cinemaCount >= collectionCount && cinemaCount >= otherCount)
+    return 'cinema'
+  if (collectionCount > javCount && collectionCount >= otherCount)
+    return 'folder_collection'
+  if (otherCount > javCount)
+    return 'none'
+  return 'jav'
 }

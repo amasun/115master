@@ -1,2 +1,7 @@
-export { openCustomSectionDialog } from './openCustomSectionDialog'
-export type { OpenCustomSectionDialogOptions } from './openCustomSectionDialog'
+export { openCreateLibraryCollectionDialog, openCustomSectionDialog } from './openCustomSectionDialog'
+export type {
+  CustomSectionDialogKind,
+  CustomSectionDialogResult,
+  OpenCreateLibraryCollectionDialogOptions,
+  OpenCustomSectionDialogOptions,
+} from './openCustomSectionDialog'

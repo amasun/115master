@@ -51,6 +51,8 @@ export interface MediaPlaylist {
   id: string
   name: string
   description?: string
+  /** 是否置顶到左侧主栏目区（与物理栏目并列展示） */
+  pinnedToSider?: boolean
   items: MediaPlaylistItem[]
   createdAt: number
   updatedAt: number

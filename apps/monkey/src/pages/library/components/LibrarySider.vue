@@ -103,6 +103,34 @@
             >{{ store.sectionCounts[section.id] ?? 0 }}</span>
           </button>
         </li>
+        <li
+          v-for="playlist in pinnedPlaylists"
+          :key="`pinned-${playlist.id}`"
+        >
+          <button
+            type="button"
+            class="flex h-9 w-full items-center justify-between rounded-lg px-3 text-sm transition-colors"
+            :class="isPlaylistActive(playlist.id)
+              ? 'bg-[#18181B] font-semibold text-[#F4F4F5]'
+              : 'text-[#A1A1AA] hover:bg-white/[0.05] hover:text-[#F4F4F5]'"
+            :title="playlist.description ? `${playlist.name}（已置顶片单）— ${playlist.description}` : `${playlist.name}（已置顶片单）`"
+            @click="selectView(`playlist:${playlist.id}`)"
+            @contextmenu.prevent="openNavMenu($event, { kind: 'playlist', playlistId: playlist.id })"
+          >
+            <span class="flex min-w-0 items-center gap-2.5">
+              <Icon
+                :name="I.PLAYLIST"
+                class="shrink-0 text-lg"
+                :class="isPlaylistActive(playlist.id) ? 'text-[#B6F508]' : ''"
+              />
+              <span class="truncate">{{ playlist.name }}</span>
+            </span>
+            <span
+              class="shrink-0 text-xs tabular-nums"
+              :class="isPlaylistActive(playlist.id) ? 'text-[#B6F508]' : 'text-[#71717A]'"
+            >{{ store.playlistCounts[playlist.id] ?? 0 }}</span>
+          </button>
+        </li>
         <li>
           <button
             type="button"
@@ -238,59 +266,43 @@
         </ul>
       </template>
 
-      <!-- 自定义片单 / 收藏夹 -->
-      <div class="my-2 h-px w-full shrink-0 bg-white/[0.06]" />
-      <div class="flex shrink-0 items-center justify-between px-3 py-1">
-        <span class="text-[11px] font-medium tracking-wide text-[#71717A]">片单收藏</span>
-        <button
-          type="button"
-          title="新建自定义片单"
-          aria-label="新建自定义片单"
-          class="inline-flex size-5 cursor-pointer items-center justify-center rounded-md text-[#A1A1AA] transition-colors hover:bg-white/[0.08] hover:text-[#F4F4F5]"
-          @click="store.openCreatePlaylistDialog()"
-        >
-          <Icon :name="I.PLUS" class="text-xs" />
-        </button>
-      </div>
-      <ul v-if="store.playlists.length > 0" class="flex shrink-0 flex-col gap-0.5">
-        <li
-          v-for="playlist in store.playlists"
-          :key="playlist.id"
-        >
-          <button
-            type="button"
-            class="flex h-9 w-full items-center justify-between rounded-lg px-3 text-sm transition-colors"
-            :class="isPlaylistActive(playlist.id)
-              ? 'bg-[#18181B] font-semibold text-[#F4F4F5]'
-              : 'text-[#A1A1AA] hover:bg-white/[0.05] hover:text-[#F4F4F5]'"
-            :title="playlist.description ? `${playlist.name} — ${playlist.description}` : playlist.name"
-            @click="selectView(`playlist:${playlist.id}`)"
-            @contextmenu.prevent="openNavMenu($event, { kind: 'playlist', playlistId: playlist.id })"
+      <!-- 自定义片单 / 收藏夹（新建入口统一置于侧栏下半栏） -->
+      <template v-if="unpinnedPlaylists.length > 0">
+        <div class="my-2 h-px w-full shrink-0 bg-white/[0.06]" />
+        <div class="flex shrink-0 items-center px-3 py-1">
+          <span class="text-[11px] font-medium tracking-wide text-[#71717A]">片单收藏</span>
+        </div>
+        <ul class="flex shrink-0 flex-col gap-0.5">
+          <li
+            v-for="playlist in unpinnedPlaylists"
+            :key="playlist.id"
           >
-            <span class="flex min-w-0 items-center gap-2.5">
-              <Icon
-                :name="I.PLAYLIST"
-                class="shrink-0 text-lg"
-                :class="isPlaylistActive(playlist.id) ? 'text-[#B6F508]' : ''"
-              />
-              <span class="truncate">{{ playlist.name }}</span>
-            </span>
-            <span
-              class="shrink-0 text-xs tabular-nums"
-              :class="isPlaylistActive(playlist.id) ? 'text-[#B6F508]' : 'text-[#71717A]'"
-            >{{ store.playlistCounts[playlist.id] ?? 0 }}</span>
-          </button>
-        </li>
-      </ul>
-      <button
-        v-else
-        type="button"
-        class="mx-1 mt-0.5 flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-white/[0.08] px-3 text-xs text-[#71717A] transition-colors hover:border-white/20 hover:bg-white/[0.03] hover:text-[#A1A1AA]"
-        @click="store.openCreatePlaylistDialog()"
-      >
-        <Icon :name="I.PLUS" class="text-xs" />
-        <span>新建自定义片单</span>
-      </button>
+            <button
+              type="button"
+              class="flex h-9 w-full items-center justify-between rounded-lg px-3 text-sm transition-colors"
+              :class="isPlaylistActive(playlist.id)
+                ? 'bg-[#18181B] font-semibold text-[#F4F4F5]'
+                : 'text-[#A1A1AA] hover:bg-white/[0.05] hover:text-[#F4F4F5]'"
+              :title="playlist.description ? `${playlist.name} — ${playlist.description}` : playlist.name"
+              @click="selectView(`playlist:${playlist.id}`)"
+              @contextmenu.prevent="openNavMenu($event, { kind: 'playlist', playlistId: playlist.id })"
+            >
+              <span class="flex min-w-0 items-center gap-2.5">
+                <Icon
+                  :name="I.PLAYLIST"
+                  class="shrink-0 text-lg"
+                  :class="isPlaylistActive(playlist.id) ? 'text-[#B6F508]' : ''"
+                />
+                <span class="truncate">{{ playlist.name }}</span>
+              </span>
+              <span
+                class="shrink-0 text-xs tabular-nums"
+                :class="isPlaylistActive(playlist.id) ? 'text-[#B6F508]' : 'text-[#71717A]'"
+              >{{ store.playlistCounts[playlist.id] ?? 0 }}</span>
+            </button>
+          </li>
+        </ul>
+      </template>
     </div>
 
     <div class="mt-auto shrink-0 pt-3">
@@ -321,6 +333,7 @@ import LogoMark from '@/assets/logo-mark.svg?component'
 import { useToast } from '@/components'
 import { useCloudDownloadAction } from '@/hooks/useDriveAction/useCloudDownloadAction'
 import { I, Icon } from '@/icons'
+import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
 import LibrarySiderSyncPanel from './LibrarySiderSyncPanel.vue'
@@ -330,6 +343,7 @@ const router = useRouter()
 const store = useMediaLibraryStore()
 const tagStore = useTagStore()
 const cloudAction = useCloudDownloadAction()
+const fileActions = useLibraryFileActions()
 const dialog = useAppDialog()
 const toast = useToast()
 
@@ -357,6 +371,9 @@ const isCinemaActive = computed(() =>
 function isSectionActive(sectionId: string): boolean {
   return isWallRoute.value && store.filter.view === `section:${sectionId}` && !store.filter.actor && !store.filter.genre && !store.filter.publisher && !store.filter.uncensoredKind && !store.filter.driveLabel && !store.filter.autoTag
 }
+const pinnedPlaylists = computed(() => store.playlists.filter(item => item.pinnedToSider))
+const unpinnedPlaylists = computed(() => store.playlists.filter(item => !item.pinnedToSider))
+
 function isPlaylistActive(playlistId: string): boolean {
   return isWallRoute.value && store.filter.view === `playlist:${playlistId}` && !store.filter.actor && !store.filter.genre && !store.filter.publisher && !store.filter.uncensoredKind && !store.filter.driveLabel && !store.filter.autoTag
 }
@@ -463,6 +480,29 @@ const navMenuGroups = computed<ActionMenuGroup[]>(() => {
             store.openEditPlaylistDialog(playlist.id)
           },
         },
+        {
+          id: 'toggle-pin-playlist',
+          label: playlist.pinnedToSider ? '取消置顶到主栏目区' : '置顶到主栏目区',
+          leading: menuIcon(I.TOP),
+          onSelect: () => {
+            const pinned = store.togglePlaylistPinned(playlist.id)
+            toast.success(
+              pinned
+                ? `已将片单「${playlist.name}」置顶到主栏目区`
+                : `已取消置顶片单「${playlist.name}」`,
+            )
+          },
+        },
+        ...(store.getPlaylistEntries(playlist.id).length > 0
+          ? [{
+              id: 'materialize-playlist',
+              label: '整理到物理目录…',
+              leading: menuIcon(I.FOLDER_OPEN),
+              onSelect: () => {
+                void fileActions.materializePlaylistToFolder(playlist, store.getPlaylistEntries(playlist.id))
+              },
+            }]
+          : []),
         ...(playlist.items.length > 0
           ? [{
               id: 'clear-playlist',
@@ -507,6 +547,7 @@ const navMenuGroups = computed<ActionMenuGroup[]>(() => {
   }
 
   const sectionId = target.sectionId
+  const section = store.customSections.find(item => item.id === sectionId)
   return [
     [
       {
@@ -517,6 +558,25 @@ const navMenuGroups = computed<ActionMenuGroup[]>(() => {
           void store.editCustomSection(sectionId)
         },
       },
+      ...(section
+        ? [{
+            id: 'save-section-as-playlist',
+            label: '存为自定义片单',
+            leading: menuIcon(I.PLAYLIST),
+            onSelect: () => {
+              const sectionEntries = store.getSectionEntries(sectionId)
+              if (sectionEntries.length === 0) {
+                toast.info('该栏目暂无作品可收录')
+                return
+              }
+              store.openCreatePlaylistDialog({
+                initialName: `${section.name} 精选`,
+                initialDescription: `由物理栏目「${section.name}」派生`,
+                initialEntries: sectionEntries,
+              })
+            },
+          }]
+        : []),
       {
         id: 'resync-section',
         label: '全量重建索引',

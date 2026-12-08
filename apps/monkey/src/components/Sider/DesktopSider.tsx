@@ -22,12 +22,17 @@ const DesktopSider = defineComponent({
     const toast = useToast()
 
     async function handleCreateCustomSection() {
-      const created = await store.createCustomSection()
+      const created = await store.createCustomSectionOrPlaylist('section')
       if (created) {
-        toast.success(`已创建栏目「${created.name}」`)
+        toast.success(
+          created.kind === 'playlist'
+            ? `已创建片单「${created.name}」`
+            : `已创建栏目「${created.name}」`,
+        )
         if (route.name !== 'library') {
           store.scrollTop = 0
-          void router.push({ name: 'library' })
+          const view = created.kind === 'playlist' ? `playlist:${created.id}` : `section:${created.id}`
+          void router.push({ name: 'library', query: { view } })
         }
       }
     }
@@ -62,10 +67,10 @@ const DesktopSider = defineComponent({
             variant="ghost"
             class="hover:bg-base-content/5 text-base-content/75 hover:text-base-content justify-start gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors"
             onClick={handleCreateCustomSection}
-            title="新建自定义栏目"
+            title="新建物理目录栏目或逻辑片单"
           >
             <Icon class="text-lg" name={I.PLUS} />
-            <span>新建栏目</span>
+            <span>新建栏目 / 片单</span>
           </Button>
           <Button
             variant="ghost"

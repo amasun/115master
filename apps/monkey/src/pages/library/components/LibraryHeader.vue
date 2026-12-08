@@ -239,6 +239,21 @@
 
       <!-- 常驻目录 / 栏目配置入口 -->
       <Tooltip
+        v-if="!isActors && !isCleanup && !isDetail && headerSecondaryAction"
+        :content="headerSecondaryAction.tooltip"
+      >
+        <Button
+          variant="glass-floating"
+          size="sm"
+          class="hidden gap-1.5 rounded-full px-3 text-xs sm:inline-flex"
+          :disabled="store.indexing || headerSecondaryAction.disabled"
+          @click="headerSecondaryAction.onClick()"
+        >
+          <Icon :name="headerSecondaryAction.icon" class="text-sm" />
+          <span>{{ headerSecondaryAction.label }}</span>
+        </Button>
+      </Tooltip>
+      <Tooltip
         v-if="!isActors && !isCleanup && !isDetail && headerFolderAction"
         :content="headerFolderAction.tooltip"
       >
@@ -274,6 +289,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSuperSearchDialog } from '@/components/SuperSearch'
 import { I, Icon } from '@/icons'
+import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
@@ -295,6 +311,7 @@ const router = useRouter()
 const store = useMediaLibraryStore()
 const tagStore = useTagStore()
 const openSuperSearch = useSuperSearchDialog()
+const fileActions = useLibraryFileActions()
 const isDetail = computed(() => route.name === 'library-detail')
 const isActors = computed(() => route.name === 'library-actors')
 const isCleanup = computed(() => route.name === 'library-cleanup')
@@ -506,6 +523,44 @@ const hideAdTooltip = computed(() => {
   return store.hideAdVideos
     ? `已隐藏疑似广告视频（${rule}${countText}），点击显示全部`
     : `显示全部视频（点击隐藏疑似广告：${rule}${countText}）`
+})
+
+const headerSecondaryAction = computed<{ label: string, tooltip: string, icon: (typeof I)[keyof typeof I], disabled?: boolean, onClick: () => void } | null>(() => {
+  if (activePlaylist.value) {
+    const playlist = activePlaylist.value
+    const playlistEntries = store.getPlaylistEntries(playlist.id)
+    return {
+      label: '整理到目录',
+      tooltip: `将片单「${playlist.name}」内的作品整理移动到 115 物理目录（可选创建物理栏目）`,
+      icon: I.FOLDER_OPEN,
+      disabled: playlistEntries.length === 0,
+      onClick: () => {
+        void fileActions.materializePlaylistToFolder(playlist, playlistEntries)
+      },
+    }
+  }
+  if (activeCustomSection.value) {
+    const section = activeCustomSection.value
+    const currentEntries = store.filteredEntries
+    return {
+      label: '存为片单',
+      tooltip: hasActiveFilter.value
+        ? `将栏目「${section.name}」当前筛选结果（${currentEntries.length} 部）存为自定义片单`
+        : `将物理栏目「${section.name}」存为自定义片单`,
+      icon: I.PLAYLIST,
+      disabled: currentEntries.length === 0,
+      onClick: () => {
+        store.openCreatePlaylistDialog({
+          initialName: hasActiveFilter.value ? `${section.name} 筛选` : `${section.name} 精选`,
+          initialDescription: hasActiveFilter.value
+            ? `由栏目「${section.name}」当前筛选结果派生`
+            : `由物理栏目「${section.name}」派生`,
+          initialEntries: currentEntries,
+        })
+      },
+    }
+  }
+  return null
 })
 
 const headerFolderAction = computed<{ label: string, tooltip: string, icon?: (typeof I)[keyof typeof I], onClick: () => void } | null>(() => {

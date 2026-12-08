@@ -7,12 +7,14 @@ export const MAX_PLAYLIST_DESCRIPTION_LENGTH = 200
 export interface CreateMediaPlaylistInput {
   name: string
   description?: string
+  pinnedToSider?: boolean
   entries?: readonly Pick<LibraryEntry, 'mediaKey' | 'files'>[]
 }
 
 export interface UpdateMediaPlaylistPatch {
   name?: string
   description?: string
+  pinnedToSider?: boolean
   items?: readonly MediaPlaylistItem[]
 }
 
@@ -127,12 +129,14 @@ export function sanitizeMediaPlaylists(raw: unknown): MediaPlaylist[] {
       ? candidate.updatedAt
       : createdAt
     const description = normalizeDescription(candidate.description)
+    const pinnedToSider = candidate.pinnedToSider === true
     const items = sanitizePlaylistItems(candidate.items, createdAt)
 
     result.push({
       id,
       name,
       ...(description ? { description } : {}),
+      ...(pinnedToSider ? { pinnedToSider: true } : {}),
       items,
       createdAt,
       updatedAt,
@@ -177,6 +181,7 @@ export function createMediaPlaylistRecord(
     id,
     name,
     ...(description ? { description } : {}),
+    ...(input.pinnedToSider ? { pinnedToSider: true } : {}),
     items,
     createdAt: now,
     updatedAt: now,
@@ -206,6 +211,9 @@ export function updateMediaPlaylistRecord(
     const nextDescription = patch.description !== undefined
       ? normalizeDescription(patch.description)
       : item.description
+    const nextPinned = patch.pinnedToSider !== undefined
+      ? Boolean(patch.pinnedToSider)
+      : Boolean(item.pinnedToSider)
     const nextItems = patch.items !== undefined
       ? sanitizePlaylistItems(patch.items, now)
       : item.items
@@ -215,14 +223,18 @@ export function updateMediaPlaylistRecord(
       name: nextName || item.name,
       ...(nextDescription ? { description: nextDescription } : {}),
       ...(!nextDescription ? { description: undefined } : {}),
+      ...(nextPinned ? { pinnedToSider: true } : {}),
+      ...(!nextPinned ? { pinnedToSider: undefined } : {}),
       items: nextItems,
       updatedAt: now,
     }
   }).map((item) => {
-    if (item.description !== undefined)
-      return item
-    const { description: _omit, ...rest } = item
-    return rest
+    const cleaned = { ...item }
+    if (cleaned.description === undefined)
+      delete cleaned.description
+    if (cleaned.pinnedToSider === undefined)
+      delete cleaned.pinnedToSider
+    return cleaned
   })
 }
 
@@ -243,6 +255,22 @@ export function clearMediaPlaylistItemsRecord(
   now = Date.now(),
 ): MediaPlaylist[] {
   return updateMediaPlaylistRecord(existing, playlistId, { items: [] }, now)
+}
+
+export function toggleMediaPlaylistPinned(
+  existing: readonly MediaPlaylist[],
+  playlistId: string,
+  now = Date.now(),
+): { playlists: MediaPlaylist[], pinned: boolean } {
+  const sanitized = sanitizeMediaPlaylists(existing)
+  const target = sanitized.find(item => item.id === playlistId.trim())
+  if (!target)
+    return { playlists: sanitized, pinned: false }
+  const nextPinned = !target.pinnedToSider
+  return {
+    playlists: updateMediaPlaylistRecord(sanitized, target.id, { pinnedToSider: nextPinned }, now),
+    pinned: nextPinned,
+  }
 }
 
 export function addEntriesToMediaPlaylist(
@@ -433,11 +461,13 @@ export function mergeMediaPlaylists(
 
     const nextName = preferIncomingMeta ? incomingPlaylist.name : existing.name
     const nextDescription = preferIncomingMeta ? incomingPlaylist.description : existing.description
+    const nextPinned = preferIncomingMeta ? incomingPlaylist.pinnedToSider : existing.pinnedToSider
 
     mergedById.set(incomingPlaylist.id, {
       id: existing.id,
       name: nextName,
       ...(nextDescription ? { description: nextDescription } : {}),
+      ...(nextPinned ? { pinnedToSider: true } : {}),
       items: itemOrder.map(key => itemByKey.get(key)!).filter(Boolean),
       createdAt: Math.min(existing.createdAt, incomingPlaylist.createdAt),
       updatedAt: Math.max(existing.updatedAt, incomingPlaylist.updatedAt),

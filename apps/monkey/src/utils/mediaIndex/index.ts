@@ -207,6 +207,7 @@ export {
   parsePlaylistViewId,
   removeEntriesFromMediaPlaylist,
   sanitizeMediaPlaylists,
+  toggleMediaPlaylistPinned,
   updateMediaPlaylistRecord,
 } from './playlistStore'
 export type {

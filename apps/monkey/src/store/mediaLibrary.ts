@@ -1,4 +1,5 @@
 import type { BackgroundScrapeState, MediaImagePickerTarget } from './mediaLibrary/types'
+import type { CustomSectionDialogKind } from '@/components/CustomSectionDialog'
 import type { MarkerDoc } from '@/utils/markers/types'
 import type {
   AdVideoDetectOptions,
@@ -26,6 +27,7 @@ import type { ActorWorksCacheEntry } from '@/utils/superSearch'
 import { useStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { openCreateLibraryCollectionDialog } from '@/components/CustomSectionDialog'
 import { openIndexFolderPicker } from '@/components/IndexFolderPicker'
 import {
   clampWallPage,
@@ -84,6 +86,7 @@ import {
   sanitizeManualCollections,
   sanitizeMediaPlaylists,
   sanitizeNonJunkWhitelist,
+  toggleMediaPlaylistPinned,
   UNGROUPED_COLLECTION_CIDS_STORAGE_KEY,
   updateManualCollectionRecord,
   updateMediaPlaylistRecord,
@@ -202,7 +205,16 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     playlists.value = sanitizedPlaylists
   const playlistPickerOpen = shallowRef(false)
   const playlistPickerEntries = shallowRef<LibraryEntry[]>([])
-  const playlistFormTarget = shallowRef<{ mode: 'create' } | { mode: 'edit', playlistId: string } | null>(null)
+  const playlistFormTarget = shallowRef<
+    | {
+      mode: 'create'
+      initialName?: string
+      initialDescription?: string
+      initialEntries?: LibraryEntry[]
+    }
+    | { mode: 'edit', playlistId: string }
+    | null
+  >(null)
   const rawNonJunkWhitelist = useStorage<NonJunkWhitelistState>(
     NON_JUNK_WHITELIST_STORAGE_KEY,
     createEmptyNonJunkWhitelist(),
@@ -1032,6 +1044,14 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     return playlistMembership.value.playlistsByMediaKey.get(mediaKey) ?? []
   }
 
+  function getPlaylistEntries(playlistId: string): LibraryEntry[] {
+    return playlistMembership.value.resolvedEntriesByPlaylistId.get(playlistId) ?? []
+  }
+
+  function getSectionEntries(sectionId: string): LibraryEntry[] {
+    return entries.value.filter(entry => entry.sectionId === sectionId)
+  }
+
   function openAddToPlaylistDialog(targetEntries: readonly LibraryEntry[]) {
     const valid = targetEntries.filter(entry => Boolean(entry?.mediaKey))
     if (valid.length === 0)
@@ -1045,8 +1065,17 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     playlistPickerEntries.value = []
   }
 
-  function openCreatePlaylistDialog() {
-    playlistFormTarget.value = { mode: 'create' }
+  function openCreatePlaylistDialog(preset?: {
+    initialName?: string
+    initialDescription?: string
+    initialEntries?: readonly LibraryEntry[]
+  }) {
+    playlistFormTarget.value = {
+      mode: 'create',
+      ...(preset?.initialName ? { initialName: preset.initialName } : {}),
+      ...(preset?.initialDescription ? { initialDescription: preset.initialDescription } : {}),
+      ...(preset?.initialEntries?.length ? { initialEntries: [...preset.initialEntries] } : {}),
+    }
   }
 
   function openEditPlaylistDialog(playlistId: string) {
@@ -1155,6 +1184,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   function createPlaylist(input: {
     name: string
     description?: string
+    pinnedToSider?: boolean
     entries?: readonly LibraryEntry[]
   }): MediaPlaylist | null {
     const { playlists: next, created } = createMediaPlaylistRecord(playlists.value, input)
@@ -1169,10 +1199,17 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     patch: {
       name?: string
       description?: string
+      pinnedToSider?: boolean
       items?: readonly MediaPlaylistItem[]
     },
   ) {
     playlists.value = updateMediaPlaylistRecord(playlists.value, playlistId, patch)
+  }
+
+  function togglePlaylistPinned(playlistId: string): boolean {
+    const { playlists: next, pinned } = toggleMediaPlaylistPinned(playlists.value, playlistId)
+    playlists.value = next
+    return pinned
   }
 
   function deletePlaylist(playlistId: string) {
@@ -1315,6 +1352,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     refreshLocalContext,
     configureIndexRootFolders,
     configureCategoryFolders,
+    addCustomSectionDirect,
     createCustomSection,
     editCustomSection,
     deleteCustomSection,
@@ -1347,6 +1385,36 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     enqueueScrape,
     logger,
   })
+
+  async function createCustomSectionOrPlaylist(
+    initialKind: CustomSectionDialogKind = 'section',
+  ): Promise<{ kind: 'section' | 'playlist', id: string, name: string } | null> {
+    const result = await openCreateLibraryCollectionDialog({ initialKind })
+    if (!result)
+      return null
+
+    if (result.kind === 'section') {
+      const created = await addCustomSectionDirect(result.section)
+      return {
+        kind: 'section',
+        id: created.id,
+        name: created.name,
+      }
+    }
+
+    const created = createPlaylist({
+      name: result.name,
+      description: result.description,
+    })
+    if (!created)
+      return null
+    setView(`playlist:${created.id}`)
+    return {
+      kind: 'playlist',
+      id: created.id,
+      name: created.name,
+    }
+  }
 
   return {
     initialized,
@@ -1428,7 +1496,9 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     customSections,
     configureIndexRootFolders,
     configureCategoryFolders,
+    addCustomSectionDirect,
     createCustomSection,
+    createCustomSectionOrPlaylist,
     editCustomSection,
     deleteCustomSection,
     scheduleOfflineIncrementalSync,
@@ -1496,6 +1566,8 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     playlistPickerEntries,
     playlistFormTarget,
     getEntryPlaylists,
+    getPlaylistEntries,
+    getSectionEntries,
     openAddToPlaylistDialog,
     closeAddToPlaylistDialog,
     openCreatePlaylistDialog,
@@ -1503,6 +1575,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     closePlaylistFormDialog,
     createPlaylist,
     updatePlaylist,
+    togglePlaylistPinned,
     deletePlaylist,
     clearPlaylistItems,
     addEntriesToPlaylist,

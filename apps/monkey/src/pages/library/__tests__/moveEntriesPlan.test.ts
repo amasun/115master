@@ -1,6 +1,11 @@
 import type { LibraryEntry, LibraryFileItem } from '@/utils/mediaIndex/types'
 import { describe, expect, it } from 'vitest'
-import { buildEntrySubfolderName, planEntriesMove, sanitizeFolderName } from '../moveEntriesPlan'
+import {
+  buildEntrySubfolderName,
+  inferSectionScrapeMode,
+  planEntriesMove,
+  sanitizeFolderName,
+} from '../moveEntriesPlan'
 
 function makeFile(fid: string, name: string): LibraryFileItem {
   return {
@@ -126,5 +131,23 @@ describe('moveEntriesPlan', () => {
       { folderName: '精选合集', fids: ['a1', 'a2'] },
       { folderName: '精选合集 (2)', fids: ['b1', 'b2'] },
     ])
+  })
+
+  it('根据片单作品主导类型推断新建物理栏目的默认刮削模式', () => {
+    expect(inferSectionScrapeMode([])).toBe('jav')
+    expect(inferSectionScrapeMode([
+      makeEntry({ kind: 'movie' }),
+      makeEntry({ kind: 'tv' }),
+      makeEntry({ kind: 'jav' }),
+    ])).toBe('cinema')
+    expect(inferSectionScrapeMode([
+      makeEntry({ kind: 'collection' }),
+      makeEntry({ kind: 'collection' }),
+      makeEntry({ kind: 'jav' }),
+    ])).toBe('folder_collection')
+    expect(inferSectionScrapeMode([
+      makeEntry({ kind: 'unknown' }),
+      makeEntry({ kind: 'unknown' }),
+    ])).toBe('none')
   })
 })
