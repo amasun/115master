@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://amasun.github.io/115master/sitemap.xml
