@@ -151,55 +151,21 @@
               </div>
             </div>
 
-            <!-- 演员备注（曾用名 / 特征等） -->
+            <!-- 演员备注栏（特征 / 观影笔记等） -->
             <div class="mt-1.5 w-full">
-              <div v-if="editingNote" class="flex flex-col gap-1.5">
+              <label class="bg-base-100/50 border-base-content/10 focus-within:border-primary/50 flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-left transition-colors">
+                <span class="text-base-content/45 shrink-0 text-[10px] font-medium">备注</span>
                 <input
                   v-model="noteDraft"
                   type="text"
-                  class="input input-xs input-bordered bg-base-100/70 w-full rounded-xl"
-                  placeholder="输入曾用名、特征或备注..."
-                  @keydown.enter.prevent="saveNote"
-                  @keydown.esc.prevent="cancelEditNote"
+                  aria-label="演员备注栏"
+                  class="text-base-content placeholder:text-base-content/35 min-w-0 flex-1 bg-transparent text-[11px] outline-none"
+                  placeholder="特征、偏好或观影笔记（回车保存）"
+                  @keydown.enter.prevent="commitNoteOnEnter"
+                  @keydown.esc.prevent="revertNoteDraft"
+                  @blur="saveNoteIfChanged"
                 >
-                <div class="flex justify-end gap-1.5">
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-xs rounded-lg"
-                    @click="cancelEditNote"
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-primary btn-xs rounded-lg"
-                    @click="saveNote"
-                  >
-                    保存
-                  </button>
-                </div>
-              </div>
-              <div
-                v-else-if="actorNote"
-                class="bg-primary/10 text-primary/90 flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[11px]"
-              >
-                <span class="min-w-0 flex-1 break-words">{{ actorNote }}</span>
-                <button
-                  type="button"
-                  class="text-primary/70 hover:text-primary shrink-0 cursor-pointer underline-offset-2 hover:underline"
-                  @click="startEditNote"
-                >
-                  编辑
-                </button>
-              </div>
-              <button
-                v-else
-                type="button"
-                class="text-base-content/50 hover:text-base-content/80 cursor-pointer text-[11px] transition-colors"
-                @click="startEditNote"
-              >
-                + 添加备注（曾用名 / 特征等）
-              </button>
+              </label>
             </div>
           </div>
         </div>
@@ -501,7 +467,6 @@ const actorKey = computed(() => actorStat.value?.key ?? normalizedName.value)
 const isFavorite = computed(() => store.isActorFavorite(actorKey.value))
 const isHidden = computed(() => store.isActorHidden(actorKey.value))
 const actorNote = computed(() => store.getActorNote(actorKey.value))
-const editingNote = shallowRef(false)
 const noteDraft = shallowRef('')
 const duplicateDialogOpen = shallowRef(false)
 const mergeDialogOpen = shallowRef(false)
@@ -509,26 +474,32 @@ const addingAlias = shallowRef(false)
 const aliasDraft = shallowRef('')
 
 watch(actorKey, () => {
-  editingNote.value = false
   addingAlias.value = false
   aliasDraft.value = ''
   duplicateDialogOpen.value = false
   mergeDialogOpen.value = false
 })
 
-function startEditNote() {
+watch([actorKey, actorNote], () => {
   noteDraft.value = actorNote.value
-  editingNote.value = true
-}
+}, { immediate: true })
 
-function cancelEditNote() {
-  editingNote.value = false
-}
-
-function saveNote() {
+function saveNoteIfChanged() {
+  const next = noteDraft.value.trim()
+  if (next === actorNote.value.trim())
+    return
   store.setActorNote(actorKey.value, noteDraft.value)
-  editingNote.value = false
-  toast.success(noteDraft.value.trim() ? '已保存演员备注' : '已清除演员备注')
+  toast.success(next ? '已保存演员备注' : '已清除演员备注')
+}
+
+function commitNoteOnEnter(event: KeyboardEvent) {
+  saveNoteIfChanged()
+  ;(event.target as HTMLInputElement | null)?.blur()
+}
+
+function revertNoteDraft(event: KeyboardEvent) {
+  noteDraft.value = actorNote.value
+  ;(event.target as HTMLInputElement | null)?.blur()
 }
 
 function handleToggleFavorite() {
@@ -686,6 +657,14 @@ const displayAliasEntries = computed(() => {
   })
 })
 
+const avatarSrc = computed(() =>
+  store.customAvatarUrls[actorStat.value?.key ?? normalizedName.value]
+  || store.actorAvatars[displayName.value]
+  || profile.value?.avatarUrl
+  || actorStat.value?.avatarUrl
+  || '',
+)
+
 function startAddAlias() {
   aliasDraft.value = ''
   addingAlias.value = true
@@ -707,8 +686,11 @@ function saveManualAliases() {
   }
   const merged = store.mergeActors(displayName.value, list)
   cancelAddAlias()
-  if (merged)
-    toast.success(`已为「${displayName.value}」添加曾用名标签`)
+  if (merged) {
+    toast.success(`已为「${displayName.value}」添加曾用名，正在自动补查资料与作品…`)
+    void loadProfile(!profile.value || !avatarSrc.value)
+    void syncActorWorks({ extraAliases: list })
+  }
 }
 
 async function handleMergeSuggestedActor(target: ActorFacetStat) {
@@ -744,14 +726,6 @@ function handleActorMerged(canonicalName: string) {
   if (canonicalName && store.filter.actor !== canonicalName)
     store.selectActor(canonicalName)
 }
-
-const avatarSrc = computed(() =>
-  store.customAvatarUrls[actorStat.value?.key ?? normalizedName.value]
-  || store.actorAvatars[displayName.value]
-  || profile.value?.avatarUrl
-  || actorStat.value?.avatarUrl
-  || '',
-)
 
 const knownProfileUrl = computed(() => {
   for (const entry of actorEntries.value) {
@@ -812,8 +786,12 @@ async function loadProfile(forceRefresh = false) {
     avatarFailed.value = false
 
   try {
+    const profileAliases = Array.from(new Set([
+      ...(actorStat.value?.aliases ?? []),
+      ...(customMergeGroup.value?.aliases ?? []),
+    ]))
     const fetched = await fetchActorProfile(displayName.value, {
-      aliases: actorStat.value?.aliases ?? [],
+      aliases: profileAliases,
       profileUrl: knownProfileUrl.value,
       forceRefresh,
       signal: controller.signal,
@@ -833,7 +811,18 @@ async function loadProfile(forceRefresh = false) {
   }
 }
 
-async function syncActorWorks(options: { forceRefresh?: boolean, loadMore?: boolean } = {}) {
+function upsertActorWorksIfNeeded(entry: ActorWorksCacheEntry, fromCache: boolean) {
+  const targetKey = normalizeActorKey(entry.actorKey || entry.name)
+  const alreadySynced = store.actorWorks.some(item =>
+    normalizeActorKey(item.actorKey || item.name) === targetKey
+    && item.avNumbers.length >= entry.avNumbers.length
+    && item.cachedAt >= entry.cachedAt,
+  )
+  if (!alreadySynced || !fromCache)
+    store.upsertActorWorks(entry)
+}
+
+async function syncActorWorks(options: { forceRefresh?: boolean, loadMore?: boolean, extraAliases?: string[] } = {}) {
   const targetName = displayName.value.trim()
   if (!targetName)
     return
@@ -852,64 +841,88 @@ async function syncActorWorks(options: { forceRefresh?: boolean, loadMore?: bool
         worksProgress.value = progress
     }
 
-    let result: { entry: ActorWorksCacheEntry, fromCache: boolean } | null = null
     if (isLoadMore) {
-      result = await fetchActorWorks(targetName, {
+      const result = await fetchActorWorks(targetName, {
         existingEntry: worksEntry.value,
         signal: controller.signal,
         onProgress,
       })
+      if (!result || controller.signal.aborted)
+        return
+      worksEntry.value = result.entry
+      upsertActorWorksIfNeeded(result.entry, result.fromCache)
+      return
     }
-    else {
-      const aliasCandidates = Array.from(
-        new Set([
-          ...(actorStat.value?.aliases ?? []),
-          ...(customMergeGroup.value?.aliases ?? []),
-        ]),
-      )
-        .filter(alias => alias && alias !== targetName)
-        .slice(0, 2)
-      const namesToTry = [targetName, ...aliasCandidates]
-      let lastError: unknown = null
 
-      for (const [index, candidateName] of namesToTry.entries()) {
+    let primaryResult: { entry: ActorWorksCacheEntry, fromCache: boolean } | null = null
+    let lastError: unknown = null
+
+    try {
+      primaryResult = await fetchActorWorks(targetName, {
+        forceRefresh: options.forceRefresh,
+        profileUrl: knownProfileUrl.value,
+        signal: controller.signal,
+        onProgress,
+      })
+      if (primaryResult && !controller.signal.aborted)
+        upsertActorWorksIfNeeded(primaryResult.entry, primaryResult.fromCache)
+    }
+    catch (error) {
+      if (controller.signal.aborted)
+        return
+      lastError = error
+      const message = error instanceof Error ? error.message : String(error ?? '')
+      if (/限流|冷却|防爬|AbortError/i.test(message))
+        throw error
+    }
+
+    const aliasCandidates = Array.from(
+      new Set([
+        ...(actorStat.value?.aliases ?? []),
+        ...(customMergeGroup.value?.aliases ?? []),
+        ...(options.extraAliases ?? []),
+      ]),
+    )
+      .filter(alias => alias && alias !== targetName)
+      .slice(0, 3)
+
+    for (const alias of aliasCandidates) {
+      if (controller.signal.aborted)
+        return
+      try {
+        const aliasResult = await fetchActorWorks(alias, {
+          forceRefresh: false,
+          signal: controller.signal,
+          onProgress,
+        })
         if (controller.signal.aborted)
           return
-        try {
-          result = await fetchActorWorks(candidateName, {
-            forceRefresh: options.forceRefresh,
-            profileUrl: index === 0 ? knownProfileUrl.value : undefined,
-            signal: controller.signal,
-            onProgress,
-          })
+        upsertActorWorksIfNeeded(aliasResult.entry, aliasResult.fromCache)
+        if (!primaryResult)
+          primaryResult = aliasResult
+      }
+      catch (error) {
+        if (controller.signal.aborted)
+          return
+        lastError = error
+        const message = error instanceof Error ? error.message : String(error ?? '')
+        if (/限流|冷却|防爬|AbortError/i.test(message)) {
+          if (!primaryResult)
+            throw error
           break
         }
-        catch (error) {
-          if (controller.signal.aborted)
-            return
-          lastError = error
-          const message = error instanceof Error ? error.message : String(error ?? '')
-          if (/限流|冷却|防爬|AbortError/i.test(message))
-            throw error
-        }
       }
-
-      if (!result && lastError)
-        throw lastError
     }
 
-    if (!result || controller.signal.aborted)
+    if (!primaryResult) {
+      if (lastError)
+        throw lastError
+      return
+    }
+    if (controller.signal.aborted)
       return
 
-    worksEntry.value = result.entry
-    const targetKey = normalizeActorKey(result.entry.actorKey || result.entry.name)
-    const alreadySynced = store.actorWorks.some(item =>
-      normalizeActorKey(item.actorKey || item.name) === targetKey
-      && item.avNumbers.length >= result!.entry.avNumbers.length
-      && item.cachedAt >= result!.entry.cachedAt,
-    )
-    if (!alreadySynced || !result.fromCache)
-      store.upsertActorWorks(result.entry)
+    worksEntry.value = primaryResult.entry
   }
   catch (error) {
     if (controller.signal.aborted)

@@ -97,56 +97,45 @@
 
     <!-- 分页海报网格 -->
     <div v-else ref="trackRef" class="flex w-full flex-col gap-6">
-      <div
-        ref="virtualContainerRef"
-        class="relative w-full"
-        :style="{ height: `${isActive ? rowVirtualizer.getTotalSize() : frozenTotalSize}px` }"
-      >
-        <div
-          v-for="vRow in virtualItems"
-          :key="String(vRow.key)"
-          :data-index="vRow.index"
-          class="absolute top-0 left-0 w-full"
-          :style="{
-            transform: `translateY(${vRow.start - rowVirtualizer.options.scrollMargin}px)`,
-          }"
+      <div ref="gridContainerRef" class="flex w-full flex-col gap-6">
+        <section
+          v-for="section in sections"
+          :key="section.key"
+          class="flex w-full flex-col gap-3"
         >
           <div
-            v-if="virtualRows[vRow.index]?.type === 'header'"
-            class="flex h-10 items-center gap-3 pb-2"
+            v-if="section.title"
+            class="flex h-10 items-center gap-3 pb-1"
           >
             <div class="flex shrink-0 items-center gap-2.5">
               <span
-                v-if="virtualRows[vRow.index]?.badge"
+                v-if="section.badge"
                 class="rounded-md border border-[#8B5CF6]/25 bg-[#8B5CF6]/15 px-2 py-0.5 text-[11px] font-medium text-[#C4B5FD]"
               >
-                {{ virtualRows[vRow.index]?.badge }}
+                {{ section.badge }}
               </span>
               <span class="text-lg font-bold tracking-tight text-[#F4F4F5]">
-                {{ virtualRows[vRow.index]?.title }}
+                {{ section.title }}
               </span>
               <span
-                v-if="virtualRows[vRow.index]?.count !== undefined"
+                v-if="section.count !== undefined"
                 class="text-xs text-[#71717A] tabular-nums"
               >
-                {{ virtualRows[vRow.index]?.count }} 部
+                {{ section.count }} 部
               </span>
             </div>
             <div class="h-px flex-1 bg-white/[0.06]" />
           </div>
 
           <div
-            v-else-if="virtualRows[vRow.index]?.type === 'cards'"
             class="grid w-full"
             :style="{
               gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
               gap: `${gap}px`,
-              height: `${estimatedCardRowHeight}px`,
-              paddingBottom: `${gap}px`,
             }"
           >
             <PosterCard
-              v-for="entry in virtualRows[vRow.index]?.entries ?? []"
+              v-for="entry in section.entries"
               :key="entry.mediaKey"
               :entry="entry"
               :aspect-mode="effectiveAspectMode"
@@ -157,7 +146,7 @@
               @open-context-menu="openCardContextMenu"
             />
           </div>
-        </div>
+        </section>
       </div>
 
       <!-- 底部分页切换与每页数量控制 -->
@@ -377,7 +366,6 @@
 import type { ActionMenuGroup, PaginationLabels } from '@115master/ui'
 import type { LibraryEntry, ManualCollectionScope } from '@/utils/mediaIndex'
 import { ActionMenu, Button, Empty, Pagination, Progress, StatusFeedback } from '@115master/ui'
-import { useWindowVirtualizer } from '@tanstack/vue-virtual'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, h, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -405,9 +393,8 @@ const dialog = useAppDialog()
 const toast = useToast()
 const fileActions = useLibraryFileActions()
 const trackRef = ref<HTMLElement>()
-const virtualContainerRef = ref<HTMLElement>()
+const gridContainerRef = ref<HTMLElement>()
 const containerWidth = shallowRef(960)
-const virtualScrollMargin = shallowRef(0)
 const selectedMediaKeys = reactive(new Set<string>())
 const cardMenuOpen = shallowRef(false)
 const cardMenuPosition = shallowRef({ x: 0, y: 0 })
@@ -515,80 +502,7 @@ const sections = computed(() =>
   }),
 )
 
-interface VirtualWallRow {
-  type: 'header' | 'cards'
-  key: string
-  title?: string
-  count?: number
-  badge?: string
-  entries?: LibraryEntry[]
-}
-
-const activeVirtualRows = computed<VirtualWallRow[]>(() => {
-  const colCount = Math.max(1, columns.value)
-  const rows: VirtualWallRow[] = []
-
-  for (const section of sections.value) {
-    if (section.title) {
-      rows.push({
-        type: 'header',
-        key: `${store.wallPage}:hdr:${section.key}`,
-        title: section.title,
-        count: section.count,
-        badge: section.badge,
-      })
-    }
-    for (let i = 0; i < section.entries.length; i += colCount) {
-      const slice = section.entries.slice(i, i + colCount)
-      rows.push({
-        type: 'cards',
-        key: `${store.wallPage}:row:${section.key}:${slice[0]?.mediaKey ?? i}`,
-        entries: slice,
-      })
-    }
-  }
-  return rows
-})
-
 const isActive = shallowRef(true)
-const frozenRows = shallowRef<VirtualWallRow[]>([])
-const frozenTotalSize = shallowRef(0)
-
-const virtualRows = computed<VirtualWallRow[]>(() =>
-  isActive.value ? activeVirtualRows.value : frozenRows.value,
-)
-
-const estimatedCardRowHeight = computed(() => {
-  const colCount = Math.max(1, columns.value)
-  const totalGap = gap.value * Math.max(0, colCount - 1)
-  const cardWidth = Math.max(120, (containerWidth.value - totalGap) / colCount)
-  const innerWidth = Math.max(100, cardWidth - 16)
-  const coverHeight = effectiveAspectMode.value === 'portrait'
-    ? innerWidth * 1.5
-    : innerWidth * (2 / 3)
-  const metaHeight = store.filter.view === 'cinema' ? 128 : 150
-  return Math.round(coverHeight + metaHeight + gap.value)
-})
-
-const rowVirtualizer = useWindowVirtualizer(computed(() => ({
-  count: activeVirtualRows.value.length,
-  estimateSize: index => activeVirtualRows.value[index]?.type === 'header' ? 48 : estimatedCardRowHeight.value,
-  overscan: 1,
-  enabled: isActive.value,
-  scrollMargin: virtualScrollMargin.value,
-  getItemKey: index => `${activeVirtualRows.value[index]?.type ?? 'row'}-${index}`,
-})))
-
-type VirtualRowItem = ReturnType<typeof rowVirtualizer.value.getVirtualItems>[number]
-const frozenVirtualItems = shallowRef<VirtualRowItem[]>([])
-const virtualItems = computed(() =>
-  isActive.value ? rowVirtualizer.value.getVirtualItems() : frozenVirtualItems.value,
-)
-
-watch(estimatedCardRowHeight, () => {
-  if (isActive.value)
-    rowVirtualizer.value.measure()
-})
 
 function updateMetrics() {
   if (!isActive.value || !trackRef.value)
@@ -597,10 +511,6 @@ function updateMetrics() {
   if (width <= 0)
     return
   containerWidth.value = width
-  if (virtualContainerRef.value) {
-    const rect = virtualContainerRef.value.getBoundingClientRect()
-    virtualScrollMargin.value = Math.max(0, Math.round(rect.top + window.scrollY))
-  }
 }
 
 async function editCardMediaNote(entry: LibraryEntry) {
@@ -844,7 +754,7 @@ function handleMobilePageChange(event: Event) {
 let enteredViaDrag = false
 
 const dragSelect = useDragMultiSelect({
-  container: () => virtualContainerRef.value,
+  container: () => gridContainerRef.value,
   orderedKeys: () => pagedEntries.value.map(entry => entry.mediaKey),
   getSelectedKeys: () => selectedMediaKeys,
   setSelectedKeys: next => syncReactiveSet(selectedMediaKeys, next),
@@ -985,7 +895,7 @@ watch(
 )
 
 watch(
-  () => virtualRows.value.length,
+  () => sections.value.length,
   () => {
     void nextTick().then(updateMetrics)
   },
@@ -1002,9 +912,6 @@ onActivated(() => {
 
 onDeactivated(() => {
   cardMenuOpen.value = false
-  frozenRows.value = activeVirtualRows.value
-  frozenVirtualItems.value = rowVirtualizer.value.getVirtualItems()
-  frozenTotalSize.value = rowVirtualizer.value.getTotalSize()
   isActive.value = false
   activePageKeys.forEach(key => store.cancelScrape(key))
 })

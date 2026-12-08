@@ -3,6 +3,10 @@
     ref="cardRef"
     :data-drag-select-key="entry.mediaKey"
     class="group flex h-full cursor-pointer flex-col overflow-hidden rounded-xl bg-[#18181B] p-2 transition-colors duration-200 hover:bg-[#27272A]"
+    :style="{
+      contentVisibility: 'auto',
+      containIntrinsicSize: aspectMode === 'portrait' ? 'auto 380px' : 'auto 290px',
+    }"
     :class="selectable && selected
       ? 'ring-2 ring-[#B6F508]'
       : 'ring-1 ring-white/[0.04]'"
@@ -443,7 +447,7 @@ const { stop: stopObserving } = useIntersectionObserver(
     hasEnteredViewport.value = true
     stopObserving()
   },
-  { rootMargin: '240px 0px' },
+  { rootMargin: '600px 0px' },
 )
 
 watch(

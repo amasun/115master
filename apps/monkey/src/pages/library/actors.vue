@@ -81,6 +81,28 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
+        <!-- 每页显示数量 -->
+        <div
+          class="hidden h-8 items-center rounded-full border border-white/[0.08] bg-[#18181B] px-2 md:inline-flex"
+          title="演员墙每页显示数量"
+        >
+          <select
+            :value="safeActorPageSize"
+            aria-label="每页显示数量"
+            class="cursor-pointer bg-transparent px-1 text-xs text-[#E4E4E7] outline-none"
+            @change="handleMobileActorPageSizeChange"
+          >
+            <option
+              v-for="size in WALL_PAGE_SIZE_OPTIONS"
+              :key="size"
+              :value="size"
+              class="bg-[#18181B] text-[#F4F4F5]"
+            >
+              {{ size }} / 页
+            </option>
+          </select>
+        </div>
+
         <button
           type="button"
           class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors"
@@ -150,31 +172,21 @@
       </Button>
     </div>
 
-    <!-- 演员头像图片墙（行级虚拟滚动） -->
-    <div
-      v-else
-      ref="actorGridRef"
-      class="relative w-full"
-      :style="{ height: `${isActive ? actorVirtualizer.getTotalSize() : frozenActorTotalSize}px` }"
-    >
+    <!-- 演员头像图片墙（分页 + 原生 CSS Grid） -->
+    <div v-else class="flex flex-col gap-6">
       <div
-        v-for="vRow in actorVirtualItems"
-        :key="vRow.index"
-        :data-index="vRow.index"
-        class="absolute top-0 left-0 grid w-full gap-3 pb-3"
-        :style="{
-          gridTemplateColumns: `repeat(${actorColumns}, minmax(0, 1fr))`,
-          height: `${estimatedActorRowHeight}px`,
-          transform: `translateY(${vRow.start - actorVirtualizer.options.scrollMargin}px)`,
-        }"
+        ref="actorGridRef"
+        class="grid w-full gap-3"
+        :style="{ gridTemplateColumns: `repeat(${actorColumns}, minmax(0, 1fr))` }"
       >
         <article
-          v-for="actor in actorRows[vRow.index] ?? []"
+          v-for="actor in pagedActors"
           :key="actor.key"
           role="button"
           tabindex="0"
           :data-drag-select-key="actor.key"
           class="group bg-base-200/45 hover:bg-base-200/75 flex h-full cursor-pointer flex-col overflow-hidden rounded-xl border text-left transition-all duration-200"
+          style="content-visibility: auto; contain-intrinsic-size: auto 250px;"
           :class="mergeSelectionMode && selectedActorKeys.has(actor.key)
             ? 'border-[#B6F508] ring-2 ring-[#B6F508]'
             : 'border-base-content/8 hover:border-primary/45'"
@@ -190,6 +202,7 @@
               :src="getActorAvatar(actor)"
               :alt="actor.name"
               loading="lazy"
+              decoding="async"
               draggable="false"
               referrerpolicy="no-referrer"
               class="size-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
@@ -276,6 +289,65 @@
           </div>
         </article>
       </div>
+
+      <!-- 底部分页切换与每页数量控制 -->
+      <div
+        v-if="sortedActors.length >= WALL_PAGE_SIZE_OPTIONS[0]"
+        class="mt-2 flex flex-col items-center gap-3"
+      >
+        <Pagination
+          surface="floating"
+          :current-page="currentActorPage"
+          :current-page-size="safeActorPageSize"
+          :total="sortedActors.length"
+          :page-size-options="WALL_PAGE_SIZE_OPTIONS"
+          :show-size-changer="true"
+          :show-quick-jumper="true"
+          :labels="paginationLabels"
+          :on-current-page-change="handleActorPageChange"
+          :on-page-size-change="handleActorPageSizeChange"
+        />
+        <div class="text-base-content/55 flex flex-wrap items-center justify-center gap-3 text-xs tabular-nums">
+          <span>第 {{ currentActorPage }} / {{ actorTotalPages }} 页 · 共 {{ sortedActors.length }} 位</span>
+          <label
+            v-if="actorTotalPages > 1 && actorTotalPages <= 500"
+            class="inline-flex items-center gap-1.5 md:hidden"
+          >
+            <span>跳转</span>
+            <select
+              :value="currentActorPage"
+              aria-label="跳转页码"
+              class="select select-ghost select-xs bg-base-200/70 rounded-full tabular-nums"
+              @change="handleMobileActorPageChange"
+            >
+              <option
+                v-for="page in actorTotalPages"
+                :key="page"
+                :value="page"
+              >
+                第 {{ page }} 页
+              </option>
+            </select>
+          </label>
+          <label class="inline-flex items-center gap-1.5 md:hidden">
+            <span>每页</span>
+            <select
+              :value="safeActorPageSize"
+              aria-label="每页显示数量"
+              class="select select-ghost select-xs bg-base-200/70 rounded-full"
+              @change="handleMobileActorPageSizeChange"
+            >
+              <option
+                v-for="size in WALL_PAGE_SIZE_OPTIONS"
+                :key="size"
+                :value="size"
+              >
+                {{ size }} 位
+              </option>
+            </select>
+          </label>
+        </div>
+      </div>
     </div>
 
     <!-- 底部悬浮合并操作栏 -->
@@ -334,11 +406,10 @@
 </template>
 
 <script setup lang="ts">
-import type { ActionMenuGroup } from '@115master/ui'
+import type { ActionMenuGroup, PaginationLabels } from '@115master/ui'
 import type { ActorFacetStat } from '@/utils/mediaIndex'
-import { ActionMenu, Button, Empty } from '@115master/ui'
+import { ActionMenu, Button, Empty, Pagination } from '@115master/ui'
 import { format } from '@115master/utils'
-import { useWindowVirtualizer } from '@tanstack/vue-virtual'
 import { useEventListener, useResizeObserver, useStorage, useTitle } from '@vueuse/core'
 import { computed, h, nextTick, onActivated, onDeactivated, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -350,6 +421,14 @@ import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actionIcon } from '@/utils/action'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 import ActorMergeDialog from './components/ActorMergeDialog.vue'
+import {
+  clampWallPage,
+  DEFAULT_WALL_PAGE_SIZE,
+  getWallTotalPages,
+  normalizeWallPageSize,
+  sliceWallPage,
+  WALL_PAGE_SIZE_OPTIONS,
+} from './components/wallPagination'
 
 defineOptions({ name: 'LibraryActors' })
 
@@ -370,7 +449,17 @@ const dialog = useAppDialog()
 const toast = useToast()
 const sortBy = useStorage<ActorSortBy>('115Master_library_actors_sort', 'count')
 const activeTab = useStorage<ActorTab>('115Master_library_actors_tab', 'female')
+const actorPageSize = useStorage<number>('115Master_library_actors_page_size', DEFAULT_WALL_PAGE_SIZE)
+const actorPage = shallowRef(1)
 const genderOverrides = useStorage<Record<string, 0 | 1>>('115Master_library_actor_gender_overrides', {})
+
+const paginationLabels: PaginationLabels = {
+  previousPage: '上一页',
+  nextPage: '下一页',
+  jumpToPage: '跳转页码',
+  pageSize: '每页显示数量',
+  pageSizeUnit: '位 / 页',
+}
 const failedAvatarUrls = ref(new Set<string>())
 
 const menuTarget = shallowRef<ActorFacetStat | undefined>(undefined)
@@ -481,7 +570,7 @@ async function handleEditActorNote(actor: ActorFacetStat) {
     confirmText: '保存',
     cancelText: '取消',
     content: () => h('div', { class: 'flex flex-col gap-2 py-1 text-sm' }, [
-      h('p', { class: 'text-base-content/70 text-xs' }, '可用于记录曾用名、特征或其他备注（支持在演员页与片库顶部搜索）'),
+      h('p', { class: 'text-base-content/70 text-xs' }, '可用于记录外貌特征、偏好或观影笔记（支持在演员页与片库顶部搜索；曾用名请使用演员资料页的「+ 曾用名」）'),
       h('input', {
         type: 'text',
         class: 'input input-sm input-bordered w-full rounded-xl',
@@ -653,14 +742,49 @@ const sortedActors = computed(() => {
   return list.sort((a, b) => b.count - a.count || b.latestMtime - a.latestMtime || a.name.localeCompare(b.name, 'zh-CN'))
 })
 
+const safeActorPageSize = computed(() => normalizeWallPageSize(actorPageSize.value))
+const actorTotalPages = computed(() => getWallTotalPages(sortedActors.value.length, safeActorPageSize.value))
+const currentActorPage = computed(() => clampWallPage(actorPage.value, sortedActors.value.length, safeActorPageSize.value))
+const pagedActors = computed(() => sliceWallPage(sortedActors.value, currentActorPage.value, safeActorPageSize.value))
+
+watch([activeTab, sortBy, () => store.filter.keyword], () => {
+  actorPage.value = 1
+})
+
+watch([() => sortedActors.value.length, safeActorPageSize], () => {
+  actorPage.value = clampWallPage(actorPage.value, sortedActors.value.length, safeActorPageSize.value)
+})
+
+function handleActorPageChange(nextPage: number) {
+  actorPage.value = clampWallPage(nextPage, sortedActors.value.length, safeActorPageSize.value)
+  if (typeof window !== 'undefined')
+    window.scrollTo({ top: 0, behavior: 'auto' })
+}
+
+function handleActorPageSizeChange(nextSize: number) {
+  actorPageSize.value = normalizeWallPageSize(nextSize)
+  actorPage.value = 1
+  if (typeof window !== 'undefined')
+    window.scrollTo({ top: 0, behavior: 'auto' })
+}
+
+function handleMobileActorPageChange(event: Event) {
+  const value = Number((event.target as HTMLSelectElement).value)
+  handleActorPageChange(value)
+}
+
+function handleMobileActorPageSizeChange(event: Event) {
+  const value = Number((event.target as HTMLSelectElement).value)
+  handleActorPageSizeChange(value)
+}
+
 const ACTOR_CARD_GAP = 12
 const actorGridRef = ref<HTMLElement>()
 const actorGridWidth = shallowRef(960)
-const actorScrollMargin = shallowRef(0)
 
 actorDragSelect = useDragMultiSelect({
   container: () => actorGridRef.value,
-  orderedKeys: () => sortedActors.value.map(actor => actor.key),
+  orderedKeys: () => pagedActors.value.map(actor => actor.key),
   getSelectedKeys: () => selectedActorKeys,
   setSelectedKeys: next => syncReactiveSet(selectedActorKeys, next),
   onDragStart: () => {
@@ -679,64 +803,19 @@ const actorColumns = computed(() =>
   Math.max(3, Math.floor((Math.max(280, actorGridWidth.value) + ACTOR_CARD_GAP) / (132 + ACTOR_CARD_GAP))),
 )
 
-const activeActorRows = computed(() => {
-  const cols = actorColumns.value
-  const list = sortedActors.value
-  const rows: ActorFacetStat[][] = []
-  for (let i = 0; i < list.length; i += cols)
-    rows.push(list.slice(i, i + cols))
-  return rows
-})
-
 const isActive = shallowRef(true)
-const frozenActorRows = shallowRef<ActorFacetStat[][]>([])
-const frozenActorTotalSize = shallowRef(0)
-
-const actorRows = computed(() =>
-  isActive.value ? activeActorRows.value : frozenActorRows.value,
-)
-
-const estimatedActorRowHeight = computed(() => {
-  const cols = actorColumns.value
-  const cardWidth = Math.max(96, (actorGridWidth.value - ACTOR_CARD_GAP * (cols - 1)) / cols)
-  return Math.round(cardWidth * (4 / 3) + 68 + ACTOR_CARD_GAP)
-})
-
-const actorVirtualizer = useWindowVirtualizer(computed(() => ({
-  count: activeActorRows.value.length,
-  estimateSize: () => estimatedActorRowHeight.value,
-  overscan: 1,
-  enabled: isActive.value,
-  scrollMargin: actorScrollMargin.value,
-  getItemKey: index => index,
-})))
-
-type ActorVirtualItem = ReturnType<typeof actorVirtualizer.value.getVirtualItems>[number]
-const frozenActorVirtualItems = shallowRef<ActorVirtualItem[]>([])
-const actorVirtualItems = computed(() =>
-  isActive.value ? actorVirtualizer.value.getVirtualItems() : frozenActorVirtualItems.value,
-)
-
-watch(estimatedActorRowHeight, () => {
-  if (isActive.value)
-    actorVirtualizer.value.measure()
-})
 
 function updateActorGridMetrics() {
-  if (!isActive.value)
-    return
-  if (!actorGridRef.value)
+  if (!isActive.value || !actorGridRef.value)
     return
   const width = actorGridRef.value.clientWidth
   if (width <= 0)
     return
   actorGridWidth.value = width
-  const rect = actorGridRef.value.getBoundingClientRect()
-  actorScrollMargin.value = Math.max(0, Math.round(rect.top + window.scrollY))
 }
 
 watch(
-  () => actorRows.value.length,
+  () => pagedActors.value.length,
   () => {
     void nextTick().then(updateActorGridMetrics)
   },
@@ -767,9 +846,6 @@ onDeactivated(() => {
   menuOpen.value = false
   mergeSelectionMode.value = false
   selectedActorKeys.clear()
-  frozenActorRows.value = activeActorRows.value
-  frozenActorVirtualItems.value = actorVirtualizer.value.getVirtualItems()
-  frozenActorTotalSize.value = actorVirtualizer.value.getTotalSize()
   isActive.value = false
   store.pauseActorAvatarMatch()
 })

@@ -7,6 +7,7 @@ import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { buildNativeFolderUrl } from '@/utils/userSettings'
 import SiderMenuButton from './SiderMenuButton'
+import SiderVersionBadge from './SiderVersionBadge'
 
 const DesktopSider = defineComponent({
   name: 'DesktopSider',
@@ -83,9 +84,7 @@ const DesktopSider = defineComponent({
           </Button>
           <div class="flex items-center justify-between">
             <SiderMenuButton />
-            <span class="text-base-content/40 px-1 text-[10px] tabular-nums select-none">
-              {`v${__115MASTER_VERSION__}`}
-            </span>
+            <SiderVersionBadge />
           </div>
         </div>
       </aside>
