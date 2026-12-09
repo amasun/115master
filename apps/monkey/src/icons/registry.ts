@@ -131,6 +131,8 @@ export const I = {
   FILE_UPLOAD: 'ph:cloud-arrow-up-bold',
   LIBRARY: 'ph:film-strip-bold',
   PEOPLE: 'ph:users-bold',
+  GENDER_MALE: 'ph:gender-male-bold',
+  GENDER_FEMALE: 'ph:gender-female-bold',
   FILTER: 'ph:funnel-bold',
   CALENDAR: 'ph:calendar-blank-bold',
 

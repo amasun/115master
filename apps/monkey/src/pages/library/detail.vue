@@ -1223,7 +1223,10 @@ function openActorInLibrary(name: string) {
     void router.push({ name: 'library', query: { view: 'cinema' } })
     return
   }
+  const keepActorsOrigin = store.breadcrumbOrigin === 'actors'
   store.resetFilters()
+  if (keepActorsOrigin)
+    store.setBreadcrumbOrigin('actors')
   store.selectActor(name)
   store.scrollTop = 0
   void router.push({ name: 'library' })

@@ -217,7 +217,7 @@
             ? 'bg-[#B6F508]/15 font-medium text-[#B6F508]'
             : 'bg-white/[0.06] text-[#A1A1AA] hover:bg-white/[0.12] hover:text-[#F4F4F5]'"
           :title="`按题材「${genre}」筛选`"
-          @click.stop="store.selectGenre(genre)"
+          @click.stop="handleGenreClick(genre)"
         >
           {{ genre }}
         </button>
@@ -303,6 +303,12 @@ function handleActorClick(name: string) {
     return
   }
   store.selectActor(name)
+}
+
+function handleGenreClick(genre: string) {
+  store.selectGenreGlobal(genre, {
+    preserveCinema: props.entry.kind === 'movie' || props.entry.kind === 'tv',
+  })
 }
 const isCollection = computed(() => props.entry.kind === 'collection')
 const uncensoredBadge = computed(() => getUncensoredBadgeMeta(props.entry.uncensoredKind))

@@ -264,6 +264,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   const scrollTop = shallowRef(0)
   const tagRailOpen = ref(false)
   const wallSelectionMode = shallowRef(false)
+  const breadcrumbOrigin = shallowRef<'default' | 'actors'>('default')
   const actorAvatars = shallowRef<Record<string, string>>({})
   const customCoverKeys = shallowRef<Set<string>>(new Set())
   const customCoverVersions = shallowRef<Record<string, number>>({})
@@ -865,17 +866,60 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     logger,
   })
 
-  function selectActor(name?: string) {
-    filter.actor = !name || filter.actor === name ? undefined : name
+  function setBreadcrumbOrigin(origin: 'default' | 'actors') {
+    breadcrumbOrigin.value = origin
   }
 
-  function setActorFilter(name: string) {
-    filter.view = 'all'
+  function selectActor(name?: string) {
+    filter.actor = !name || filter.actor === name ? undefined : name
+    if (!filter.actor)
+      breadcrumbOrigin.value = 'default'
+  }
+
+  function setActorFilter(name: string, options?: { fromActorsWall?: boolean }) {
+    resetFilters()
     filter.actor = name
+    breadcrumbOrigin.value = options?.fromActorsWall ? 'actors' : 'default'
+  }
+
+  function isSoleSubFilterOnView(
+    targetView: LibraryView,
+    activeKey: 'genre' | 'driveLabel',
+  ): boolean {
+    return (
+      filter.view === targetView
+      && !filter.actor
+      && !filter.autoTag
+      && !filter.director
+      && !filter.publisher
+      && !filter.uncensoredKind
+      && filter.year === undefined
+      && !filter.keyword.trim()
+      && !filter.onlyStarred
+      && !filter.onlyMarked
+      && !filter.onlyLtx
+      && !filter.onlyUncensored
+      && filter.scrapeStatus === 'all'
+      && filter.recentDays === undefined
+      && (activeKey === 'genre' ? !filter.driveLabel : !filter.genre)
+    )
   }
 
   function selectGenre(name?: string) {
     filter.genre = !name || filter.genre === name ? undefined : name
+  }
+
+  function selectGenreGlobal(name: string, options?: { preserveCinema?: boolean }) {
+    const targetView: LibraryView = options?.preserveCinema ? 'cinema' : 'all'
+    if (filter.genre === name && isSoleSubFilterOnView(targetView, 'genre')) {
+      filter.genre = undefined
+      return
+    }
+    resetFilters()
+    if (options?.preserveCinema)
+      setView('cinema')
+    filter.genre = name
+    scrollTop.value = 0
   }
 
   function selectPublisher(name?: string) {
@@ -884,6 +928,16 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
 
   function selectDriveLabel(labelId?: string) {
     filter.driveLabel = !labelId || filter.driveLabel === labelId ? undefined : labelId
+  }
+
+  function selectDriveLabelGlobal(labelId: string) {
+    if (filter.driveLabel === labelId && isSoleSubFilterOnView('all', 'driveLabel')) {
+      filter.driveLabel = undefined
+      return
+    }
+    resetFilters()
+    filter.driveLabel = labelId
+    scrollTop.value = 0
   }
 
   function selectAutoTag(tagId?: AutoTagId) {
@@ -913,6 +967,8 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   function setView(view: LibraryView) {
     const prevView = filter.view
     filter.view = view
+    if (view !== 'all')
+      breadcrumbOrigin.value = 'default'
     if (view !== prevView)
       wallSelectionMode.value = false
     const isPlaylist = view.startsWith('playlist:')
@@ -956,6 +1012,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     filter.view = 'all'
     filter.keyword = ''
     filter.actor = undefined
+    breadcrumbOrigin.value = 'default'
     resetSubFilters()
   }
 
@@ -1559,9 +1616,13 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     toggleFavoriteActor,
     selectActor,
     setActorFilter,
+    breadcrumbOrigin,
+    setBreadcrumbOrigin,
     selectGenre,
+    selectGenreGlobal,
     selectPublisher,
     selectDriveLabel,
+    selectDriveLabelGlobal,
     selectAutoTag,
     selectUncensoredKind,
     setTagRailOpen,

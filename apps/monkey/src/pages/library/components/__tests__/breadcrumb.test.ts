@@ -45,7 +45,6 @@ describe('buildLibraryBreadcrumbs', () => {
       view: 'all',
       count: 42,
     })).toEqual([
-      { key: 'root', label: '番号影视', current: false, target: { kind: 'root' } },
       { key: 'actors', label: '演员', count: 42, current: true },
     ])
 
@@ -86,6 +85,35 @@ describe('buildLibraryBreadcrumbs', () => {
       detailLabel: 'SSIS-001',
     })).toEqual([
       { key: 'root', label: '番号影视', current: false, target: { kind: 'root' } },
+      {
+        key: 'actor:三上悠亚',
+        label: '三上悠亚',
+        title: '演员：三上悠亚',
+        current: false,
+        target: { kind: 'scope', keep: ['actor'] },
+      },
+      { key: 'detail', label: 'SSIS-001', title: 'SSIS-001', current: true },
+    ])
+
+    expect(buildLibraryBreadcrumbs({
+      routeName: 'library',
+      view: 'all',
+      breadcrumbOrigin: 'actors',
+      actor: '三上悠亚',
+      count: 18,
+    })).toEqual([
+      { key: 'actors', label: '演员', current: false, target: { kind: 'actors' } },
+      { key: 'actor:三上悠亚', label: '三上悠亚', title: '演员：三上悠亚', count: 18, current: true },
+    ])
+
+    expect(buildLibraryBreadcrumbs({
+      routeName: 'library-detail',
+      view: 'all',
+      breadcrumbOrigin: 'actors',
+      actor: '三上悠亚',
+      detailLabel: 'SSIS-001',
+    })).toEqual([
+      { key: 'actors', label: '演员', current: false, target: { kind: 'actors' } },
       {
         key: 'actor:三上悠亚',
         label: '三上悠亚',

@@ -639,7 +639,7 @@ const actorMenuGroups = computed<ActionMenuGroup[]>(() => {
       {
         id: 'mark-gender',
         label: male ? '标记为女演员' : '标记为男演员',
-        leading: actionIcon(I.PEOPLE),
+        leading: actionIcon(male ? I.GENDER_FEMALE : I.GENDER_MALE),
         onSelect: () => setActorGender(target, male ? 1 : 0),
       },
       ...(hasOverride
@@ -881,8 +881,7 @@ function markAvatarFailed(actor: ActorFacetStat, url: string) {
 }
 
 function openActorWorks(name: string) {
-  store.setActorFilter(name)
-  store.filter.keyword = ''
+  store.setActorFilter(name, { fromActorsWall: true })
   store.scrollTop = 0
   void router.push({ name: 'library' })
 }

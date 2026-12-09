@@ -16,6 +16,7 @@ export type BreadcrumbScopeKey = 'view' | 'driveLabel' | 'autoTag' | 'actor' | '
 
 export type BreadcrumbTarget
   = | { kind: 'root' }
+    | { kind: 'actors' }
     | { kind: 'wall' }
     | { kind: 'scope', keep: BreadcrumbScopeKey[] }
 
@@ -31,6 +32,7 @@ export interface LibraryBreadcrumbItem {
 export interface LibraryBreadcrumbContext {
   routeName: string
   view: LibraryView
+  breadcrumbOrigin?: 'default' | 'actors'
   sectionName?: string
   playlistName?: string
   actor?: string
@@ -74,7 +76,6 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
 
   if (ctx.routeName === 'library-actors') {
     return [
-      root,
       {
         key: 'actors',
         label: '演员',
@@ -109,6 +110,7 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
   }
 
   const isCinemaRoot = ctx.view === 'cinema'
+  const isActorsRoot = !isCinemaRoot && ctx.breadcrumbOrigin === 'actors' && Boolean(ctx.actor)
   const rootItem: LibraryBreadcrumbItem = isCinemaRoot
     ? {
         key: 'view:cinema',
@@ -116,7 +118,14 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
         current: false,
         target: { kind: 'scope', keep: ['view'] },
       }
-    : root
+    : isActorsRoot
+      ? {
+          key: 'actors',
+          label: '演员',
+          current: false,
+          target: { kind: 'actors' },
+        }
+      : root
 
   const items: LibraryBreadcrumbItem[] = [rootItem]
   const kept: BreadcrumbScopeKey[] = isCinemaRoot ? ['view'] : []

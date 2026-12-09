@@ -355,6 +355,14 @@ function handleBreadcrumbClick(item: LibraryBreadcrumbItem) {
     return
   }
 
+  if (target.kind === 'actors') {
+    store.resetFilters()
+    store.scrollTop = 0
+    if (route.name !== 'library-actors')
+      void router.push({ name: 'library-actors' })
+    return
+  }
+
   const keep = new Set(target.keep)
   const scopeChanged = (
     (!keep.has('view') && store.filter.view !== 'all')
@@ -455,6 +463,7 @@ const breadcrumbs = computed(() =>
   buildLibraryBreadcrumbs({
     routeName: String(route.name ?? 'library'),
     view: store.filter.view,
+    breadcrumbOrigin: store.breadcrumbOrigin,
     sectionName: activeCustomSection.value?.name,
     playlistName: activePlaylist.value?.name,
     actor: store.filter.actor,

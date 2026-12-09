@@ -331,7 +331,7 @@
           </div>
         </div>
 
-        <!-- 网盘标签（点击直接叠加筛选） -->
+        <!-- 网盘标签（点击全量筛选该标签） -->
         <div v-if="actorDriveLabels.length > 0" class="flex flex-col gap-2">
           <span class="text-base-content/50 text-[11px] font-medium">网盘标签</span>
           <div class="flex flex-wrap gap-1.5">
@@ -343,7 +343,7 @@
               :class="store.filter.driveLabel === tag.id
                 ? 'bg-primary text-primary-content font-medium'
                 : 'bg-base-content/8 text-base-content/75 hover:bg-primary/20 hover:text-primary'"
-              @click="store.selectDriveLabel(tag.id)"
+              @click="store.selectDriveLabelGlobal(tag.id)"
             >
               <span
                 class="size-2 shrink-0 rounded-full"
@@ -356,7 +356,7 @@
           </div>
         </div>
 
-        <!-- 常拍题材（点击直接叠加筛选） -->
+        <!-- 常拍题材（点击全量筛选该题材） -->
         <div v-if="topGenres.length > 0" class="flex flex-col gap-2">
           <span class="text-base-content/50 text-[11px] font-medium">常拍题材</span>
           <div class="flex flex-wrap gap-1.5">
@@ -368,7 +368,7 @@
               :class="store.filter.genre === genre.name
                 ? 'bg-primary text-primary-content font-medium'
                 : 'bg-base-content/8 text-base-content/75 hover:bg-primary/20 hover:text-primary'"
-              @click="store.selectGenre(genre.name)"
+              @click="store.selectGenreGlobal(genre.name)"
             >
               {{ genre.name }}
               <span class="ml-0.5 tabular-nums opacity-65">{{ genre.count }}</span>
