@@ -185,7 +185,7 @@
           role="button"
           tabindex="0"
           :data-drag-select-key="actor.key"
-          class="group bg-base-200/45 hover:bg-base-200/75 flex h-full cursor-pointer flex-col overflow-hidden rounded-xl border text-left transition-all duration-200"
+          class="group bg-base-200/45 hover:bg-base-200/75 flex h-full cursor-pointer flex-col overflow-hidden rounded-xl border text-left transition-[border-color,background-color] duration-200"
           style="content-visibility: auto; contain-intrinsic-size: auto 250px;"
           :class="mergeSelectionMode && selectedActorKeys.has(actor.key)
             ? 'border-[#B6F508] ring-2 ring-[#B6F508]'
@@ -223,7 +223,7 @@
               :title="store.isActorFavorite(actor.key) ? '取消收藏' : '收藏演员'"
               :aria-label="store.isActorFavorite(actor.key) ? '取消收藏' : '收藏演员'"
               :aria-pressed="store.isActorFavorite(actor.key)"
-              class="fav-icon-outline absolute top-1.5 right-1.5 z-10 inline-flex cursor-pointer items-center justify-center p-0.5 drop-shadow-sm transition-all hover:scale-110"
+              class="fav-icon-outline absolute top-1.5 right-1.5 z-10 inline-flex cursor-pointer items-center justify-center p-0.5 drop-shadow-sm transition-[opacity,transform,color] hover:scale-110"
               :class="store.isActorFavorite(actor.key)
                 ? 'text-rose-500 opacity-100'
                 : 'text-rose-400/80 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-rose-500'"
@@ -261,7 +261,7 @@
               type="button"
               title="更换头像"
               aria-label="更换头像"
-              class="btn btn-circle btn-xs border-base-content/15 absolute right-1.5 bottom-1.5 border bg-black/70 text-white opacity-0 shadow-sm backdrop-blur-xs transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-black/90"
+              class="btn btn-circle btn-xs border-base-content/15 absolute right-1.5 bottom-1.5 border bg-black/80 text-white opacity-0 shadow-sm transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-black/90"
               @click.stop="store.openAvatarPicker(actor)"
             >
               <Icon :name="I.RENAME" class="text-xs" />

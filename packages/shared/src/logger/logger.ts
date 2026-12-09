@@ -10,6 +10,8 @@ export interface LogEntry {
   messages: unknown[]
 }
 
+const NOOP: LogMethod = () => {}
+
 /**
  * 日志类
  * @description 通用日志实现，支持日志收集、静默模式和子日志
@@ -20,6 +22,7 @@ export interface LogEntry {
 export class Logger implements ILogger {
   protected names: string[]
   private silentMode: boolean = false
+  private quietMode: boolean = false
   private logs: LogEntry[] = []
   private subLoggers: Logger[] = []
 
@@ -32,6 +35,9 @@ export class Logger implements ILogger {
   }
 
   get trace(): LogMethod {
+    if (this.quietMode && !this.silentMode) {
+      return NOOP
+    }
     if (this.silentMode) {
       return this.createLogMethod('trace', console.trace)
     }
@@ -43,6 +49,9 @@ export class Logger implements ILogger {
   }
 
   get debug(): LogMethod {
+    if (this.quietMode && !this.silentMode) {
+      return NOOP
+    }
     if (this.silentMode) {
       return this.createLogMethod('debug', console.debug)
     }
@@ -50,6 +59,9 @@ export class Logger implements ILogger {
   }
 
   get info(): LogMethod {
+    if (this.quietMode && !this.silentMode) {
+      return NOOP
+    }
     if (this.silentMode) {
       return this.createLogMethod('info', console.info)
     }
@@ -57,6 +69,9 @@ export class Logger implements ILogger {
   }
 
   get log(): LogMethod {
+    if (this.quietMode && !this.silentMode) {
+      return NOOP
+    }
     if (this.silentMode) {
       return this.createLogMethod('log', console.log)
     }
@@ -128,6 +143,20 @@ export class Logger implements ILogger {
   }
 
   /**
+   * 启用精简模式（跳过 trace/debug/info/log 的打印与收集，仅保留 warn/error）
+   */
+  enableQuietMode(): void {
+    this.quietMode = true
+  }
+
+  /**
+   * 禁用精简模式
+   */
+  disableQuietMode(): void {
+    this.quietMode = false
+  }
+
+  /**
    * 清空收集的日志
    */
   clearLogs(): void {
@@ -149,9 +178,12 @@ export class Logger implements ILogger {
    */
   sub(...names: string[]): Logger {
     const subLogger = new Logger(...this.names, ...names)
-    // 继承静默模式设置
+    // 继承静默模式与精简模式设置
     if (this.silentMode) {
       subLogger.enableSilentMode()
+    }
+    if (this.quietMode) {
+      subLogger.enableQuietMode()
     }
     // 将子 Logger 注册到父 Logger
     this.subLoggers.push(subLogger)

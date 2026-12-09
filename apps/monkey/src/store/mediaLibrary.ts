@@ -229,9 +229,29 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   )
   const nonJunkFidSet = computed(() => new Set(Object.keys(nonJunkWhitelist.value.files)))
   const directNonJunkCidSet = computed(() => new Set(Object.keys(nonJunkWhitelist.value.folders)))
+  let prevEffectiveNonJunkCids = new Set<string>()
   const effectiveNonJunkCidSet = computed(() => {
+    const folders = nonJunkWhitelist.value.folders
+    if (Object.keys(folders).length === 0) {
+      if (prevEffectiveNonJunkCids.size > 0)
+        prevEffectiveNonJunkCids = new Set<string>()
+      return prevEffectiveNonJunkCids
+    }
     void folderPathResolver.version.value
-    return resolveEffectiveNonJunkCids(nonJunkWhitelist.value.folders, folderPathResolver.getAllCached())
+    const next = resolveEffectiveNonJunkCids(folders, folderPathResolver.getAllCached())
+    if (next.size === prevEffectiveNonJunkCids.size) {
+      let identical = true
+      for (const cid of next) {
+        if (!prevEffectiveNonJunkCids.has(cid)) {
+          identical = false
+          break
+        }
+      }
+      if (identical)
+        return prevEffectiveNonJunkCids
+    }
+    prevEffectiveNonJunkCids = next
+    return next
   })
   const indexRootFolders = useUserSetting('indexRootFolders')
   const enableCinemaLibrary = useUserSetting('enableCinemaLibrary')
@@ -611,55 +631,61 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     }, delayMs)
   }
 
+  let folderVersionTimer: ReturnType<typeof globalThis.setTimeout> | undefined
   watch(
     () => folderPathResolver.version.value,
     () => {
-      const patchedCollections = new Map<number, LibraryEntry>()
-      let hasResolvableCinema = false
+      if (folderVersionTimer !== undefined)
+        globalThis.clearTimeout(folderVersionTimer)
+      folderVersionTimer = globalThis.setTimeout(() => {
+        folderVersionTimer = undefined
+        const patchedCollections = new Map<number, LibraryEntry>()
+        let hasResolvableCinema = false
 
-      entries.value.forEach((item, index) => {
-        if (item.kind === 'collection') {
-          const parsed = parseCollectionMediaKey(item.mediaKey)
-          if (!parsed || parsed.kind !== 'folder')
+        entries.value.forEach((item, index) => {
+          if (item.kind === 'collection') {
+            const parsed = parseCollectionMediaKey(item.mediaKey)
+            if (!parsed || parsed.kind !== 'folder')
+              return
+            const cid = parsed.id
+            const cachedName = folderPathResolver.getCached(cid)?.name?.trim()
+            if (!cachedName)
+              return
+            const customTitle = customCollections.value[cid]?.title?.trim()
+            if (!customTitle && item.meta && item.meta.title !== cachedName) {
+              patchedCollections.set(index, {
+                ...item,
+                meta: {
+                  ...item.meta,
+                  title: cachedName,
+                },
+              })
+            }
             return
-          const cid = parsed.id
-          const cachedName = folderPathResolver.getCached(cid)?.name?.trim()
-          if (!cachedName)
-            return
-          const customTitle = customCollections.value[cid]?.title?.trim()
-          if (!customTitle && item.meta && item.meta.title !== cachedName) {
-            patchedCollections.set(index, {
-              ...item,
-              meta: {
-                ...item.meta,
-                title: cachedName,
-              },
-            })
           }
-          return
-        }
-        if (!hasResolvableCinema && isCinemaEntry(item) && item.meta === null) {
-          const primaryFile = item.files[0]
-          if (primaryFile && needsCinemaFolderFallback(primaryFile.name))
-            hasResolvableCinema = Boolean(folderPathResolver.getCached(primaryFile.cid)?.name?.trim())
-        }
-      })
-
-      if (patchedCollections.size > 0) {
-        const nextEntries = entries.value.slice()
-        patchedCollections.forEach((updated, index) => {
-          nextEntries[index] = updated
-          libraryIndex.value.patchEntry(updated)
+          if (!hasResolvableCinema && isCinemaEntry(item) && item.meta === null) {
+            const primaryFile = item.files[0]
+            if (primaryFile && needsCinemaFolderFallback(primaryFile.name))
+              hasResolvableCinema = Boolean(folderPathResolver.getCached(primaryFile.cid)?.name?.trim())
+          }
         })
-        entries.value = nextEntries
-      }
 
-      if (hasResolvableCinema) {
-        if (!folderPathResolver.isBusy())
-          scheduleFolderRebuild(450, true)
-        else
-          scheduleFolderRebuild(3000, false)
-      }
+        if (patchedCollections.size > 0) {
+          const nextEntries = entries.value.slice()
+          patchedCollections.forEach((updated, index) => {
+            nextEntries[index] = updated
+            libraryIndex.value.patchEntry(updated)
+          })
+          entries.value = nextEntries
+        }
+
+        if (hasResolvableCinema) {
+          if (!folderPathResolver.isBusy())
+            scheduleFolderRebuild(450, true)
+          else
+            scheduleFolderRebuild(3000, false)
+        }
+      }, 800)
     },
   )
 

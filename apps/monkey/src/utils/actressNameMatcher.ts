@@ -200,6 +200,26 @@ export function cleanActorName(raw: string): string {
   return fallback ? resolveCanonicalActorName(fallback) : ''
 }
 
+const dedupeMediaActorsCache = new WeakMap<readonly unknown[], unknown[]>()
+
+/**
+ * 复用按引用缓存的演员列表去重结果（适用于高频渲染的卡片列表，请勿原地修改返回值）
+ */
+export function dedupeMediaActorsCached<T extends {
+  name: string
+  url?: string
+  avatarUrl?: string
+  avatarReferer?: string
+  sex?: number
+}>(actors: readonly T[]): T[] {
+  const cached = dedupeMediaActorsCache.get(actors)
+  if (cached)
+    return cached as T[]
+  const next = dedupeMediaActors(actors)
+  dedupeMediaActorsCache.set(actors, next)
+  return next
+}
+
 /**
  * 按归一化演员名对演员列表去重并清洗名称，同时合并同一演员的头像/链接/性别等字段
  */

@@ -32,6 +32,7 @@ class OfficialPage {
   private actressFacesDisposer: (() => void) | null = null
   private shortcutDisposer: (() => void) | null = null
   private scheduledFrame: number | null = null
+  private lastTitleSyncAt = 0
   private toolbarRetryAttempts = 0
   private toolbarRetryId: number | null = null
   private readonly frameLoadDisposers = new Map<HTMLIFrameElement, () => void>()
@@ -674,7 +675,18 @@ class OfficialPage {
      */
     this.logger.info('开始监听新版页面工具栏重绘')
 
-    this.observer = new MutationObserver(() => this.scheduleAttach())
+    this.observer = new MutationObserver((mutations) => {
+      const hasExternalMutation = mutations.some(({ target }) => {
+        const element = target instanceof Element ? target : target.parentElement
+        if (!element)
+          return true
+        if (this.host?.contains(element))
+          return false
+        return !element.closest('[data-115master-addon], [data-115master-grid-panel]')
+      })
+      if (hasExternalMutation)
+        this.scheduleAttach()
+    })
     this.observer.observe(document.documentElement, {
       childList: true,
       characterData: true,
@@ -974,7 +986,11 @@ class OfficialPage {
     this.scheduledFrame = requestAnimationFrame(() => {
       this.scheduledFrame = null
       this.attach()
-      this.syncTitle()
+      const now = Date.now()
+      if (now - this.lastTitleSyncAt >= 250) {
+        this.lastTitleSyncAt = now
+        this.syncTitle()
+      }
     })
   }
 
@@ -1303,6 +1319,16 @@ class OfficialPage {
   private attach(): void {
     if (!this.host || !document.body)
       return
+
+    if (
+      this.host.getAttribute('data-placement') === 'toolbar'
+      && this.toolbarMount?.isConnected
+      && this.host.parentElement === this.toolbarMount.parentElement
+      && this.host.previousElementSibling === this.toolbarMount
+      && this.sidebarLibraryLink?.isConnected
+    ) {
+      return
+    }
 
     /*
      * ================================================================================

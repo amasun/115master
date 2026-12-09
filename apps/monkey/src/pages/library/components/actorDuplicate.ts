@@ -18,6 +18,8 @@ export function analyzeActorDuplicateGroups(
     for (const file of entry.files)
       actorFidSet.add(file.fid)
   }
+  if (actorFidSet.size < 2)
+    return []
 
   const scopedVideos = allVideos.filter(video => actorFidSet.has(video.fid))
   if (scopedVideos.length < 2)

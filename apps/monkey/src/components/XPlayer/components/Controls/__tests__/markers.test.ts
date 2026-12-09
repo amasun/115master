@@ -240,11 +240,11 @@ describe('markersButton 控制栏按钮及弹层列表', () => {
     triggerBtn!.click()
     await nextTick()
 
-    expect(document.body.textContent).toContain('在当前位置打点')
+    expect(document.body.textContent).toContain('打点（入点）')
     expect(document.body.textContent).toContain('暂无打点')
   })
 
-  it('点击顶部按钮触发 addAtCurrentTime', async () => {
+  it('点击顶部打点按钮触发 markInAtCurrentTime', async () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
     const app = createApp(MarkersButton)
@@ -256,12 +256,10 @@ describe('markersButton 控制栏按钮及弹层列表', () => {
     triggerBtn!.click()
     await nextTick()
 
-    const addBtn = Array.from(document.body.querySelectorAll('button')).find(
-      btn => btn.textContent?.includes('在当前位置打点'),
-    )
-    expect(addBtn).toBeDefined()
+    const addBtn = document.body.querySelector<HTMLButtonElement>('[data-marker-mark-in]')
+    expect(addBtn).not.toBeNull()
     addBtn!.click()
-    expect(state.mockAddAtCurrentTime).toHaveBeenCalledTimes(1)
+    expect(state.mockMarkInAtCurrentTime).toHaveBeenCalledTimes(1)
   })
 
   it('展示打点列表、点击行跳转、行内修改备注（回车保存/Esc取消）与删除打点', async () => {
@@ -346,7 +344,7 @@ describe('markersButton 控制栏按钮及弹层列表', () => {
     editBtn!.click()
     await nextTick()
 
-    const input = document.body.querySelector<HTMLInputElement>('input')
+    const input = document.body.querySelector<HTMLInputElement>('[data-marker-item] input[type="text"]')
     expect(input).not.toBeNull()
 
     const spaceEvent = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })

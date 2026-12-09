@@ -145,7 +145,7 @@
         type="button"
         title="直接播放"
         aria-label="直接播放"
-        class="absolute right-2.5 bottom-2.5 flex size-10 translate-y-2 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/45 text-white opacity-0 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 hover:border-white/40 hover:bg-black/60"
+        class="absolute right-2.5 bottom-2.5 flex size-10 translate-y-2 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/75 text-white opacity-0 shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-[opacity,transform,background-color,border-color] duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 hover:border-white/40 hover:bg-black/85"
         @click.stop="playPrimary"
       >
         <Icon :name="I.PLAY" :filled="true" class="ml-0.5 text-lg text-white" />
@@ -240,14 +240,14 @@
 </template>
 
 <script setup lang="ts">
-import type { LibraryEntry, MediaActor, PosterThumbResource } from '@/utils/mediaIndex'
+import type { LibraryEntry, PosterThumbResource } from '@/utils/mediaIndex'
 import { useIntersectionObserver } from '@vueuse/core'
 import { computed, onActivated, onDeactivated, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
-import { dedupeMediaActors } from '@/utils/actressNameMatcher'
+import { dedupeMediaActorsCached } from '@/utils/actressNameMatcher'
 import { dedupeEntryDisplayTags, getCoverCandidates, getUncensoredBadgeMeta, isSameFolderEpisodeGroup, loadCachedPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
 
 const props = defineProps<{
@@ -314,22 +314,11 @@ const visibleGenres = computed(() =>
     genres: props.entry.meta?.genres ?? [],
   }).genres.slice(0, 3),
 )
-const dedupedActorsCache = new WeakMap<readonly MediaActor[], MediaActor[]>()
-
-function getCachedDedupedActors(actors: readonly MediaActor[]): MediaActor[] {
-  const cached = dedupedActorsCache.get(actors)
-  if (cached)
-    return cached
-  const next = dedupeMediaActors(actors)
-  dedupedActorsCache.set(actors, next)
-  return next
-}
-
 const displayActors = computed(() => {
   const actors = props.entry.meta?.actors
   if (!actors || actors.length === 0)
     return []
-  return getCachedDedupedActors(actors)
+  return dedupeMediaActorsCached(actors)
 })
 const visibleActors = computed(() => {
   const actors = displayActors.value

@@ -312,7 +312,7 @@ export class NewOfficialFileListMod {
         )
       }
       this.logger.info('新版文件列表扫描调度完成')
-    }, 16)
+    }, 50)
   }
 
   /** 写入适配器已启动但尚未完成首轮扫描的只读状态。 */
@@ -385,6 +385,18 @@ export class NewOfficialFileListMod {
     const used = new Set<string>()
     let hasMissingData = false
     let missingCount = 0
+    let gridPanelsByOwner: Map<string, HTMLElement> | null = null
+    const getGridPanelsByOwner = () => {
+      if (gridPanelsByOwner)
+        return gridPanelsByOwner
+      gridPanelsByOwner = new Map<string, HTMLElement>()
+      document.querySelectorAll<HTMLElement>(GRID_PANEL_SELECTOR).forEach((panel) => {
+        const ownerId = panel.getAttribute('data-115master-owner-id')
+        if (ownerId && !gridPanelsByOwner!.has(ownerId))
+          gridPanelsByOwner!.set(ownerId, panel)
+      })
+      return gridPanelsByOwner
+    }
 
     for (const row of rows) {
       /** 2.1 每个稳定文件 key 在本轮扫描中只允许分配一次。 */
@@ -405,7 +417,12 @@ export class NewOfficialFileListMod {
       const enhanced = this.enhancedRows.get(row)
       if (
         enhanced?.signature === signature
-        && this.isRowEnhancementCurrent(row, item, enhanced)
+        && this.isRowEnhancementCurrent(
+          row,
+          item,
+          enhanced,
+          viewType === 'grid' ? getGridPanelsByOwner() : undefined,
+        )
       ) {
         continue
       }
@@ -506,12 +523,12 @@ export class NewOfficialFileListMod {
     this.logger.info('开始判断新版文件行可见性')
 
     // 2.1 检查原生隐藏标记和计算样式。
-    if (
-      row.hidden
-      || row.getAttribute('aria-hidden') === 'true'
-      || window.getComputedStyle(row).display === 'none'
-      || window.getComputedStyle(row).visibility === 'hidden'
-    ) {
+    if (!row.isConnected || row.hidden || row.getAttribute('aria-hidden') === 'true') {
+      this.logger.info('新版文件行不可见')
+      return false
+    }
+    const computedStyle = window.getComputedStyle(row)
+    if (computedStyle.display === 'none' || computedStyle.visibility === 'hidden') {
       this.logger.info('新版文件行不可见')
       return false
     }
@@ -891,10 +908,9 @@ export class NewOfficialFileListMod {
       const cachedSize = virtualizer.getVirtualItems()
         .find(item => item.index === virtualIndex)
         ?.size
-      row.setAttribute(
-        'data-115master-virtual-measure',
-        `${nextSize}:${cachedSize ?? 'missing'}`,
-      )
+      const nextAttr = `${nextSize}:${cachedSize ?? 'missing'}`
+      if (row.getAttribute('data-115master-virtual-measure') !== nextAttr)
+        row.setAttribute('data-115master-virtual-measure', nextAttr)
       const rowSizeUnchanged = Math.abs(nextSize - measuredSize) < 0.5
       const virtualSizeCurrent = cachedSize !== undefined
         && Math.abs(nextSize - cachedSize) < 0.5
@@ -913,7 +929,16 @@ export class NewOfficialFileListMod {
       : undefined
     resizeObserver?.observe(row)
     measure()
-    const measurementInterval = window.setInterval(measure, 500)
+    let measurementInterval: number | undefined
+    if (resizeObserver) {
+      window.setTimeout(() => {
+        if (row.isConnected)
+          measure()
+      }, 350)
+    }
+    else {
+      measurementInterval = window.setInterval(measure, 500)
+    }
 
     this.logger.info('新版虚拟列表行高测量接入完成', virtualIndex)
     return {
@@ -1173,6 +1198,7 @@ export class NewOfficialFileListMod {
     row: HTMLElement,
     item: OfficialFileItem,
     enhanced: EnhancedRow,
+    gridPanelsByOwner?: ReadonlyMap<string, HTMLElement>,
   ): boolean {
     const viewType = this.getViewType(row)
     if (enhanced.viewType !== viewType)
@@ -1180,9 +1206,11 @@ export class NewOfficialFileListMod {
 
     if (viewType === 'grid') {
       const key = getOfficialFileKey(item)
-      const panel = Array.from(
-        document.querySelectorAll<HTMLElement>(GRID_PANEL_SELECTOR),
-      ).find(candidate => candidate.getAttribute('data-115master-owner-id') === key)
+      const panel = gridPanelsByOwner
+        ? gridPanelsByOwner.get(key)
+        : Array.from(
+            document.querySelectorAll<HTMLElement>(GRID_PANEL_SELECTOR),
+          ).find(candidate => candidate.getAttribute('data-115master-owner-id') === key)
       return enhanced.addon.isConnected
         && enhanced.addon.parentElement === row
         && enhanced.addon.getAttribute('data-115master-file-key') === key

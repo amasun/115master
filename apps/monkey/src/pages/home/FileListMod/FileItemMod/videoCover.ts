@@ -3,6 +3,7 @@ import { createApp } from 'vue'
 import ExtVideoCover from '@/pages/home/components/ExtVideoCover/index.vue'
 import { FileListType, IvType } from '@/pages/home/types'
 import mainStyles from '@/styles/main.css?inline'
+import { adoptShadowStyle } from '@/utils/adoptShadowStyle'
 import { appLogger } from '@/utils/logger'
 import { FileItemModBase } from './base'
 import {
@@ -133,10 +134,8 @@ export class FileItemModVideoCover extends FileItemModBase {
     /** 创建 shadow DOM */
     const shadowRoot = this.container.attachShadow({ mode: 'open' })
 
-    /** 在 shadow DOM 中添加样式 */
-    const styleElement = document.createElement('style')
-    styleElement.textContent = mainStyles
-    shadowRoot.appendChild(styleElement)
+    /** 在 shadow DOM 中复用共享样式表 */
+    adoptShadowStyle(shadowRoot, mainStyles)
 
     /** 在 shadow DOM 中创建挂载点，data-theme 跟随应用当前主题 */
     const root = document.createElement('div')

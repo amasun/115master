@@ -151,6 +151,7 @@ export function buildLibraryIndex(
   })
 
   const cleanedNameCache = new Map<string, string>()
+  const variantsCache = new Map<string, string[]>()
   const resolvedKeyCache = new Map<string, string>()
 
   function cachedCleanActorName(name: string): string {
@@ -160,6 +161,15 @@ export function buildLibraryIndex(
     const cleaned = cleanActorName(name)
     cleanedNameCache.set(name, cleaned)
     return cleaned
+  }
+
+  function cachedExtractActorNameVariants(name: string): string[] {
+    const cached = variantsCache.get(name)
+    if (cached)
+      return cached
+    const variants = extractActorNameVariants(name)
+    variantsCache.set(name, variants)
+    return variants
   }
 
   function resolveActorKey(name: string): string {
@@ -175,6 +185,26 @@ export function buildLibraryIndex(
     resolvedKeyCache.set(name, resolved)
     return resolved
   }
+
+  actorWorks.forEach((item) => {
+    const cleanedKeyInput = cachedCleanActorName(item.actorKey || item.name)
+    const canonicalKey = normalizeNameKey(cleanedKeyInput)
+    if (!canonicalKey)
+      return
+
+    const cleanedItemName = cachedCleanActorName(item.name)
+    if (cleanedItemName && !preferredNames.has(canonicalKey))
+      preferredNames.set(canonicalKey, cleanedItemName)
+
+    aliasToCanonical.set(canonicalKey, canonicalKey)
+    const names = [cleanedItemName, ...item.aliases.map(alias => cachedCleanActorName(alias))].filter(Boolean)
+    names.forEach((name) => {
+      addSetValue(knownAliases, canonicalKey, name)
+      const norm = normalizeNameKey(name)
+      if (norm && !aliasToCanonical.has(norm))
+        aliasToCanonical.set(norm, canonicalKey)
+    })
+  })
 
   for (const group of customActorMerges) {
     const cleanedCanonical = cachedCleanActorName(group.canonical)
@@ -216,26 +246,6 @@ export function buildLibraryIndex(
         aliasToCanonical.set(norm, canonicalKey)
     }
   }
-
-  actorWorks.forEach((item) => {
-    const cleanedKeyInput = cachedCleanActorName(item.actorKey || item.name)
-    const canonicalKey = normalizeNameKey(cleanedKeyInput)
-    if (!canonicalKey)
-      return
-
-    const cleanedItemName = cachedCleanActorName(item.name)
-    if (cleanedItemName && !preferredNames.has(canonicalKey))
-      preferredNames.set(canonicalKey, cleanedItemName)
-
-    aliasToCanonical.set(canonicalKey, canonicalKey)
-    const names = [cleanedItemName, ...item.aliases.map(alias => cachedCleanActorName(alias))].filter(Boolean)
-    names.forEach((name) => {
-      addSetValue(knownAliases, canonicalKey, name)
-      const norm = normalizeNameKey(name)
-      if (norm && !aliasToCanonical.has(norm))
-        aliasToCanonical.set(norm, canonicalKey)
-    })
-  })
 
   const byActorKey = new Map<string, Set<string>>()
   const byCinemaActor = new Map<string, Set<string>>()
@@ -310,7 +320,7 @@ export function buildLibraryIndex(
         addToIndex(byActorKey, key, entry.mediaKey)
         addSetValue(actorKeysByMedia, entry.mediaKey, key)
         addSetValue(rawAliasesByKey, key, rawName)
-        extractActorNameVariants(actor.name).forEach((variant) => {
+        cachedExtractActorNameVariants(actor.name).forEach((variant) => {
           addSetValue(rawAliasesByKey, key, variant)
         })
 
@@ -340,47 +350,6 @@ export function buildLibraryIndex(
     if (entry.meta.year)
       addToIndex(byYear, entry.meta.year, entry.mediaKey)
   })
-
-  for (const group of customActorMerges) {
-    const cleanedCanonical = cachedCleanActorName(group.canonical)
-    const canonicalKey = normalizeNameKey(cleanedCanonical)
-    if (!cleanedCanonical || !canonicalKey)
-      continue
-
-    const groupNames = [
-      cleanedCanonical,
-      ...group.aliases.map(alias => cachedCleanActorName(alias)),
-    ].filter(Boolean)
-
-    const absorbedKeys = new Set<string>()
-    for (const name of groupNames) {
-      const norm = normalizeNameKey(name)
-      const existingCanonical = norm ? aliasToCanonical.get(norm) : undefined
-      if (existingCanonical && existingCanonical !== canonicalKey)
-        absorbedKeys.add(existingCanonical)
-    }
-
-    if (absorbedKeys.size > 0) {
-      aliasToCanonical.forEach((targetKey, normKey) => {
-        if (absorbedKeys.has(targetKey))
-          aliasToCanonical.set(normKey, canonicalKey)
-      })
-      for (const oldKey of absorbedKeys) {
-        preferredNames.delete(oldKey)
-        knownAliases.get(oldKey)?.forEach(alias => addSetValue(knownAliases, canonicalKey, alias))
-        knownAliases.delete(oldKey)
-      }
-    }
-
-    preferredNames.set(canonicalKey, cleanedCanonical)
-    aliasToCanonical.set(canonicalKey, canonicalKey)
-    for (const name of groupNames) {
-      addSetValue(knownAliases, canonicalKey, name)
-      const norm = normalizeNameKey(name)
-      if (norm)
-        aliasToCanonical.set(norm, canonicalKey)
-    }
-  }
 
   actorWorks.forEach((item) => {
     const canonicalKey = resolveActorKey(cachedCleanActorName(item.actorKey || item.name))

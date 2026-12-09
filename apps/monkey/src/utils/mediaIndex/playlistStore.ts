@@ -482,19 +482,34 @@ export function buildPlaylistMembershipIndex(
   entries: readonly LibraryEntry[],
   entryMap?: ReadonlyMap<string, LibraryEntry>,
 ): PlaylistMembershipIndex {
-  const map = entryMap ?? new Map(entries.map(entry => [entry.mediaKey, entry]))
-  const fidToEntry = new Map<string, LibraryEntry>()
-  for (const entry of entries) {
-    for (const file of entry.files) {
-      if (file.fid && !fidToEntry.has(file.fid))
-        fidToEntry.set(file.fid, entry)
-    }
-  }
-
   const entryKeysByPlaylistId = new Map<string, Set<string>>()
   const orderMapByPlaylistId = new Map<string, Map<string, number>>()
   const resolvedEntriesByPlaylistId = new Map<string, LibraryEntry[]>()
   const playlistsByMediaKey = new Map<string, MediaPlaylist[]>()
+
+  if (playlists.length === 0) {
+    return {
+      entryKeysByPlaylistId,
+      orderMapByPlaylistId,
+      resolvedEntriesByPlaylistId,
+      playlistsByMediaKey,
+    }
+  }
+
+  const map = entryMap ?? new Map(entries.map(entry => [entry.mediaKey, entry]))
+  let fidToEntry: Map<string, LibraryEntry> | null = null
+  const getFidToEntry = () => {
+    if (fidToEntry)
+      return fidToEntry
+    fidToEntry = new Map<string, LibraryEntry>()
+    for (const entry of entries) {
+      for (const file of entry.files) {
+        if (file.fid && !fidToEntry.has(file.fid))
+          fidToEntry.set(file.fid, entry)
+      }
+    }
+    return fidToEntry
+  }
 
   for (const playlist of playlists) {
     const keySet = new Set<string>()
@@ -504,8 +519,9 @@ export function buildPlaylistMembershipIndex(
     for (const item of playlist.items) {
       let resolved = map.get(item.mediaKey)
       if (!resolved && item.fids && item.fids.length > 0) {
+        const fidMap = getFidToEntry()
         for (const fid of item.fids) {
-          const hit = fidToEntry.get(fid)
+          const hit = fidMap.get(fid)
           if (hit) {
             resolved = hit
             break

@@ -79,6 +79,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
   let lastHydratedProfileCount = -1
   let activeAvatarProxyCount = 0
   const avatarProxyWaiters: Array<() => void> = []
+  const MAX_PROXIED_AVATAR_URLS = 200
   const proxiedAvatarUrls = new Map<string, string>()
   const proxiedAttemptedUrls = new Set<string>()
   const proxyingAvatarUrls = new Set<string>()
@@ -524,6 +525,18 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
         referer: inferAvatarReferer(targetUrl),
       })
       const blobUrl = URL.createObjectURL(blob)
+      if (proxiedAvatarUrls.size >= MAX_PROXIED_AVATAR_URLS) {
+        const oldestEntry = proxiedAvatarUrls.entries().next().value
+        if (oldestEntry) {
+          const [oldestKey, oldestUrl] = oldestEntry
+          proxiedAvatarUrls.delete(oldestKey)
+          try {
+            URL.revokeObjectURL(oldestUrl)
+          }
+          catch {
+          }
+        }
+      }
       proxiedAvatarUrls.set(targetUrl, blobUrl)
       if (scope === 'jav') {
         ctx.actorAvatars.value = {

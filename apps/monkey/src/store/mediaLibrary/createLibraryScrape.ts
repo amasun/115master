@@ -28,8 +28,8 @@ import { SchedulerError, TaskStatus } from '@/utils/scheduler'
 const BG_SCRAPE_MIN_DELAY_MS = 1500
 const BG_SCRAPE_MAX_DELAY_MS = 3000
 const BG_SCRAPE_CIRCUIT_THRESHOLD = 3
-const BG_SCRAPE_REBUILD_BATCH = 5
-const BG_SCRAPE_REBUILD_INTERVAL_MS = 3000
+const BG_SCRAPE_REBUILD_BATCH = 15
+const BG_SCRAPE_REBUILD_INTERVAL_MS = 15000
 
 function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted)
@@ -439,7 +439,8 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
           consecutiveBlocks = 0
           ctx.attemptedScrapeKeys.add(mediaKey)
           removeMissedScrapeKey(mediaKey)
-          applyScrapedMeta(candidate, result.meta)
+          const patched = applyScrapedMeta(candidate, result.meta)
+          ctx.patchEntryMeta?.(mediaKey, patched)
           pendingRebuilds += 1
           if (
             pendingRebuilds >= BG_SCRAPE_REBUILD_BATCH

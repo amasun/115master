@@ -72,6 +72,9 @@
             </kbd>
           </button>
         </div>
+        <p class="px-0.5 text-[10px] leading-snug text-white/50">
+          可只打入点作为普通打点，出点非必填（设出点后形成片段区间）
+        </p>
         <!-- 只播放打点片段开关 -->
         <label
           data-marker-segment-toggle
