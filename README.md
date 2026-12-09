@@ -12,6 +12,8 @@
 [![GitHub Stars](https://img.shields.io/github/stars/amasun/115master?style=flat&logo=github)](https://github.com/amasun/115master/stargazers)
 [![GitHub Release](https://img.shields.io/github/v/release/amasun/115master?include_prereleases&logo=github)](https://github.com/amasun/115master/releases)
 [![GitHub Downloads](https://img.shields.io/github/downloads/amasun/115master/115master-fusion.user.js?logo=github)](https://github.com/amasun/115master/releases)
+[![累计激活](https://img.shields.io/endpoint?url=https%3A%2F%2F115masterfusion-tmdb-img.xyzpark.com%2Freleases%2Fbadge%2Ftotal.json)](https://github.com/amasun/115master/releases)
+[![7日活跃](https://img.shields.io/endpoint?url=https%3A%2F%2F115masterfusion-tmdb-img.xyzpark.com%2Freleases%2Fbadge%2Factive7d.json)](https://github.com/amasun/115master/releases)
 [![产品说明书 Wiki](https://img.shields.io/badge/Docs-产品说明书_Wiki-2563eb?logo=gitbook&logoColor=white)](https://amasun.github.io/115master/)
 [![爱发电赞助](https://img.shields.io/badge/爱发电-赞助支持-946ce6?logo=lightning&logoColor=white)](https://ifdian.net/a/amasun)
 [![License](https://img.shields.io/github/license/amasun/115master)](LICENSE)
@@ -28,6 +30,10 @@
 
 <p align="center">
   <img src="./docs/assets/social-preview.jpg" alt="115master fusion+ 115网盘影院级海报墙真影视库预览" width="100%" />
+</p>
+
+<p align="center">
+  <img src="https://115masterfusion-tmdb-img.xyzpark.com/releases/stats-card.svg" alt="115master fusion+ 实时激活与活跃趋势统计" width="100%" />
 </p>
 
 ---
