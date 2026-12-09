@@ -32,10 +32,6 @@
   <img src="./docs/assets/social-preview.jpg" alt="115master fusion+ 115网盘影院级海报墙真影视库预览" width="100%" />
 </p>
 
-<p align="center">
-  <img src="https://115masterfusion-tmdb-img.xyzpark.com/releases/stats-card.svg" alt="115master fusion+ 实时激活与活跃趋势统计" width="100%" />
-</p>
-
 ---
 
 ## 一键安装
