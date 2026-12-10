@@ -33,7 +33,7 @@
       class="flex min-h-[50vh] flex-col items-center justify-center gap-3"
     >
       <Empty
-        :description="isEmptyPlaylistView ? '该片单暂无作品，可在海报墙右键卡片、开启批量操作或在详情页将影片加入片单' : (store.filter.view === 'cinema' && store.cinemaCount === 0 ? '尚未配置院线影视目录' : emptyDescription)"
+        :description="isEmptyPlaylistView ? '该片单暂无作品，可在海报墙右键卡片、开启批量操作或在详情页将影片加入片单' : (isEmptyHistoryView ? '暂无观看历史，在播放器中观看影片后将自动记录' : (store.filter.view === 'cinema' && store.cinemaCount === 0 ? '尚未配置院线影视目录' : emptyDescription))"
         size="lg"
       />
       <div v-if="isEmptyPlaylistView && activePlaylist" class="flex flex-wrap items-center justify-center gap-2">
@@ -45,6 +45,16 @@
         >
           编辑片单
         </Button>
+        <Button
+          color="primary"
+          size="sm"
+          class="rounded-full"
+          @click="store.setView('all')"
+        >
+          浏览全部作品
+        </Button>
+      </div>
+      <div v-else-if="isEmptyHistoryView" class="flex flex-wrap items-center justify-center gap-2">
         <Button
           color="primary"
           size="sm"
@@ -259,6 +269,17 @@
           <span>移出此片单</span>
         </Button>
         <Button
+          v-if="isHistoryView"
+          size="xs"
+          variant="soft"
+          class="gap-1 rounded-full"
+          :disabled="selectedEntries.length === 0"
+          @click="handleBatchRemoveFromHistory"
+        >
+          <Icon :name="I.BACKSPACE" class="text-xs" />
+          <span>移出观看历史</span>
+        </Button>
+        <Button
           v-if="canMergeToCollection"
           size="xs"
           variant="soft"
@@ -421,6 +442,8 @@ const activePlaylist = computed(() => {
 const isEmptyPlaylistView = computed(() =>
   Boolean(activePlaylist.value && (store.playlistCounts[activePlaylist.value.id] ?? 0) === 0),
 )
+const isHistoryView = computed(() => store.filter.view === 'history')
+const isEmptyHistoryView = computed(() => isHistoryView.value && store.historyCount === 0)
 const mergeCollectionScope = computed<ManualCollectionScope>(() =>
   store.filter.view === 'cinema' ? 'cinema' : 'jav',
 )
@@ -634,6 +657,17 @@ const cardMenuGroups = computed<ActionMenuGroup[]>(() => {
           },
         }]
       : []),
+    ...(isHistoryView.value && entry
+      ? [{
+          id: 'remove-from-watch-history',
+          label: '从观看历史移出',
+          leading: actionIcon(I.BACKSPACE),
+          onSelect: () => {
+            store.removeEntriesFromWatchHistory([entry])
+            toast.success('已从观看历史移出')
+          },
+        }]
+      : []),
   ]
   const noteItem = {
     id: 'edit-media-note',
@@ -811,6 +845,15 @@ function handleBatchRemoveFromPlaylist() {
   const removed = store.removeEntriesFromPlaylist(activePlaylist.value.id, selectedEntries.value)
   if (removed > 0)
     toast.success(`已从片单「${activePlaylist.value.name}」移出 ${removed} 部作品`)
+  exitSelectionMode()
+}
+
+function handleBatchRemoveFromHistory() {
+  if (!isHistoryView.value || selectedEntries.value.length === 0)
+    return
+  const removed = store.removeEntriesFromWatchHistory(selectedEntries.value)
+  if (removed > 0)
+    toast.success(`已从观看历史移出 ${removed} 条记录`)
   exitSelectionMode()
 }
 

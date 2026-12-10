@@ -302,5 +302,23 @@ export type {
   CustomMediaRecord,
   ScrapeMissEntry,
 } from './videoIndexStore'
+export {
+  buildWatchHistoryIndex,
+  formatRelativeWatchTime,
+  MAX_WATCH_HISTORY_ITEMS,
+  readWatchHistoryFromStorage,
+  recordWatchHistoryToStorage,
+  removeWatchHistoryRecords,
+  sanitizeWatchHistory,
+  upsertWatchHistoryRecord,
+  WATCH_HISTORY_STORAGE_KEY,
+  WATCH_HISTORY_UPDATED_EVENT,
+  writeWatchHistoryToStorage,
+} from './watchHistoryStore'
+export type {
+  RecordWatchHistoryInput,
+  WatchHistoryIndex,
+  WatchHistoryRecord,
+} from './watchHistoryStore'
 export { syncDriveVideoIndex } from '@/utils/superSearch'
 export type { SyncVideoIndexOptions } from '@/utils/superSearch'

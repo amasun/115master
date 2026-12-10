@@ -206,6 +206,31 @@
         <li>
           <button
             type="button"
+            class="flex h-9 w-full items-center justify-between rounded-lg px-3 text-sm transition-colors"
+            :class="isHistoryActive
+              ? 'bg-[#18181B] font-semibold text-[#F4F4F5]'
+              : 'text-[#A1A1AA] hover:bg-white/[0.05] hover:text-[#F4F4F5]'"
+            @click="selectView('history')"
+            @contextmenu.prevent="openNavMenu($event, { kind: 'history' })"
+          >
+            <span class="flex items-center gap-2.5">
+              <Icon
+                :name="I.HISTORY"
+                :filled="isHistoryActive"
+                class="text-lg"
+                :class="isHistoryActive ? 'text-[#B6F508]' : ''"
+              />
+              <span>观看历史</span>
+            </span>
+            <span
+              class="text-xs tabular-nums"
+              :class="isHistoryActive ? 'text-[#B6F508]' : 'text-[#71717A]'"
+            >{{ store.historyCount }}</span>
+          </button>
+        </li>
+        <li>
+          <button
+            type="button"
             aria-label="标签与标签管理"
             :aria-expanded="store.tagRailOpen"
             class="flex h-9 w-full items-center justify-between rounded-lg px-3 text-sm transition-colors"
@@ -390,6 +415,7 @@ function scrapeModeLabel(mode: CustomScrapeMode): string {
 type NavMenuTarget
   = | { kind: 'all' }
     | { kind: 'cinema' }
+    | { kind: 'history' }
     | { kind: 'section', sectionId: string }
     | { kind: 'playlist', playlistId: string }
 const navMenuOpen = shallowRef(false)
@@ -464,6 +490,31 @@ const navMenuGroups = computed<ActionMenuGroup[]>(() => {
         },
       ],
     ]
+  }
+
+  if (target.kind === 'history') {
+    if (store.historyCount === 0)
+      return []
+    return [[
+      {
+        id: 'clear-watch-history',
+        label: '清空观看历史',
+        leading: menuIcon(I.DELETE),
+        tone: 'destructive',
+        onSelect: async () => {
+          const confirmed = await dialog.confirm({
+            title: '清空观看历史',
+            content: '确定清空全部本地观看历史记录吗？不会删除网盘原文件或 115 云端播放进度。',
+            confirmText: '确认清空',
+            cancelText: '取消',
+          })
+          if (!confirmed)
+            return
+          store.clearWatchHistory()
+          toast.success('已清空观看历史')
+        },
+      },
+    ]]
   }
 
   if (target.kind === 'playlist') {
@@ -601,6 +652,7 @@ const navMenuGroups = computed<ActionMenuGroup[]>(() => {
 })
 const isStarredActive = computed(() => isWallRoute.value && store.filter.view === 'starred')
 const isMarkedActive = computed(() => isWallRoute.value && store.filter.view === 'marked')
+const isHistoryActive = computed(() => isWallRoute.value && store.filter.view === 'history')
 
 function ensureLibraryWall(view: LibraryView = 'all') {
   store.setTagRailOpen(false)

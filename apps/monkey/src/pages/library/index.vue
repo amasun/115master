@@ -73,7 +73,7 @@ const isTags = computed(() => route.name === 'library-tags')
 
 function parseRouteView(raw: unknown): LibraryView {
   const value = Array.isArray(raw) ? raw[0] : raw
-  if (value === 'all' || value === 'starred' || value === 'marked')
+  if (value === 'all' || value === 'starred' || value === 'marked' || value === 'history')
     return value
   if (value === 'cinema')
     return store.enableCinemaLibrary ? 'cinema' : 'all'

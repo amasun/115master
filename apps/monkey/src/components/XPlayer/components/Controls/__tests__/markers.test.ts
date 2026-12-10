@@ -185,6 +185,31 @@ describe('progressBar 打点刻度', () => {
     expect(ticks.length).toBe(0)
   })
 
+  it('带出点的打点在进度条上渲染高亮区间与出点端点刻度，单点不渲染出点刻度', async () => {
+    durationRef.value = 200
+    markersListRef.value = [
+      { id: 'm1', time: 20, endTime: 80, label: '高光区间' },
+      { id: 'm2', time: 140, label: '单点' },
+    ]
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const app = createApp(ProgressBar)
+    app.mount(host)
+    apps.push(app)
+    await nextTick()
+
+    const ranges = host.querySelectorAll<HTMLElement>('[data-marker-range]')
+    expect(ranges.length).toBe(1)
+    expect(ranges[0].style.left).toBe('10%')
+    expect(ranges[0].style.width).toBe('30%')
+
+    const outTicks = host.querySelectorAll<HTMLElement>('[data-marker-out-tick]')
+    expect(outTicks.length).toBe(1)
+    expect(outTicks[0].style.left).toBe('40%')
+    expect(outTicks[0].dataset.markerId).toBe('m1')
+  })
+
   it('点击刻度触发 seekTo，且 mousedown 阻止冒泡不触发进度条拖拽', async () => {
     const targetMarker: MarkerItem = { id: 'm1', time: 30, label: '测试点' }
     durationRef.value = 100

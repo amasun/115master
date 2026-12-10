@@ -47,10 +47,11 @@ export interface LibraryBreadcrumbContext {
   count?: number
 }
 
-const VIEW_LABELS: Record<'cinema' | 'starred' | 'marked', string> = {
+const VIEW_LABELS: Record<'cinema' | 'starred' | 'marked' | 'history', string> = {
   cinema: '院线影视',
   starred: '星标收藏',
   marked: '有打点',
+  history: '观看历史',
 }
 
 const UNCENSORED_LABELS: Record<UncensoredKind, string> = {
@@ -136,7 +137,7 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
       ? (ctx.sectionName || '自建栏目')
       : ctx.view.startsWith('playlist:')
         ? (ctx.playlistName ? `片单：${ctx.playlistName}` : '自定义片单')
-        : VIEW_LABELS[ctx.view as 'cinema' | 'starred' | 'marked']
+        : VIEW_LABELS[ctx.view as 'cinema' | 'starred' | 'marked' | 'history']
     items.push({
       key: `view:${ctx.view}`,
       label: viewLabel,

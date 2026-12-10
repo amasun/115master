@@ -519,6 +519,7 @@ export function buildLibraryIndex(
       filter.sortAsc,
       options?.includeKeys ? getExcludeKeysCacheToken(options.includeKeys) : 'all',
       getOrderMapCacheToken(options?.playlistOrderMap),
+      getOrderMapCacheToken(options?.historyOrderMap),
       getExcludeKeysCacheToken(options?.excludeKeys),
       Boolean(options?.hideAdVideos),
       adOpts?.maxDurationSec ?? '',
@@ -546,7 +547,7 @@ export function buildLibraryIndex(
         const cinemaKey = normalizeNameKey(cachedCleanActorName(filter.actor))
         facetSets.push(cinemaKey ? byCinemaActor.get(cinemaKey) : undefined)
       }
-      else if (filter.view.startsWith('playlist:') || filter.view === 'starred' || filter.view === 'marked') {
+      else if (filter.view.startsWith('playlist:') || filter.view === 'starred' || filter.view === 'marked' || filter.view === 'history') {
         const merged = new Set<string>()
         const avSet = byActor.get(filter.actor) ?? byActorKey.get(resolveActorKey(filter.actor))
         avSet?.forEach(key => merged.add(key))
@@ -591,7 +592,7 @@ export function buildLibraryIndex(
         return false
       if (options?.hideAdVideos && isAdLibraryEntry(entry, options.adFilterOptions))
         return false
-      if (filter.view.startsWith('playlist:')) {
+      if (filter.view.startsWith('playlist:') || filter.view === 'history') {
         if (!options?.includeKeys?.has(entry.mediaKey))
           return false
       }
@@ -630,7 +631,7 @@ export function buildLibraryIndex(
       return true
     })
 
-    const sorted = filtered.sort((a, b) => compareEntries(a, b, filter, options?.playlistOrderMap))
+    const sorted = filtered.sort((a, b) => compareEntries(a, b, filter, options?.playlistOrderMap, options?.historyOrderMap))
     if (cacheKey) {
       queryCache.set(cacheKey, sorted)
       while (queryCache.size > QUERY_CACHE_LIMIT) {

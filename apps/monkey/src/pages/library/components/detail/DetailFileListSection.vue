@@ -253,7 +253,7 @@
           :disabled="detailFilesToDelete.length === 0 || dedupeDeleting"
           @click="executeDetailDedupe"
         >
-          {{ dedupeDeleting ? '清理中...' : `删除未保留的 ${detailFilesToDelete.length} 个版本` }}
+          {{ dedupeDeleting ? '清理中...' : `删除已选的 ${detailFilesToDelete.length} 个版本` }}
         </Button>
       </div>
     </div>

@@ -269,7 +269,7 @@ import type XPlayerInstance from '@/components/XPlayer/index.vue'
 import type { Subtitle, ThumbnailRequest } from '@/components/XPlayer/types'
 import { Button, Drawer } from '@115master/ui'
 import { format } from '@115master/utils'
-import { breakpointsTailwind, useBreakpoints, useEventListener, useTitle } from '@vueuse/core'
+import { breakpointsTailwind, useBreakpoints, useEventListener, useThrottleFn, useTitle } from '@vueuse/core'
 import { cloneDeep } from 'lodash'
 import { computed, h, nextTick, onMounted, ref, shallowRef, toValue, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -289,6 +289,7 @@ import { drive115 } from '@/utils/drive115Instance'
 import { enqueueBackgroundDriveTask } from '@/utils/driveBackgroundQueue'
 import { getAvNumber } from '@/utils/getNumber'
 import { appLogger } from '@/utils/logger'
+import { recordWatchHistoryToStorage } from '@/utils/mediaIndex'
 import { isMac, isWindows } from '@/utils/platform'
 import { goToPlayer } from '@/utils/route'
 import { useUserSetting } from '@/utils/userSettings'
@@ -726,6 +727,15 @@ function handleStartAutoBuffer() {
   DataThumbnails.autoBuffer(params.pickCode.value ?? '')
 }
 
+/** 节流记录本地观看进度 */
+const recordPlaybackProgress = useThrottleFn((pickCode: string, time: number, duration?: number) => {
+  recordWatchHistoryToStorage({
+    pickCode,
+    lastTime: Math.floor(time),
+    ...(duration && duration > 0 ? { duration: Math.floor(duration) } : {}),
+  })
+}, 5000)
+
 /** 处理时间更新 */
 function handleTimeupdate(ctx: PlayerContext) {
   if (changeing.value) {
@@ -743,6 +753,7 @@ function handleTimeupdate(ctx: PlayerContext) {
   if (!params.pickCode.value) {
     throw new Error('pickCode is required')
   }
+  recordPlaybackProgress(params.pickCode.value, time, Number(DataFileInfo.state.play_long) || undefined)
   DataPlaylist.updateItemTime(params.pickCode.value, time)
 }
 
@@ -750,6 +761,14 @@ function handleTimeupdate(ctx: PlayerContext) {
 function handleSeek(ctx: PlayerContext) {
   const time = ctx.playerCore.value?.currentTime ?? 0
   DataHistory.handleSeek(time)
+  if (params.pickCode.value && time > 0) {
+    const duration = Number(DataFileInfo.state.play_long) || undefined
+    recordWatchHistoryToStorage({
+      pickCode: params.pickCode.value,
+      lastTime: Math.floor(time),
+      ...(duration && duration > 0 ? { duration: Math.floor(duration) } : {}),
+    })
+  }
 }
 
 /** 关闭播放列表 */
@@ -778,6 +797,7 @@ async function loadData(isFirst = true) {
   if (!pickCode) {
     throw new Error('pickCode is required')
   }
+  recordWatchHistoryToStorage({ pickCode })
   try {
     await DataHistory.fetch(pickCode)
   }
@@ -816,6 +836,14 @@ async function loadData(isFirst = true) {
       const avNumber = getAvNumber(res.file_name)
 
       params.cid.value = res.parent_id
+
+      recordWatchHistoryToStorage({
+        pickCode,
+        fid: res.file_id ? String(res.file_id) : undefined,
+        name: res.file_name || undefined,
+        duration: Number(res.play_long) > 0 ? Number(res.play_long) : undefined,
+        lastTime: DataHistory.lastTime.value > 0 ? DataHistory.lastTime.value : undefined,
+      })
 
       // 设置标题
       if (!props.overlay)

@@ -62,18 +62,26 @@
             v-for="seg in activeSegments"
             :key="`seg:${seg.start}:${seg.end}`"
             data-marker-segment
-            class="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-amber-400/45"
+            class="pointer-events-none absolute top-1/2 z-[5] h-[7px] -translate-y-1/2 rounded-sm border-x-2 border-amber-100 bg-amber-400/85 shadow-[0_0_10px_rgba(251,191,36,0.7)] ring-1 ring-amber-200/90 transition-[height] duration-150 group-hover/progress:h-[9px] group-data-[dragging=true]/progress:h-[9px]"
             :style="getRangeStyle(seg.start, seg.end)"
           />
         </template>
-        <!-- 常规模式下的显式出入点区间高亮条 -->
+        <!-- 常规模式下的显式出入点区间高亮条与出点端点刻度 -->
         <template v-else>
           <div
             v-for="marker in rangedMarkers"
             :key="`range:${marker.id}`"
             data-marker-range
-            class="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-amber-400/30"
+            class="pointer-events-none absolute top-1/2 z-[5] h-[6px] -translate-y-1/2 rounded-sm border-x-2 border-amber-200 bg-amber-400/75 shadow-[0_0_8px_rgba(251,191,36,0.55)] ring-1 ring-amber-300/75 transition-[height,background-color] duration-150 group-hover/progress:h-[8px] group-hover/progress:bg-amber-400/90 group-data-[dragging=true]/progress:h-[8px]"
             :style="getRangeStyle(marker.time, marker.endTime!)"
+          />
+          <div
+            v-for="marker in rangedMarkers"
+            :key="`out:${marker.id}`"
+            data-marker-out-tick
+            :data-marker-id="marker.id"
+            :style="{ left: `${Math.min(100, Math.max(0, (marker.endTime! / duration) * 100))}%` }"
+            class="pointer-events-none absolute top-1/2 z-[8] h-3 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-200 shadow-[0_0_5px_rgba(0,0,0,0.9)] ring-1 ring-black/40 transition-[height] duration-150 group-hover/progress:h-4 group-data-[dragging=true]/progress:h-4"
           />
         </template>
         <div
@@ -162,9 +170,9 @@ const styles = clsx({
       'group/marker',
     ],
     tick: [
-      'h-2.5 w-[3px] rounded-full bg-amber-400',
+      'h-3 w-[3px] rounded-full bg-amber-400',
       'shadow-[0_0_4px_rgba(0,0,0,0.85)] ring-1 ring-black/30',
-      'transition-[transform,height] duration-150 group-hover/marker:scale-125 group-hover/progress:h-3.5',
+      'transition-[transform,height] duration-150 group-hover/marker:scale-125 group-hover/progress:h-4 group-data-[dragging=true]/progress:h-4',
     ],
   },
 })
@@ -188,7 +196,7 @@ function getRangeStyle(start: number, end: number) {
   const right = Math.min(100, Math.max(left, (end / duration.value) * 100))
   return {
     left: `${left}%`,
-    width: `${Math.max(0.4, right - left)}%`,
+    width: `${Math.max(0.5, right - left)}%`,
   }
 }
 const hoveredMarkerId = shallowRef<string | null>(null)

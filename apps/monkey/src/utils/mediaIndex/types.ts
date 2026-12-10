@@ -67,9 +67,9 @@ export interface CollectionCustomMeta {
   updatedAt: number
 }
 
-export type LibraryView = 'all' | 'cinema' | 'starred' | 'marked' | `section:${string}` | `playlist:${string}`
+export type LibraryView = 'all' | 'cinema' | 'starred' | 'marked' | 'history' | `section:${string}` | `playlist:${string}`
 
-export type LibrarySortBy = 'mtime' | 'releaseDate' | 'rating' | 'duration' | 'size' | 'title' | 'playlistOrder'
+export type LibrarySortBy = 'mtime' | 'releaseDate' | 'rating' | 'duration' | 'size' | 'title' | 'playlistOrder' | 'watchedAt'
 
 export type LibraryScrapeFilter = 'all' | 'scraped' | 'unscraped'
 

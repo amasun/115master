@@ -131,6 +131,12 @@
           class="text-base-content cursor-pointer bg-transparent px-1 text-xs outline-none"
         >
           <option
+            v-if="store.filter.view === 'history' || store.filter.sortBy === 'watchedAt'"
+            value="watchedAt"
+          >
+            最近观看
+          </option>
+          <option
             v-if="activePlaylist || store.filter.sortBy === 'playlistOrder'"
             value="playlistOrder"
           >
@@ -287,6 +293,8 @@ import type { LibraryBreadcrumbItem } from './breadcrumb'
 import { Button, Header, HeaderEnd, HeaderStart, Tooltip } from '@115master/ui'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useAppDialog } from '@/app/dialog'
+import { useToast } from '@/components'
 import { useSuperSearchDialog } from '@/components/SuperSearch'
 import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
@@ -311,6 +319,8 @@ const router = useRouter()
 const store = useMediaLibraryStore()
 const tagStore = useTagStore()
 const openSuperSearch = useSuperSearchDialog()
+const dialog = useAppDialog()
+const toast = useToast()
 const fileActions = useLibraryFileActions()
 const isDetail = computed(() => route.name === 'library-detail')
 const isActors = computed(() => route.name === 'library-actors')
@@ -407,6 +417,7 @@ function showWallFromFilter() {
 
 function clearAllFilters() {
   const preserveView = store.filter.view === 'cinema'
+    || store.filter.view === 'history'
     || store.filter.view.startsWith('section:')
     || store.filter.view.startsWith('playlist:')
     ? store.filter.view
@@ -519,6 +530,7 @@ const hasActiveFilter = computed(() =>
     || store.filter.autoTag
     || (store.filter.view !== 'all'
       && store.filter.view !== 'cinema'
+      && store.filter.view !== 'history'
       && !store.filter.view.startsWith('section:')
       && !store.filter.view.startsWith('playlist:'))
     || subFilterCount.value > 0,
@@ -573,6 +585,25 @@ const headerSecondaryAction = computed<{ label: string, tooltip: string, icon: (
 })
 
 const headerFolderAction = computed<{ label: string, tooltip: string, icon?: (typeof I)[keyof typeof I], onClick: () => void } | null>(() => {
+  if (store.filter.view === 'history' && store.historyCount > 0) {
+    return {
+      label: '清空历史',
+      tooltip: '清空全部观看历史记录（不影响网盘文件与 115 云端进度）',
+      icon: I.DELETE,
+      onClick: async () => {
+        const confirmed = await dialog.confirm({
+          title: '清空观看历史',
+          content: '确定清空全部本地观看历史记录吗？不会删除网盘原文件或 115 云端播放进度。',
+          confirmText: '确认清空',
+          cancelText: '取消',
+        })
+        if (!confirmed)
+          return
+        store.clearWatchHistory()
+        toast.success('已清空观看历史')
+      },
+    }
+  }
   if (activePlaylist.value) {
     const playlist = activePlaylist.value
     return {

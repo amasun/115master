@@ -1,53 +1,47 @@
 // @vitest-environment jsdom
 
 import type { MarkerItem } from '@/components/XPlayer/types'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick } from 'vue'
 import MarkerSection from '../MarkerSection.vue'
 
 const apps: ReturnType<typeof createApp>[] = []
 
+function findMenuItemByText(text: string): HTMLButtonElement | undefined {
+  return Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"], button')).find(
+    btn => btn.textContent?.includes(text),
+  )
+}
+
 describe('playlist MarkerSection 播放列表打点区', () => {
+  beforeEach(() => {
+    document.elementFromPoint = () => null
+  })
+
   afterEach(() => {
     apps.splice(0).forEach(app => app.unmount())
     document.body.innerHTML = ''
     vi.restoreAllMocks()
   })
 
-  it('无打点时显示空状态，支持折叠展开与快捷打入/出点', async () => {
-    const onMarkIn = vi.fn()
-    const onMarkOut = vi.fn()
-
+  it('无打点时隐藏整个打点区域', async () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
     const app = createApp(MarkerSection, {
       markers: [],
-      onMarkIn,
-      onMarkOut,
     })
     app.mount(host)
     apps.push(app)
     await nextTick()
 
-    expect(host.textContent).toContain('当前影片打点')
-    expect(host.textContent).toContain('暂无打点')
-    expect(host.textContent).toContain('出点非必填')
-
-    host.querySelector<HTMLButtonElement>('[data-playlist-marker-in]')!.click()
-    expect(onMarkIn).toHaveBeenCalledTimes(1)
-
-    host.querySelector<HTMLButtonElement>('[data-playlist-marker-out]')!.click()
-    expect(onMarkOut).toHaveBeenCalledTimes(1)
-
-    // 折叠后隐藏空状态提示
-    host.querySelector<HTMLButtonElement>('[data-playlist-marker-toggle]')!.click()
-    await nextTick()
-    expect(host.textContent).not.toContain('暂无打点')
+    expect(host.querySelector('[data-playlist-marker-section]')).toBeNull()
   })
 
-  it('展示打点卡片与时间范围，支持跳转、设入出点、行内改名（Esc取消/回车保存）与删除', async () => {
+  it('有打点时支持折叠展开、快捷打点/出点及三点菜单操作', async () => {
     const m1: MarkerItem = { id: 'm1', time: 30, endTime: 95, label: '高光片段' }
     const onSeek = vi.fn()
+    const onMarkIn = vi.fn()
+    const onMarkOut = vi.fn()
     const onSetStart = vi.fn()
     const onSetEnd = vi.fn()
     const onClearEnd = vi.fn()
@@ -61,6 +55,8 @@ describe('playlist MarkerSection 播放列表打点区', () => {
       markers: [m1],
       segmentOnlyMode: false,
       onSeek,
+      onMarkIn,
+      onMarkOut,
       onSetStart,
       onSetEnd,
       onClearEnd,
@@ -72,6 +68,12 @@ describe('playlist MarkerSection 播放列表打点区', () => {
     apps.push(app)
     await nextTick()
 
+    expect(host.querySelector('[data-playlist-marker-section]')).not.toBeNull()
+    host.querySelector<HTMLButtonElement>('[data-playlist-marker-in]')!.click()
+    expect(onMarkIn).toHaveBeenCalledTimes(1)
+    host.querySelector<HTMLButtonElement>('[data-playlist-marker-out]')!.click()
+    expect(onMarkOut).toHaveBeenCalledTimes(1)
+
     const row = host.querySelector<HTMLElement>('[data-playlist-marker-item]')
     expect(row).not.toBeNull()
     expect(row!.textContent).toContain('0:30 - 1:35')
@@ -80,21 +82,37 @@ describe('playlist MarkerSection 播放列表打点区', () => {
     row!.click()
     expect(onSeek).toHaveBeenCalledWith(m1)
 
-    host.querySelector<HTMLButtonElement>('[data-playlist-marker-set-in]')!.click()
-    expect(onSetStart).toHaveBeenCalledWith('m1')
-
-    host.querySelector<HTMLButtonElement>('[data-playlist-marker-set-out]')!.click()
-    expect(onSetEnd).toHaveBeenCalledWith('m1')
-
-    host.querySelector<HTMLButtonElement>('[data-playlist-marker-clear-out]')!.click()
-    expect(onClearEnd).toHaveBeenCalledWith('m1')
+    host.querySelector<HTMLButtonElement>('[data-playlist-marker-toggle]')!.click()
+    await nextTick()
+    expect(host.querySelector('[data-playlist-marker-item]')).toBeNull()
+    host.querySelector<HTMLButtonElement>('[data-playlist-marker-toggle]')!.click()
+    await nextTick()
+    expect(host.querySelector('[data-playlist-marker-item]')).not.toBeNull()
 
     host.querySelector<HTMLInputElement>('[data-playlist-marker-segment-toggle] input')!.click()
     expect(onToggleSegmentOnly).toHaveBeenCalledTimes(1)
 
-    // 行内编辑：输入并阻止冒泡
-    host.querySelector<HTMLButtonElement>('[data-playlist-marker-edit]')!.click()
+    const openMoreMenu = async () => {
+      host.querySelector<HTMLButtonElement>('[data-playlist-marker-more]')!.click()
+      await nextTick()
+    }
+
+    await openMoreMenu()
+    findMenuItemByText('设为起点（入）')!.click()
+    expect(onSetStart).toHaveBeenCalledWith('m1')
+
+    await openMoreMenu()
+    findMenuItemByText('设为出点（出）')!.click()
+    expect(onSetEnd).toHaveBeenCalledWith('m1')
+
+    await openMoreMenu()
+    findMenuItemByText('清除出点')!.click()
+    expect(onClearEnd).toHaveBeenCalledWith('m1')
+
+    await openMoreMenu()
+    findMenuItemByText('修改备注')!.click()
     await nextTick()
+
     const input = host.querySelector<HTMLInputElement>('[data-playlist-marker-item] input[type="text"]')
     expect(input).not.toBeNull()
 
@@ -109,7 +127,8 @@ describe('playlist MarkerSection 播放列表打点区', () => {
     await nextTick()
     expect(onUpdate).toHaveBeenCalledWith('m1', { label: '新名称' })
 
-    host.querySelector<HTMLButtonElement>('[data-playlist-marker-delete]')!.click()
+    await openMoreMenu()
+    findMenuItemByText('删除打点')!.click()
     expect(onRemove).toHaveBeenCalledWith('m1')
   })
 
@@ -121,6 +140,7 @@ describe('playlist MarkerSection 播放列表打点区', () => {
 
     const fakeImg = { width: 320, height: 180 } as ImageBitmap
     const onThumbnailRequest = vi.fn().mockResolvedValue({
+      type: 'Must',
       img: fakeImg,
       frameTime: 45,
     })

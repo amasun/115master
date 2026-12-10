@@ -5,6 +5,7 @@ import { normalizeActressName } from '@/utils/actressNameMatcher'
 export interface LibraryQueryOptions {
   includeKeys?: ReadonlySet<string>
   playlistOrderMap?: ReadonlyMap<string, number>
+  historyOrderMap?: ReadonlyMap<string, number>
   excludeKeys?: ReadonlySet<string>
   hideAdVideos?: boolean
   adFilterOptions?: AdVideoDetectOptions
@@ -89,7 +90,15 @@ export function compareEntries(
   b: LibraryEntry,
   filter: LibraryFilterState,
   playlistOrderMap?: ReadonlyMap<string, number>,
+  historyOrderMap?: ReadonlyMap<string, number>,
 ): number {
+  if (filter.sortBy === 'watchedAt' && historyOrderMap) {
+    const oa = historyOrderMap.get(a.mediaKey) ?? Number.MAX_SAFE_INTEGER
+    const ob = historyOrderMap.get(b.mediaKey) ?? Number.MAX_SAFE_INTEGER
+    if (oa !== ob)
+      return filter.sortAsc ? ob - oa : oa - ob
+  }
+
   if (filter.sortBy === 'playlistOrder' && playlistOrderMap) {
     const oa = playlistOrderMap.get(a.mediaKey) ?? Number.MAX_SAFE_INTEGER
     const ob = playlistOrderMap.get(b.mediaKey) ?? Number.MAX_SAFE_INTEGER

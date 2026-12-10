@@ -26,7 +26,7 @@
       :class="[scrollbar(), styles.playlist.content]"
     >
       <MarkerSection
-        v-if="markers !== undefined"
+        v-if="markers && markers.length > 0"
         :markers="markers"
         :segment-only-mode="segmentOnlyMode"
         :thumbnails-ready="thumbnailsReady"
@@ -43,7 +43,7 @@
       />
 
       <div
-        v-if="markers !== undefined"
+        v-if="markers && markers.length > 0"
         class="text-base-content/55 flex items-center justify-between text-xs font-medium"
       >
         <span>目录列表</span>

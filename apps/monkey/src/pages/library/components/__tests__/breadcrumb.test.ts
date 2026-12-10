@@ -65,6 +65,15 @@ describe('buildLibraryBreadcrumbs', () => {
       { key: 'root', label: '番号影视', current: false, target: { kind: 'root' } },
       { key: 'cleanup', label: '去重与清理', count: 4, current: true },
     ])
+
+    expect(buildLibraryBreadcrumbs({
+      routeName: 'library',
+      view: 'history',
+      count: 6,
+    })).toEqual([
+      { key: 'root', label: '番号影视', current: false, target: { kind: 'root' } },
+      { key: 'view:history', label: '观看历史', count: 6, current: true },
+    ])
   })
 
   it('builds breadcrumbs for actor wall and actor detail', () => {

@@ -22,9 +22,10 @@ import type {
   ScrapeResult,
   UncensoredKind,
   UnifiedMediaMeta,
+  WatchHistoryRecord,
 } from '@/utils/mediaIndex'
 import type { ActorWorksCacheEntry } from '@/utils/superSearch'
-import { useStorage } from '@vueuse/core'
+import { useEventListener, useStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { openCreateLibraryCollectionDialog } from '@/components/CustomSectionDialog'
@@ -47,6 +48,7 @@ import {
   applyBatchPlaylistSelection,
   buildLibraryIndex,
   buildPlaylistMembershipIndex,
+  buildWatchHistoryIndex,
   clampAdMaxDurationSec,
   clampAdMaxSizeMB,
   clearMediaPlaylistItemsRecord,
@@ -74,10 +76,13 @@ import {
   normalizeAdMatchMode,
   parseCollectionMediaKey,
   parsePlaylistViewId,
+  readWatchHistoryFromStorage,
+  recordWatchHistoryToStorage,
   removeEntriesFromMediaPlaylist,
   removeFidsFromManualCollection,
   removeNonJunkFiles,
   removeNonJunkFolders,
+  removeWatchHistoryRecords,
   replaceNonJunkFolders,
   resolveEffectiveNonJunkCids,
   sanitizeActorMergeGroups,
@@ -86,12 +91,16 @@ import {
   sanitizeManualCollections,
   sanitizeMediaPlaylists,
   sanitizeNonJunkWhitelist,
+  sanitizeWatchHistory,
   toggleMediaPlaylistPinned,
   UNGROUPED_COLLECTION_CIDS_STORAGE_KEY,
   updateManualCollectionRecord,
   updateMediaPlaylistRecord,
   upsertNonJunkFiles,
   upsertNonJunkFolders,
+  WATCH_HISTORY_STORAGE_KEY,
+  WATCH_HISTORY_UPDATED_EVENT,
+  writeWatchHistoryToStorage,
 } from '@/utils/mediaIndex'
 import { goToPlayer } from '@/utils/route'
 import { Scheduler } from '@/utils/scheduler'
@@ -203,6 +212,17 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   const sanitizedPlaylists = sanitizeMediaPlaylists(playlists.value)
   if (JSON.stringify(sanitizedPlaylists) !== JSON.stringify(playlists.value))
     playlists.value = sanitizedPlaylists
+  const watchHistory = useStorage<WatchHistoryRecord[]>(WATCH_HISTORY_STORAGE_KEY, [])
+  const sanitizedWatchHistory = sanitizeWatchHistory(watchHistory.value)
+  if (JSON.stringify(sanitizedWatchHistory) !== JSON.stringify(watchHistory.value))
+    watchHistory.value = sanitizedWatchHistory
+  if (typeof window !== 'undefined') {
+    useEventListener(window, WATCH_HISTORY_UPDATED_EVENT, (event: Event) => {
+      const next = sanitizeWatchHistory((event as CustomEvent<WatchHistoryRecord[]>).detail ?? readWatchHistoryFromStorage())
+      if (JSON.stringify(next) !== JSON.stringify(watchHistory.value))
+        watchHistory.value = next
+    })
+  }
   const playlistPickerOpen = shallowRef(false)
   const playlistPickerEntries = shallowRef<LibraryEntry[]>([])
   const playlistFormTarget = shallowRef<
@@ -747,6 +767,19 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   const playlistMembership = computed(() =>
     buildPlaylistMembershipIndex(playlists.value, entries.value, libraryIndex.value.entryMap),
   )
+  const watchHistoryIndex = computed(() =>
+    buildWatchHistoryIndex(watchHistory.value, entries.value),
+  )
+  const historyCount = computed(() => {
+    if (!hideAdVideos.value)
+      return watchHistoryIndex.value.entryKeys.size
+    let count = 0
+    for (const key of watchHistoryIndex.value.entryKeys) {
+      if (!adEntryKeySet.value.has(key))
+        count += 1
+    }
+    return count
+  })
   const playlistCounts = computed<Record<string, number>>(() => {
     const counts: Record<string, number> = {}
     for (const playlist of playlists.value) {
@@ -759,6 +792,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   })
   const filteredEntries = computed(() => {
     const activePlaylistId = parsePlaylistViewId(filter.view)
+    const isHistory = filter.view === 'history'
     return libraryIndex.value.query(
       filter,
       {
@@ -766,6 +800,12 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
           ? {
               includeKeys: playlistMembership.value.entryKeysByPlaylistId.get(activePlaylistId) ?? new Set<string>(),
               playlistOrderMap: playlistMembership.value.orderMapByPlaylistId.get(activePlaylistId),
+            }
+          : {}),
+        ...(isHistory
+          ? {
+              includeKeys: watchHistoryIndex.value.entryKeys,
+              historyOrderMap: watchHistoryIndex.value.orderMap,
             }
           : {}),
         ...(hideAdVideos.value ? { excludeKeys: adEntryKeySet.value } : {}),
@@ -973,16 +1013,25 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       wallSelectionMode.value = false
     const isPlaylist = view.startsWith('playlist:')
     const wasPlaylist = prevView.startsWith('playlist:')
-    if (view === 'cinema' || prevView === 'cinema' || view.startsWith('section:') || isPlaylist || wasPlaylist) {
+    const isHistory = view === 'history'
+    const wasHistory = prevView === 'history'
+    if (view === 'cinema' || prevView === 'cinema' || view.startsWith('section:') || isPlaylist || wasPlaylist || isHistory || wasHistory) {
       filter.actor = undefined
       filter.keyword = ''
       resetSubFilters()
     }
-    if (isPlaylist && view !== prevView) {
+    if (isHistory && view !== prevView) {
+      filter.sortBy = 'watchedAt'
+      filter.sortAsc = false
+    }
+    else if (isPlaylist && view !== prevView) {
       filter.sortBy = 'playlistOrder'
       filter.sortAsc = false
     }
-    else if (!isPlaylist && wasPlaylist && filter.sortBy === 'playlistOrder') {
+    else if (
+      (!isPlaylist && wasPlaylist && filter.sortBy === 'playlistOrder')
+      || (!isHistory && wasHistory && filter.sortBy === 'watchedAt')
+    ) {
       filter.sortBy = 'mtime'
       filter.sortAsc = false
     }
@@ -1027,6 +1076,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   ) {
     if (!pickCode)
       return
+    recordWatchHistoryToStorage({ pickCode })
     const markersOnly = Boolean(options?.markersOnly)
     if (!options?.forceOverlay && userSettings.value.playerOpenMode === 'newTab') {
       void goToPlayer({ pickCode }, true, startTime, { markersOnly })
@@ -1043,6 +1093,33 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     playerOverlayPickCode.value = null
     playerOverlayStartTime.value = null
     playerOverlayMarkersOnly.value = false
+  }
+
+  function getEntryWatchHistory(mediaKey: string): WatchHistoryRecord | undefined {
+    return watchHistoryIndex.value.latestRecordByMediaKey.get(mediaKey)
+  }
+
+  function removeEntriesFromWatchHistory(targetEntries: readonly LibraryEntry[]): number {
+    const pickCodes = new Set<string>()
+    const fids = new Set<string>()
+    for (const entry of targetEntries) {
+      for (const file of entry.files) {
+        if (file.pickCode)
+          pickCodes.add(file.pickCode)
+        if (file.fid)
+          fids.add(file.fid)
+      }
+    }
+    if (pickCodes.size === 0 && fids.size === 0)
+      return 0
+    const before = watchHistory.value.length
+    const next = removeWatchHistoryRecords(watchHistory.value, pickCodes, fids)
+    watchHistory.value = writeWatchHistoryToStorage(next)
+    return Math.max(0, before - watchHistory.value.length)
+  }
+
+  function clearWatchHistory() {
+    watchHistory.value = writeWatchHistoryToStorage([])
   }
 
   function saveCollectionMeta(
@@ -1643,6 +1720,11 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     closeImagePicker,
     openPlayerOverlay,
     closePlayerOverlay,
+    watchHistory,
+    historyCount,
+    getEntryWatchHistory,
+    removeEntriesFromWatchHistory,
+    clearWatchHistory,
     customCollections,
     manualCollections,
     ungroupedCollectionCids,

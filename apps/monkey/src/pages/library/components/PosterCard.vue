@@ -150,6 +150,18 @@
       >
         <Icon :name="I.PLAY" :filled="true" class="ml-0.5 text-lg text-white" />
       </button>
+
+      <!-- 观看历史播放进度条 -->
+      <div
+        v-if="historyRecord && watchProgressPercent > 0"
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-white/20"
+      >
+        <div
+          class="h-full bg-[#B6F508]"
+          :style="{ width: `${watchProgressPercent}%` }"
+        />
+      </div>
     </div>
 
     <!-- 底部文案区 -->
@@ -231,7 +243,14 @@
           {{ entry.externalId }}
         </span>
         <span v-else class="truncate">未识别番号</span>
-        <span class="shrink-0 tabular-nums">
+        <span
+          v-if="historyWatchLabel"
+          :title="historyWatchTitle"
+          class="shrink-0 text-[#B6F508]/90 tabular-nums"
+        >
+          {{ historyWatchLabel }}
+        </span>
+        <span v-else class="shrink-0 tabular-nums">
           {{ releaseDateLabel }}
         </span>
       </div>
@@ -248,7 +267,7 @@ import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { dedupeMediaActorsCached } from '@/utils/actressNameMatcher'
-import { dedupeEntryDisplayTags, getCoverCandidates, getUncensoredBadgeMeta, isSameFolderEpisodeGroup, loadCachedPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
+import { dedupeEntryDisplayTags, formatRelativeWatchTime, getCoverCandidates, getUncensoredBadgeMeta, isSameFolderEpisodeGroup, loadCachedPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
 
 const props = defineProps<{
   entry: LibraryEntry
@@ -335,6 +354,34 @@ const visibleActors = computed(() => {
 })
 const allActorsTitle = computed(() => displayActors.value.map(actor => actor.name).join('、'))
 const publisherLabel = computed(() => props.entry.meta?.publisher || props.entry.meta?.studio || '')
+const historyRecord = computed(() =>
+  store.filter.view === 'history'
+    ? store.getEntryWatchHistory(props.entry.mediaKey)
+    : undefined,
+)
+const watchProgressPercent = computed(() => {
+  const record = historyRecord.value
+  if (!record || !record.lastTime || record.lastTime <= 0)
+    return 0
+  const duration = record.duration && record.duration > 0
+    ? record.duration
+    : props.entry.maxDuration
+  if (!duration || duration <= 0)
+    return 0
+  return Math.min(100, Math.max(2, Math.round((record.lastTime / duration) * 100)))
+})
+const historyWatchLabel = computed(() =>
+  historyRecord.value ? formatRelativeWatchTime(historyRecord.value.watchedAt) : '',
+)
+const historyWatchTitle = computed(() => {
+  const record = historyRecord.value
+  if (!record)
+    return ''
+  const dateText = new Date(record.watchedAt).toLocaleString('zh-CN', { hour12: false })
+  if (record.lastTime && record.lastTime > 0)
+    return `观看于 ${dateText} · 看到 ${formatTime(record.lastTime)}`
+  return `观看于 ${dateText}`
+})
 const releaseDateLabel = computed(() => {
   if (isAvEntry.value)
     return props.entry.meta?.releaseDate || (props.entry.meta?.year ? String(props.entry.meta.year) : '')
@@ -525,6 +572,10 @@ function openDetail() {
 function playPrimary() {
   if (!primaryFile.value)
     return
-  store.openPlayerOverlay(primaryFile.value.pickCode)
+  const historyPickCode = historyRecord.value?.pickCode
+  const targetPickCode = historyPickCode && props.entry.files.some(file => file.pickCode === historyPickCode)
+    ? historyPickCode
+    : primaryFile.value.pickCode
+  store.openPlayerOverlay(targetPickCode)
 }
 </script>

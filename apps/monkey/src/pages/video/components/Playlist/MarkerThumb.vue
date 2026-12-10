@@ -1,7 +1,7 @@
 <template>
   <div
     ref="rootRef"
-    class="bg-base-300/80 relative aspect-video w-24 shrink-0 overflow-hidden rounded-md border border-white/10"
+    class="relative aspect-video w-36 shrink-0 overflow-hidden rounded-xl bg-black/80 sm:w-44"
   >
     <canvas
       v-show="loaded"
@@ -12,7 +12,7 @@
       v-if="!loaded"
       class="text-base-content/35 flex size-full items-center justify-center"
     >
-      <Icon :name="I.MARKER" class="size-4" />
+      <Icon :name="I.MARKER" class="size-5" />
     </div>
     <slot />
   </div>
