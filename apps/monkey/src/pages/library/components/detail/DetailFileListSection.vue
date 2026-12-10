@@ -111,11 +111,11 @@
         :key="row.file.fid"
         class="border-base-content/8 flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 transition-colors"
         :class="dedupeMode
-          ? (keepFileFids.has(row.file.fid) ? 'bg-success/8 border-success/30' : 'bg-error/10 border-error/30')
+          ? (deleteFileFids.has(row.file.fid) ? 'bg-error/10 border-error/30' : 'bg-success/8 border-success/30')
           : (row.file.fid === activeFile?.fid
             ? 'bg-primary/8 border-primary/35'
             : 'bg-base-200/40 hover:bg-base-200/70')"
-        @click="dedupeMode ? toggleKeepDetailFile(row.file.fid) : emit('selectFile', row.file)"
+        @click="dedupeMode ? toggleDeleteDetailFile(row.file.fid) : emit('selectFile', row.file)"
       >
         <div class="flex min-w-0 flex-1 items-center gap-3">
           <label
@@ -125,12 +125,12 @@
           >
             <input
               type="checkbox"
-              class="checkbox checkbox-xs"
-              :checked="keepFileFids.has(row.file.fid)"
-              @change="toggleKeepDetailFile(row.file.fid)"
+              class="checkbox checkbox-xs checkbox-error"
+              :checked="deleteFileFids.has(row.file.fid)"
+              @change="toggleDeleteDetailFile(row.file.fid)"
             >
-            <span :class="keepFileFids.has(row.file.fid) ? 'text-success font-medium' : 'text-error'">
-              {{ keepFileFids.has(row.file.fid) ? '保留' : '删除' }}
+            <span :class="deleteFileFids.has(row.file.fid) ? 'text-error font-medium' : 'text-success'">
+              {{ deleteFileFids.has(row.file.fid) ? '删除' : '保留' }}
             </span>
           </label>
 
@@ -244,7 +244,7 @@
 
       <div class="flex items-center gap-2">
         <span class="text-base-content/60 tabular-nums">
-          保留 {{ keepFileFids.size }} 个 · 删除 {{ detailFilesToDelete.length }} 个
+          已选删除 {{ detailFilesToDelete.length }} 个 · 保留 {{ detailKeepCount }} 个
         </span>
         <Button
           size="sm"
@@ -322,7 +322,7 @@ const fileActions = useLibraryFileActions()
 const folderPaths = useFolderPathLabels()
 
 const dedupeMode = shallowRef(false)
-const keepFileFids = ref(new Set<string>())
+const deleteFileFids = ref(new Set<string>())
 const dedupeDeleteEmptyParent = shallowRef(false)
 const dedupeDeleting = shallowRef(false)
 const syncingMarkers = shallowRef(false)
@@ -417,11 +417,16 @@ watch(() => store.dedupePreferNewest, () => {
   if (!dedupeMode.value || isDetailMultiPart.value || isEpisodeEntry.value)
     return
   const recommended = dedupeScoredFiles.value.find(item => item.recommendedKeep)?.file ?? props.entry.files[0]
-  keepFileFids.value = recommended ? new Set([recommended.fid]) : new Set()
+  deleteFileFids.value = new Set(
+    props.entry.files.filter(f => f.fid !== recommended?.fid).map(f => f.fid),
+  )
 })
 
 const detailFilesToDelete = computed(() =>
-  props.entry.files.filter(file => !keepFileFids.value.has(file.fid)),
+  props.entry.files.filter(file => deleteFileFids.value.has(file.fid)),
+)
+const detailKeepCount = computed(() =>
+  props.entry.files.length - detailFilesToDelete.value.length,
 )
 
 async function handleSyncMarkersAcrossFiles() {
@@ -477,20 +482,22 @@ function toggleDetailDedupeMode() {
     return
   const files = props.entry.files
   if (isDetailMultiPart.value || isEpisodeEntry.value) {
-    keepFileFids.value = new Set(files.map(f => f.fid))
+    deleteFileFids.value = new Set()
     return
   }
   const recommended = dedupeScoredFiles.value.find(item => item.recommendedKeep)?.file ?? files[0]
-  keepFileFids.value = recommended ? new Set([recommended.fid]) : new Set()
+  deleteFileFids.value = new Set(
+    files.filter(f => f.fid !== recommended?.fid).map(f => f.fid),
+  )
 }
 
-function toggleKeepDetailFile(fid: string) {
-  const next = new Set(keepFileFids.value)
+function toggleDeleteDetailFile(fid: string) {
+  const next = new Set(deleteFileFids.value)
   if (next.has(fid))
     next.delete(fid)
   else
     next.add(fid)
-  keepFileFids.value = next
+  deleteFileFids.value = next
 }
 
 async function executeDetailDedupe() {
@@ -498,10 +505,10 @@ async function executeDetailDedupe() {
   if (targets.length === 0 || dedupeDeleting.value)
     return
 
-  if (keepFileFids.value.size === 0) {
+  if (detailKeepCount.value === 0) {
     const warnConfirmed = await dialog.confirm({
       title: '危险操作确认',
-      content: '您当前未保留任何版本，继续操作将删除该作品的全部网盘文件！确定继续吗？',
+      content: '您当前勾选了全部版本，继续操作将删除该作品的全部网盘文件！确定继续吗？',
       confirmText: '仍然删除全部',
       cancelText: '返回调整',
     })
@@ -512,8 +519,8 @@ async function executeDetailDedupe() {
     const confirmed = await dialog.confirm({
       title: '确认清理冗余版本',
       content: dedupeDeleteEmptyParent.value
-        ? `将移入回收站 ${targets.length} 个未保留版本，并尝试安全清理空/独立父目录，确定继续吗？`
-        : `确定将 ${targets.length} 个未保留版本移入 115 回收站吗？`,
+        ? `将移入回收站 ${targets.length} 个已勾选版本，并尝试安全清理空/独立父目录，确定继续吗？`
+        : `确定将 ${targets.length} 个已勾选版本移入 115 回收站吗？`,
       confirmText: '移入回收站',
       cancelText: '取消',
     })

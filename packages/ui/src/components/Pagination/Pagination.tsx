@@ -1,8 +1,9 @@
 import type {
+  ComponentPublicInstance,
   ExtractPublicPropTypes,
   PropType,
 } from 'vue'
-import { computed, defineComponent, ref, watch } from 'vue'
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button } from '../Button/Button'
 import { Pill } from '../Pill/Pill'
 
@@ -58,6 +59,10 @@ const props = {
     type: Boolean,
     default: false,
   },
+  maxVisiblePages: {
+    type: Number,
+    default: undefined,
+  },
   labels: {
     type: Object as PropType<PaginationLabels>,
     required: true,
@@ -78,6 +83,49 @@ function range(start: number, end: number) {
   return Array.from({ length: end - start + 1 }, (_, index) => start + index)
 }
 
+function normalizePageSlots(maxSlots: number): number {
+  const clamped = Math.min(15, Math.max(7, Math.floor(maxSlots)))
+  return clamped % 2 === 1 ? clamped : clamped - 1
+}
+
+function computeAdaptivePageSlots(
+  containerWidth: number,
+  options: { showSizeChanger: boolean, showQuickJumper: boolean },
+): number {
+  if (!Number.isFinite(containerWidth) || containerWidth <= 0)
+    return 7
+  const reserved = 128 + (options.showSizeChanger ? 128 : 0) + (options.showQuickJumper ? 112 : 0)
+  const raw = Math.floor((containerWidth - reserved) / 48)
+  return normalizePageSlots(raw)
+}
+
+function buildVisiblePages(
+  currentPage: number,
+  totalPages: number,
+  maxSlots: number,
+): VisiblePage[] {
+  const slots = normalizePageSlots(maxSlots)
+  if (totalPages <= slots)
+    return range(1, totalPages)
+
+  const sideCount = Math.floor((slots - 5) / 2)
+  const edgeCount = slots - 2
+
+  if (currentPage <= sideCount + 3)
+    return [...range(1, edgeCount), 'ellipsis', totalPages]
+
+  if (currentPage >= totalPages - (sideCount + 2))
+    return [1, 'ellipsis', ...range(totalPages - edgeCount + 1, totalPages)]
+
+  return [
+    1,
+    'ellipsis',
+    ...range(currentPage - sideCount, currentPage + sideCount),
+    'ellipsis',
+    totalPages,
+  ]
+}
+
 /**
  * An application-agnostic controlled pagination navigator. Callers own the
  * current state, localized labels and state-changing callbacks.
@@ -89,6 +137,42 @@ export const Pagination = defineComponent({
 
   setup(props) {
     const jump = ref('')
+    const rootRef = ref<ComponentPublicInstance | HTMLElement | null>(null)
+    const containerWidth = ref<number>(typeof window !== 'undefined' ? window.innerWidth : 0)
+    let resizeObserver: ResizeObserver | undefined
+
+    function updateViewportFallbackWidth() {
+      if (typeof window !== 'undefined')
+        containerWidth.value = window.innerWidth
+    }
+
+    onMounted(() => {
+      const rootValue = rootRef.value
+      const el = rootValue instanceof HTMLElement
+        ? rootValue
+        : (rootValue?.$el as HTMLElement | undefined)
+      const target = el?.parentElement
+
+      if (target && typeof ResizeObserver !== 'undefined') {
+        if (target.clientWidth > 0)
+          containerWidth.value = target.clientWidth
+        resizeObserver = new ResizeObserver((entries) => {
+          const width = entries[0]?.contentRect.width || target.clientWidth
+          if (width > 0)
+            containerWidth.value = width
+        })
+        resizeObserver.observe(target)
+      }
+      else if (typeof window !== 'undefined') {
+        window.addEventListener('resize', updateViewportFallbackWidth)
+      }
+    })
+
+    onBeforeUnmount(() => {
+      resizeObserver?.disconnect()
+      if (typeof window !== 'undefined')
+        window.removeEventListener('resize', updateViewportFallbackWidth)
+    })
 
     watch(() => props.currentPage, () => {
       jump.value = ''
@@ -99,24 +183,17 @@ export const Pagination = defineComponent({
       : 1)
     const first = computed(() => props.currentPage <= 1)
     const last = computed(() => props.currentPage >= count.value)
-    const pages = computed<VisiblePage[]>(() => {
-      if (count.value <= 7)
-        return range(1, count.value)
-
-      if (props.currentPage <= 4)
-        return [...range(1, 5), 'ellipsis', count.value]
-
-      if (props.currentPage >= count.value - 3)
-        return [1, 'ellipsis', ...range(count.value - 4, count.value)]
-
-      return [
-        1,
-        'ellipsis',
-        ...range(props.currentPage - 1, props.currentPage + 1),
-        'ellipsis',
-        count.value,
-      ]
-    })
+    const maxSlots = computed(() => (
+      props.maxVisiblePages !== undefined
+        ? normalizePageSlots(props.maxVisiblePages)
+        : computeAdaptivePageSlots(containerWidth.value, {
+            showSizeChanger: props.showSizeChanger,
+            showQuickJumper: props.showQuickJumper && count.value > 1,
+          })
+    ))
+    const pages = computed<VisiblePage[]>(() =>
+      buildVisiblePages(props.currentPage, count.value, maxSlots.value),
+    )
 
     function changeSize(event: Event) {
       props.onPageSizeChange(Number((event.target as HTMLSelectElement).value))
@@ -184,10 +261,11 @@ export const Pagination = defineComponent({
 
       return (
         <Pill
+          ref={rootRef}
           as="div"
           variant={props.embedded ? 'plain' : surfaces[props.surface]}
           size="md"
-          class="h-auto items-center px-3 py-1.5"
+          class="h-auto max-w-full items-center px-3 py-1.5"
           data-ui-pagination=""
         >
           <div class="drop-shadow-base-200/50 flex items-center gap-1 drop-shadow-sm md:hidden">

@@ -31,6 +31,71 @@ describe('cinemaTitleParser', () => {
     })
   })
 
+  it('剥离无括号的中文站名+域名推广前缀，且不误伤英文电影片名', () => {
+    expect(parseCinemaTitle('阳光电影dygod.org.里斯本丸沉没.2024.HD.1080P.国语中英双字.mkv')).toEqual({
+      title: '里斯本丸沉没',
+      year: 2024,
+      mediaType: 'movie',
+      normalizedKey: '里斯本丸沉没',
+    })
+
+    expect(parseCinemaTitle('阳光电影www.ygdy8.com.里斯本丸沉没.2024.HD.1080P.mkv')).toEqual({
+      title: '里斯本丸沉没',
+      year: 2024,
+      mediaType: 'movie',
+      normalizedKey: '里斯本丸沉没',
+    })
+
+    expect(parseCinemaTitle('6v电影www.6vhao.tv.奥本海默.2023.1080P.mkv')).toEqual({
+      title: '奥本海默',
+      year: 2023,
+      mediaType: 'movie',
+      normalizedKey: '奥本海默',
+    })
+
+    expect(parseCinemaTitle('BT天堂bttt.la.流浪地球2.2023.mkv')).toEqual({
+      title: '流浪地球2',
+      year: 2023,
+      mediaType: 'movie',
+      normalizedKey: '流浪地球2',
+    })
+
+    expect(parseCinemaTitle('Stand.by.Me.1986.1080p.BluRay.mkv').title).toBe('Stand by Me')
+    expect(parseCinemaTitle('La.La.Land.2016.1080p.BluRay.mkv').title).toBe('La La Land')
+    expect(parseCinemaTitle('Lost.in.Translation.2003.1080p.mkv').title).toBe('Lost in Translation')
+  })
+
+  it('清洗字幕组/压制组方括号技术参数并提取番剧集数（如 SAIO-Raws / VCB-Studio / LoliHouse）', () => {
+    expect(parseCinemaTitle('[SAIO-Raws] Hellsing Ultimate 08 [BD 1920x1080 HEVC-10bit OPUS ASSx2].mkv')).toEqual({
+      title: 'Hellsing Ultimate',
+      mediaType: 'tv',
+      episode: 8,
+      normalizedKey: 'hellsingultimate',
+    })
+    expect(isEpisodicSeriesFilename('[SAIO-Raws] Hellsing Ultimate 08 [BD 1920x1080 HEVC-10bit OPUS ASSx2].mkv')).toBe(true)
+
+    expect(parseCinemaTitle('[VCB-Studio] Fate Zero [01][Ma10p_1080p][x265_flac].mkv')).toEqual({
+      title: 'Fate Zero',
+      mediaType: 'tv',
+      episode: 1,
+      normalizedKey: 'fatezero',
+    })
+
+    expect(parseCinemaTitle('[LoliHouse] Sousou no Frieren - 12 [WebRip 1080p HEVC-10bit AAC].mkv')).toEqual({
+      title: 'Sousou no Frieren',
+      mediaType: 'tv',
+      episode: 12,
+      normalizedKey: 'sousounofrieren',
+    })
+
+    expect(parseCinemaTitle('Blade.Runner.2049.2017.1080p.BluRay.mkv')).toEqual({
+      title: 'Blade Runner 2049',
+      year: 2017,
+      mediaType: 'movie',
+      normalizedKey: 'bladerunner2049',
+    })
+  })
+
   it('判断仅含集数或纯数字的文件名是否需要父目录回退', () => {
     expect(needsCinemaFolderFallback('S01E01.1080p.WEB-DL.mkv')).toBe(true)
     expect(needsCinemaFolderFallback('03.mp4')).toBe(true)

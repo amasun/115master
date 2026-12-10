@@ -32,6 +32,9 @@ export interface AggregateLibraryOptions {
   folderNameLookup?: (cid: string) => string | undefined
 }
 
+const GENERIC_NUMBERED_PREFIX_RE = /^(?:video|movie|film|clip|sample|vid|mov|part|ep|episode|track|file|cam|rec|dsc|img|pxl|mvi|mts|vts|正片|视频|电影|预告|片段|合集|未命名|新建文件夹)$/i
+const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu
+
 function countDocMarkers(doc?: MarkerDoc): number {
   if (!doc?.markers?.length)
     return 0
@@ -66,6 +69,131 @@ function resolveSeriesCollectionInfo(
     season: parsed.season ?? 0,
     episode: parsed.episode ?? 0,
   }
+}
+
+interface NumberedSeriesCandidate {
+  prefix: string
+  normPrefix: string
+  episode: number
+  year?: number
+}
+
+function extractNumberedSeriesCandidate(filename: string): NumberedSeriesCandidate | null {
+  const parsed = parseCinemaTitle(filename)
+  const match = parsed.title.match(/^(.+?)(\d{1,3})$/)
+  if (!match)
+    return null
+
+  const episode = Number(match[2])
+  if (!Number.isFinite(episode) || episode < 1 || episode > 999)
+    return null
+
+  const prefix = (match[1] ?? '').trim().replace(/[\s._-]+$/g, '')
+  const normPrefix = prefix
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s._\-:：/\\|·・'’"“”!?！？,，。()（）[\]【】《》]+/g, '')
+
+  if (!normPrefix || GENERIC_NUMBERED_PREFIX_RE.test(normPrefix))
+    return null
+
+  const cjkCount = (normPrefix.match(CJK_CHAR_RE) ?? []).length
+  const asciiCount = (normPrefix.match(/[a-z0-9]/gi) ?? []).length
+  if (cjkCount < 2 && asciiCount < 3)
+    return null
+
+  return {
+    prefix,
+    normPrefix,
+    episode,
+    year: parsed.year,
+  }
+}
+
+function resolveSameFolderNumberedSeries(
+  videos: IndexedVideo[],
+  options: AggregateLibraryOptions | undefined,
+  fidToManualCollection: ReadonlyMap<string, ManualCollection>,
+): Map<string, SeriesCollectionInfo> {
+  interface Bucket {
+    isCinema: boolean
+    sectionPrefix: string
+    normPrefix: string
+    title: string
+    distinctEpisodes: Set<number>
+    distinctYears: Set<number>
+    items: Array<{ fid: string, episode: number }>
+  }
+
+  const buckets = new Map<string, Bucket>()
+
+  for (const video of videos) {
+    if (video.customScrapeMode === 'none' || video.customScrapeMode === 'folder_collection')
+      continue
+    if (fidToManualCollection.has(video.fid))
+      continue
+
+    const cid = video.cid?.trim()
+    if (!cid || cid === '0' || options?.excludedRootCids?.has(cid) || options?.ungroupedCids?.has(cid))
+      continue
+    if (isEpisodicSeriesFilename(video.name))
+      continue
+
+    const isCinemaVideo = video.libraryCategory === 'cinema' || video.customScrapeMode === 'cinema'
+    if (!isCinemaVideo) {
+      const folderName = options?.folderNameLookup?.(cid)
+      const resolvedAv = resolveVideoAvNumber(video, folderName)
+      if (resolvedAv && normalizeAvNumber(resolvedAv))
+        continue
+    }
+
+    const candidate = extractNumberedSeriesCandidate(video.name)
+    if (!candidate)
+      continue
+
+    const sectionPrefix = video.sectionId ? `sec:${video.sectionId}:` : ''
+    const scopeKey = `${sectionPrefix}${isCinemaVideo ? 'cinema' : 'default'}`
+    const bucketKey = `${scopeKey}|${cid}|${candidate.normPrefix}`
+
+    let bucket = buckets.get(bucketKey)
+    if (!bucket) {
+      bucket = {
+        isCinema: isCinemaVideo,
+        sectionPrefix,
+        normPrefix: candidate.normPrefix,
+        title: candidate.prefix,
+        distinctEpisodes: new Set<number>(),
+        distinctYears: new Set<number>(),
+        items: [],
+      }
+      buckets.set(bucketKey, bucket)
+    }
+    bucket.distinctEpisodes.add(candidate.episode)
+    if (candidate.year !== undefined)
+      bucket.distinctYears.add(candidate.year)
+    bucket.items.push({ fid: video.fid, episode: candidate.episode })
+  }
+
+  const result = new Map<string, SeriesCollectionInfo>()
+  for (const bucket of buckets.values()) {
+    if (bucket.distinctEpisodes.size < 2 || bucket.distinctYears.size > 1)
+      continue
+
+    const scopedKey = bucket.isCinema
+      ? `${bucket.sectionPrefix}tv:${bucket.normPrefix}`
+      : `${bucket.sectionPrefix}collection:series:${bucket.normPrefix}`
+
+    for (const item of bucket.items) {
+      result.set(item.fid, {
+        scopedKey,
+        title: bucket.title,
+        season: 0,
+        episode: item.episode,
+      })
+    }
+  }
+
+  return result
 }
 
 function resolveVideoAvNumber(video: IndexedVideo, folderName?: string): string | null {
@@ -149,6 +277,7 @@ function resolveMediaKey(
   seriesCounts: ReadonlyMap<string, number>,
   options?: AggregateLibraryOptions,
   fidToManualCollection?: ReadonlyMap<string, ManualCollection>,
+  numberedSeriesByFid?: ReadonlyMap<string, SeriesCollectionInfo>,
 ): string {
   const manualCollection = fidToManualCollection?.get(video.fid)
   if (manualCollection) {
@@ -162,11 +291,14 @@ function resolveMediaKey(
   const folderName = video.cid && video.cid !== '0' ? options?.folderNameLookup?.(video.cid) : undefined
   const isEpisodic = isEpisodicSeriesFilename(video.name)
   const seriesInfo = isEpisodic ? resolveSeriesCollectionInfo(video, options) : null
+  const numberedSeries = numberedSeriesByFid?.get(video.fid) ?? null
 
   if (video.sectionId) {
     if (video.customScrapeMode === 'folder_collection') {
       if (seriesInfo && (seriesCounts.get(seriesInfo.scopedKey) ?? 0) >= 2)
         return seriesInfo.scopedKey
+      if (numberedSeries)
+        return numberedSeries.scopedKey
       if (video.cid && collectionCids.has(video.cid))
         return `collection:${video.cid}`
       return `${sectionPrefix}file:${video.fid}`
@@ -174,6 +306,8 @@ function resolveMediaKey(
     if (video.customScrapeMode === 'none')
       return `${sectionPrefix}file:${video.fid}`
     if (video.customScrapeMode === 'cinema') {
+      if (numberedSeries)
+        return numberedSeries.scopedKey
       const parsed = parseCinemaTitle(video.name, folderName)
       return parsed.mediaType === 'movie' && parsed.year
         ? `${sectionPrefix}movie:${parsed.normalizedKey}:${parsed.year}`
@@ -181,6 +315,8 @@ function resolveMediaKey(
     }
     if (seriesInfo && (seriesCounts.get(seriesInfo.scopedKey) ?? 0) >= 2)
       return seriesInfo.scopedKey
+    if (numberedSeries)
+      return numberedSeries.scopedKey
     const resolvedSectionAv = resolveVideoAvNumber(video, folderName)
     if (resolvedSectionAv) {
       const normalized = normalizeAvNumber(resolvedSectionAv)
@@ -191,6 +327,8 @@ function resolveMediaKey(
   }
 
   if (video.libraryCategory === 'cinema') {
+    if (numberedSeries)
+      return numberedSeries.scopedKey
     const parsed = parseCinemaTitle(video.name, folderName)
     return parsed.mediaType === 'movie' && parsed.year
       ? `movie:${parsed.normalizedKey}:${parsed.year}`
@@ -198,6 +336,8 @@ function resolveMediaKey(
   }
   if (seriesInfo && (seriesCounts.get(seriesInfo.scopedKey) ?? 0) >= 2)
     return seriesInfo.scopedKey
+  if (numberedSeries)
+    return numberedSeries.scopedKey
   const resolvedAv = resolveVideoAvNumber(video, folderName)
   if (resolvedAv) {
     const normalized = normalizeAvNumber(resolvedAv)
@@ -399,6 +539,7 @@ export function aggregateLibraryEntries(
   }
 
   const collectionCids = resolveAutoCollectionCids(videos, options)
+  const numberedSeriesByFid = resolveSameFolderNumberedSeries(videos, options, fidToManualCollection)
   const seriesCounts = new Map<string, number>()
   const seriesTitleMap = new Map<string, string>()
   const seriesEpisodeMap = new Map<string, { season: number, episode: number }>()
@@ -413,6 +554,13 @@ export function aggregateLibraryEntries(
     seriesEpisodeMap.set(video.fid, { season: info.season, episode: info.episode })
   }
 
+  for (const [fid, info] of numberedSeriesByFid.entries()) {
+    if (!seriesTitleMap.has(info.scopedKey))
+      seriesTitleMap.set(info.scopedKey, info.title)
+    if (!seriesEpisodeMap.has(fid))
+      seriesEpisodeMap.set(fid, { season: info.season, episode: info.episode })
+  }
+
   const groups = new Map<string, {
     videos: IndexedVideo[]
     externalId?: string
@@ -421,7 +569,7 @@ export function aggregateLibraryEntries(
   }>()
 
   videos.forEach((video) => {
-    const mediaKey = resolveMediaKey(video, collectionCids, seriesCounts, options, fidToManualCollection)
+    const mediaKey = resolveMediaKey(video, collectionCids, seriesCounts, options, fidToManualCollection, numberedSeriesByFid)
     const folderName = video.cid && video.cid !== '0' ? options?.folderNameLookup?.(video.cid) : undefined
     const avId = resolveVideoAvNumber(video, folderName) ?? undefined
     const group = groups.get(mediaKey)
@@ -459,7 +607,7 @@ export function aggregateLibraryEntries(
         if (ia !== ib)
           return ia - ib
       }
-      if (isSeriesCollection) {
+      if (isSeriesCollection || unprefixedKey.startsWith('tv:')) {
         const ea = seriesEpisodeMap.get(a.fid)
         const eb = seriesEpisodeMap.get(b.fid)
         if (ea && eb) {

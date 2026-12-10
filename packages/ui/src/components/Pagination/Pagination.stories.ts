@@ -123,7 +123,7 @@ export const Behavior = meta.story({
           surface="floating"
           :current-page="page"
           :current-page-size="size"
-          :total="300"
+          :total="600"
           :labels="labels"
           :on-current-page-change="value => page = value"
           :on-page-size-change="value => size = value"

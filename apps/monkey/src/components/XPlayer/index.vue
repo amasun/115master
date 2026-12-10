@@ -112,7 +112,7 @@
 
 <script setup lang="ts">
 import type { PlayerContext } from './hooks/usePlayerProvide'
-import type { XPlayerEmit, XPlayerProps } from './types'
+import type { MarkerItem, XPlayerEmit, XPlayerProps } from './types'
 import { ActionMenu, Button, StatusFeedback } from '@115master/ui'
 import { shallowRef, watch, watchEffect } from 'vue'
 import { I, Icon } from '@/icons'
@@ -203,6 +203,7 @@ const {
   controls,
   contextMenu,
   hud,
+  markers,
 } = ctx
 
 const mutedHintDismissed = shallowRef(false)
@@ -241,5 +242,13 @@ defineExpose({
   togglePlay: playerCore.value?.togglePlay,
   interruptSource: source.interruptSource,
   seekTo: playerCore.value?.seek,
+  segmentOnlyMode: markers.segmentOnlyMode,
+  seekToMarker: (marker: MarkerItem) => markers.seekTo(marker),
+  markInAtCurrentTime: () => markers.markInAtCurrentTime(),
+  markOutAtCurrentTime: () => markers.markOutAtCurrentTime(),
+  setMarkerStartAtCurrentTime: (id: string) => markers.setMarkerStartAtCurrentTime(id),
+  setMarkerEndAtCurrentTime: (id: string) => markers.setMarkerEndAtCurrentTime(id),
+  clearMarkerEnd: (id: string) => markers.clearMarkerEnd(id),
+  toggleSegmentOnlyMode: () => markers.toggleSegmentOnlyMode(),
 })
 </script>

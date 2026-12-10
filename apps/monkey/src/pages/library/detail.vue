@@ -308,9 +308,23 @@
                       <span>{{ playlist.name }}</span>
                     </button>
                   </div>
-                  <h1 class="text-base-content text-xl leading-snug font-bold sm:text-2xl lg:text-[26px]">
-                    {{ displayTitle }}
-                  </h1>
+                  <div class="flex items-start gap-2">
+                    <h1 class="text-base-content min-w-0 text-xl leading-snug font-bold sm:text-2xl lg:text-[26px]">
+                      {{ displayTitle }}
+                    </h1>
+                    <Button
+                      v-if="!isCollection && activeFile"
+                      variant="ghost"
+                      shape="circle"
+                      size="sm"
+                      class="text-base-content/55 hover:text-base-content mt-0.5 shrink-0"
+                      title="重命名文件（修改文件名后自动重新刮削）"
+                      aria-label="重命名文件"
+                      @click="handleRenameActiveFile"
+                    >
+                      <Icon :name="I.RENAME" class="text-base" />
+                    </Button>
+                  </div>
 
                   <!-- 片名备注（可同步写入 115 文件原生备注） -->
                   <div class="flex flex-col gap-1.5">
@@ -1157,6 +1171,28 @@ function toggleManualAv() {
       ? (entry.value?.meta?.title || getManualInputFallbackName())
       : (getManualInputFallbackName() || manualAvBinding.value || entry.value?.externalId || '')
   }
+}
+
+async function handleRenameActiveFile() {
+  const file = activeFile.value
+  if (!file)
+    return
+
+  await fileActions.renameFile(file, {
+    onRenamed: (renamedFile) => {
+      const updatedEntry = store.entries.find(item => item.files.some(f => f.fid === renamedFile.fid))
+      if (!updatedEntry)
+        return
+      if (updatedEntry.mediaKey !== mediaKey.value) {
+        void router.replace({
+          name: 'library-detail',
+          params: { mediaKey: updatedEntry.mediaKey },
+        })
+      }
+      if (!updatedEntry.meta)
+        void store.rescrape(updatedEntry.mediaKey)
+    },
+  })
 }
 
 async function handleRescrape() {

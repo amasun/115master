@@ -193,8 +193,21 @@
               <Playlist
                 :pick-code="params.pickCode.value"
                 :playlist="DataPlaylist"
+                :markers="DataMarkers.markers.value"
+                :segment-only-mode="Boolean(xplayerRef?.segmentOnlyMode)"
+                :thumbnails-ready="DataThumbnails.isInited.value"
+                :on-thumbnail-request="onThumbnailRequest"
                 @play="handleChangeVideo"
                 @close="handleClosePlaylist"
+                @marker-seek="(m) => xplayerRef?.seekToMarker(m)"
+                @marker-mark-in="() => xplayerRef?.markInAtCurrentTime()"
+                @marker-mark-out="() => xplayerRef?.markOutAtCurrentTime()"
+                @marker-set-start="(id) => xplayerRef?.setMarkerStartAtCurrentTime(id)"
+                @marker-set-end="(id) => xplayerRef?.setMarkerEndAtCurrentTime(id)"
+                @marker-clear-end="(id) => xplayerRef?.clearMarkerEnd(id)"
+                @marker-update="DataMarkers.update"
+                @marker-remove="DataMarkers.remove"
+                @marker-toggle-segment-only="() => xplayerRef?.toggleSegmentOnlyMode()"
               />
             </div>
           </aside>
@@ -222,8 +235,21 @@
       <Playlist
         :pick-code="params.pickCode.value"
         :playlist="DataPlaylist"
+        :markers="DataMarkers.markers.value"
+        :segment-only-mode="Boolean(xplayerRef?.segmentOnlyMode)"
+        :thumbnails-ready="DataThumbnails.isInited.value"
+        :on-thumbnail-request="onThumbnailRequest"
         @play="handleChangeVideo"
         @close="handleClosePlaylist"
+        @marker-seek="(m) => xplayerRef?.seekToMarker(m)"
+        @marker-mark-in="() => xplayerRef?.markInAtCurrentTime()"
+        @marker-mark-out="() => xplayerRef?.markOutAtCurrentTime()"
+        @marker-set-start="(id) => xplayerRef?.setMarkerStartAtCurrentTime(id)"
+        @marker-set-end="(id) => xplayerRef?.setMarkerEndAtCurrentTime(id)"
+        @marker-clear-end="(id) => xplayerRef?.clearMarkerEnd(id)"
+        @marker-update="DataMarkers.update"
+        @marker-remove="DataMarkers.remove"
+        @marker-toggle-segment-only="() => xplayerRef?.toggleSegmentOnlyMode()"
       />
     </Drawer>
   </div>

@@ -1,0 +1,96 @@
+import type { IndexedVideo } from '../types'
+import { describe, expect, it } from 'vitest'
+import { aggregateLibraryEntries } from '../entryAggregator'
+
+function makeVideo(overrides: Partial<IndexedVideo> & Pick<IndexedVideo, 'fid' | 'name'>): IndexedVideo {
+  return {
+    cid: 'folder-1',
+    pickCode: `pc-${overrides.fid}`,
+    avNumber: null,
+    size: 1024 * 1024 * 500,
+    duration: 2400,
+    mtime: 1_700_000_000,
+    ...overrides,
+  }
+}
+
+describe('aggregateLibraryEntries 同目录相似前缀剧集聚合', () => {
+  it('在院线模式下将同目录「三十而已1/2/10」聚合为单一剧集并按集数排序，不误合并同目录无关影片', () => {
+    const entries = aggregateLibraryEntries(
+      [
+        makeVideo({ fid: '10', name: '三十而已10.mp4', libraryCategory: 'cinema' }),
+        makeVideo({ fid: '2', name: '三十而已2.mp4', libraryCategory: 'cinema' }),
+        makeVideo({ fid: '1', name: '三十而已1.mp4', libraryCategory: 'cinema' }),
+        makeVideo({ fid: 'other', name: '星际穿越.2014.1080p.mkv', libraryCategory: 'cinema' }),
+      ],
+      new Map(),
+      {},
+    )
+
+    const tvEntry = entries.find(item => item.mediaKey === 'tv:三十而已')
+    expect(tvEntry).toBeDefined()
+    expect(tvEntry?.kind).toBe('tv')
+    expect(tvEntry?.files.map(file => file.fid)).toEqual(['1', '2', '10'])
+
+    const movieEntry = entries.find(item => item.mediaKey === 'movie:星际穿越:2014')
+    expect(movieEntry).toBeDefined()
+    expect(movieEntry?.files).toHaveLength(1)
+  })
+
+  it('在非院线子文件夹中也能将「三十而已1/2」聚合为系列合集，且不合并同目录已识别番号文件', () => {
+    const entries = aggregateLibraryEntries(
+      [
+        makeVideo({ fid: '1', name: '三十而已1.mp4', cid: 'sub-1' }),
+        makeVideo({ fid: '2', name: '三十而已2.mp4', cid: 'sub-1' }),
+        makeVideo({ fid: '3', name: 'SSIS-001.mp4', cid: 'sub-1' }),
+      ],
+      new Map(),
+      {},
+    )
+
+    const series = entries.find(item => item.mediaKey === 'collection:series:三十而已')
+    expect(series).toBeDefined()
+    expect(series?.meta?.title).toBe('三十而已')
+    expect(series?.files.map(file => file.fid)).toEqual(['1', '2'])
+    expect(entries.find(item => item.mediaKey === 'jav:SSIS001')).toBeDefined()
+  })
+
+  it('防止过度合集：无关影片、不同年份续集、同号多版本、通用命名、AV番号与跨目录均不合并', () => {
+    const entries = aggregateLibraryEntries(
+      [
+        // 无关影片
+        makeVideo({ fid: 'a1', name: '阿凡达.mp4', cid: 'c1', libraryCategory: 'cinema' }),
+        makeVideo({ fid: 'a2', name: '盗梦空间.mp4', cid: 'c1', libraryCategory: 'cinema' }),
+        // 不同年份电影续集
+        makeVideo({ fid: 's1', name: '流浪地球1.2019.mp4', cid: 'c2', libraryCategory: 'cinema' }),
+        makeVideo({ fid: 's2', name: '流浪地球2.2023.mp4', cid: 'c2', libraryCategory: 'cinema' }),
+        // 同编号多版本电影
+        makeVideo({ fid: 'v1', name: '流浪地球2.1080p.mp4', cid: 'c3', libraryCategory: 'cinema' }),
+        makeVideo({ fid: 'v2', name: '流浪地球2.4K.mp4', cid: 'c3', libraryCategory: 'cinema' }),
+        // 通用数字命名
+        makeVideo({ fid: 'g1', name: 'video1.mp4', cid: 'c4', libraryCategory: 'cinema' }),
+        makeVideo({ fid: 'g2', name: 'video2.mp4', cid: 'c4', libraryCategory: 'cinema' }),
+        // AV 番号
+        makeVideo({ fid: 'j1', name: 'SSIS-001.mp4', cid: 'c5' }),
+        makeVideo({ fid: 'j2', name: 'SSIS-002.mp4', cid: 'c5' }),
+        // 跨目录
+        makeVideo({ fid: 'd1', name: '三十而已1.mp4', cid: 'c6', libraryCategory: 'cinema' }),
+        makeVideo({ fid: 'd2', name: '三十而已2.mp4', cid: 'c7', libraryCategory: 'cinema' }),
+      ],
+      new Map(),
+      {},
+    )
+
+    const keys = entries.map(item => item.mediaKey)
+    expect(keys).toContain('movie:阿凡达')
+    expect(keys).toContain('movie:盗梦空间')
+    expect(keys).toContain('movie:流浪地球1:2019')
+    expect(keys).toContain('movie:流浪地球2:2023')
+    expect(entries.find(item => item.mediaKey === 'movie:流浪地球2')?.files).toHaveLength(2)
+    expect(keys).toContain('movie:video1')
+    expect(keys).toContain('movie:video2')
+    expect(keys).toContain('jav:SSIS001')
+    expect(keys).toContain('jav:SSIS002')
+    expect(keys).not.toContain('tv:三十而已')
+  })
+})

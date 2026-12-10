@@ -11,8 +11,17 @@ const NOISE_TAG_RE = /\b(?:2160p|1080p|1080i|720p|480p|4k|8k|uhd|fhd|hd|60fps|12
 const DD_PLUS_TAG_RE = /(?:^|[\s._-])dd\+\d*(?:\.\d)?(?=$|[\s._-])/gi
 const RELEASE_GROUP_RE = /-(?:hhweb|frds|wiki|chd|cmct|mteam|hdsky|adweb|pter|beasts|ourbits|audiences|springsunday|ttg|hds|nyapad|vcb-studio|fgt|rarbg|yts|yify|sparks|geckos|ntb|flux|playweb|cweb|ubits|zmweb|hhanclub|mp4ba)\b/gi
 const CN_NOISE_TAG_RE = /国粤双语|国英双语|国日双语|中英双字|中英字幕|中文字幕|简繁英|特效字幕|内封字幕|内嵌字幕|双语字幕|外挂字幕|硬字幕|软字幕|导演剪辑版|未删减版|未删减|加长版|重制版|修复版|典藏版|完整版|杜比视界|杜比全景声|杜比|全景声|高帧率|60帧|120帧|高码率|高码|无水印|台配|港配|双语|多音轨|简繁|简中|繁中|中字|国语|粤语|日语|英语|韩语|臻享|全\d+集|更至\d+集|全集|合集|完结|超清|高清|蓝光|原盘/g
-const DOMAIN_BRACKET_RE = /[[【(（][^\]】)）]*(?:www\.|\.com|\.net|\.cn|\.tv|\.cc|\.org)[^\]】)）]*[\]】)）]/gi
+const DOMAIN_BRACKET_RE = /[[【(（][^\]】)）]*(?:www\.|\.com|\.net|\.cn|\.tv|\.cc|\.org|\.vip|\.xyz|\.la|\.me)[^\]】)）]*[\]】)）]/gi
 const LEADING_DOMAIN_RE = /^(?:[\w-]+\.)+[a-z]{2,}@/i
+const LEADING_UNAMBIGUOUS_SITE_DOMAIN_RE = /^(?:[\p{Script=Han}\da-z\-·]{0,12}\p{Script=Han}[\p{Script=Han}\da-z\-·]{0,8})?(?:www\.)?[a-z0-9][a-z0-9-]{1,30}(?:\.[a-z0-9-]{1,30})*\.(?:com|net|org|cn|cc|io|vip|xyz|info|biz|hk|tw|pw|icu)(?:\.cn)?[\s._\-@]+/iu
+const LEADING_PREFIXED_SITE_DOMAIN_RE = /^(?:[\p{Script=Han}\da-z\-·]{0,12}\p{Script=Han}[\p{Script=Han}\da-z\-·]{0,8}(?:www\.)?|www\.)[a-z0-9][a-z0-9-]{1,30}(?:\.[a-z0-9-]{1,30})*\.(?:tv|me|la|co)[\s._\-@]+/iu
+const RESOLUTION_DIM_RE = /\b\d{3,4}x\d{3,4}\b/gi
+const SUBTITLE_STREAM_RE = /\b(?:ass|ssa|srt|sup|pgs)(?:x\d+)?\b/gi
+const TECH_BRACKET_KEYWORD_RE = /(?:^|[\s._-])(?:bd|bdrip|brrip|webrip|web-dl|webdl|dvdrip|hdtv|remux|hevc|avc|av1|x265|x264|h\.?265|h\.?264|10bit|8bit|ma10p|hi10p|hi444pp|opus|flac|aac|ac3|eac3|dts|atmos|truehd|lpcm|mp3|ass|ssa|srt|sup|pgs|chs|cht|big5|gb|jpn|jap|eng|sub|raws|hdr|hdr10|dv|dovi|2160p|1080p|720p|480p|4k|uhd|fhd)(?=$|[\s._-])|\d{3,4}x\d{3,4}|^[0-9a-f]{8}$|简繁|双语|字幕|内封|内嵌|无字幕|压制/i
+const TRAILING_TECH_BRACKET_RE = /[\s._-]*[[【(（]([^\]】)）]{1,80})[\]】)）]\s*$/
+const BRACKET_EPISODE_RE = /(?:^|[\s._-])[[【](\d{1,3})(?:v\d)?[\]】]\s*$/i
+const DASH_EPISODE_RE = /\s+-\s+(\d{1,3})(?:v\d)?\s*$/i
+const TRAILING_ANIME_EPISODE_RE = /[\s._-]+(\d{2,3})(?:v\d)?\s*$/i
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
 const SE_EPISODE_RE = /\bS(\d{1,2})\s*E(\d{1,3})\b/i
 const CN_EPISODE_RE = /第\s*(\d{1,3})\s*[集话話]/
@@ -53,13 +62,25 @@ function parseChineseSeasonNumber(raw: string): number | undefined {
   return undefined
 }
 
-/** 判断文件名是否包含明确的剧集分集/分季特征（S01E01 / EP02 / 第01集 / 第一季 等） */
+/** 判断文件名是否包含明确的剧集分集/分季特征（S01E01 / EP02 / 第01集 / 第一季 / 字幕组集数 等） */
 export function isEpisodicSeriesFilename(filename: string): boolean {
   const normalized = filename.normalize('NFKC')
-  return SE_EPISODE_RE.test(normalized)
+  if (
+    SE_EPISODE_RE.test(normalized)
     || /(?:^|[\s._-])EP\d{1,3}(?=$|[\s._-])/i.test(normalized)
     || CN_EPISODE_RE.test(normalized)
     || CN_SEASON_RE.test(normalized)
+  ) {
+    return true
+  }
+
+  const withoutExt = normalized.replace(/\.(?!\d{4}$)[^./\\]{2,5}$/, '').trim()
+  const hadLeadingBracket = stripLeadingBracketTags(withoutExt) !== withoutExt
+  const noLeading = stripLeadingBracketTags(withoutExt)
+  const { text: strippedTrailing, stripped: hadTrailingTechBracket } = stripTrailingTechBrackets(noLeading)
+  if (BRACKET_EPISODE_RE.test(strippedTrailing) || DASH_EPISODE_RE.test(strippedTrailing))
+    return true
+  return (hadLeadingBracket || hadTrailingTechBracket) && TRAILING_ANIME_EPISODE_RE.test(strippedTrailing)
 }
 
 function normalizeCinemaKey(title: string): string {
@@ -77,6 +98,39 @@ function preferPrimaryTitle(cleaned: string): string {
       return prefix
   }
   return cleaned
+}
+
+function stripTrailingTechBrackets(input: string): { text: string, stripped: boolean } {
+  let current = input.trim()
+  let stripped = false
+  while (current) {
+    const match = current.match(TRAILING_TECH_BRACKET_RE)
+    if (!match || match.index === undefined)
+      break
+    const inner = match[1]?.trim() ?? ''
+    if (!TECH_BRACKET_KEYWORD_RE.test(inner))
+      break
+    const prefix = current.slice(0, match.index).trim()
+    if (!prefix)
+      break
+    current = prefix
+    stripped = true
+  }
+  return { text: current, stripped }
+}
+
+function stripLeadingSiteDomainPrefix(input: string): string {
+  let current = input.trim()
+  while (current) {
+    const next = current
+      .replace(LEADING_UNAMBIGUOUS_SITE_DOMAIN_RE, '')
+      .replace(LEADING_PREFIXED_SITE_DOMAIN_RE, '')
+      .trim()
+    if (next === current || !next)
+      break
+    current = next
+  }
+  return current
 }
 
 function stripLeadingBracketTags(input: string): string {
@@ -118,7 +172,14 @@ function stripCinemaFilenameToWorking(rawInput: string): StrippedCinemaState {
     .replace(LEADING_DOMAIN_RE, '')
     .trim()
 
-  working = stripLeadingBracketTags(working)
+  const withoutLeadingSite = stripLeadingSiteDomainPrefix(working)
+  const withoutLeadingBrackets = stripLeadingBracketTags(withoutLeadingSite)
+  const hadLeadingBracket = withoutLeadingBrackets !== withoutLeadingSite
+  working = stripLeadingSiteDomainPrefix(withoutLeadingBrackets)
+
+  const trailingResult = stripTrailingTechBrackets(working)
+  working = trailingResult.text
+  const hadTrailingTechBracket = trailingResult.stripped
 
   let mediaType: 'movie' | 'tv' = 'movie'
   let season: number | undefined
@@ -144,6 +205,19 @@ function stripCinemaFilenameToWorking(rawInput: string): StrippedCinemaState {
         mediaType = 'tv'
         episode = Number(epMatch[1])
         working = working.slice(0, epMatch.index)
+      }
+      else {
+        const animeMatch = working.match(BRACKET_EPISODE_RE)
+          ?? working.match(DASH_EPISODE_RE)
+          ?? ((hadLeadingBracket || hadTrailingTechBracket) ? working.match(TRAILING_ANIME_EPISODE_RE) : null)
+        if (animeMatch && animeMatch.index !== undefined) {
+          const prefix = working.slice(0, animeMatch.index).trim()
+          if (prefix) {
+            mediaType = 'tv'
+            episode = Number(animeMatch[1])
+            working = prefix
+          }
+        }
       }
     }
   }
@@ -183,6 +257,8 @@ function stripCinemaFilenameToWorking(rawInput: string): StrippedCinemaState {
   working = working
     .replace(RELEASE_GROUP_RE, ' ')
     .replace(DD_PLUS_TAG_RE, ' ')
+    .replace(RESOLUTION_DIM_RE, ' ')
+    .replace(SUBTITLE_STREAM_RE, ' ')
     .replace(NOISE_TAG_RE, ' ')
     .replace(CN_NOISE_TAG_RE, ' ')
     .replace(/[[【(（《]\s*[\]】)）》]/g, ' ')

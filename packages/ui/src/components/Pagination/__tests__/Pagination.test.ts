@@ -97,4 +97,68 @@ describe('pagination surface', () => {
     select!.dispatchEvent(new Event('change'))
     expect(changed).toEqual([3])
   })
+
+  it('expands visible page numbers up to 15 slots and compacts down to 7 slots', () => {
+    const mountWithSlots = (currentPage: number, maxVisiblePages: number) => {
+      const host = document.createElement('div')
+      const app = createApp({
+        setup: () => () => h(Pagination, {
+          currentPage,
+          currentPageSize: 10,
+          total: 1000,
+          showSizeChanger: false,
+          maxVisiblePages,
+          labels,
+          onCurrentPageChange: () => {},
+          onPageSizeChange: () => {},
+        }),
+      })
+      app.mount(host)
+      apps.push(app)
+      return [...host.querySelectorAll('.hidden button')]
+        .map(btn => btn.textContent?.trim())
+        .filter(text => text && text !== '«' && text !== '»')
+    }
+
+    expect(mountWithSlots(1, 15)).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+      '7',
+      '8',
+      '9',
+      '10',
+      '11',
+      '12',
+      '13',
+      '100',
+    ])
+
+    expect(mountWithSlots(50, 15)).toEqual([
+      '1',
+      '45',
+      '46',
+      '47',
+      '48',
+      '49',
+      '50',
+      '51',
+      '52',
+      '53',
+      '54',
+      '55',
+      '100',
+    ])
+
+    expect(mountWithSlots(50, 7)).toEqual([
+      '1',
+      '49',
+      '50',
+      '51',
+      '100',
+    ])
+  })
 })
