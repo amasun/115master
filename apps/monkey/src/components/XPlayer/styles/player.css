@@ -9,6 +9,7 @@
 
   height: 2.25rem;
   min-height: 2.25rem;
+  cursor: pointer;
   color: rgba(255, 255, 255, 0.9);
   background-color: transparent;
   border-color: transparent;
@@ -56,6 +57,7 @@
   --btn-fg: rgba(255, 255, 255, 0.32);
   --btn-bg: transparent;
 
+  cursor: not-allowed;
   color: rgba(255, 255, 255, 0.32);
   background-color: transparent;
   border-color: transparent;
@@ -95,6 +97,14 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
   -webkit-backdrop-filter: blur(20px) saturate(150%);
   backdrop-filter: blur(20px) saturate(150%);
+}
+
+.x-player-popup :is(button, a, label, [role='button'], input[type='checkbox'], input[type='range']):not(:disabled) {
+  cursor: pointer;
+}
+
+.x-player-popup button:disabled {
+  cursor: not-allowed;
 }
 
 .x-player-volume-range {

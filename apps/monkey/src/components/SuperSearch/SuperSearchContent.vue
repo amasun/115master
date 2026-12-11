@@ -366,6 +366,7 @@ import {
 } from '@/utils/superSearch'
 import {
   buildNativeFolderUrl,
+  buildRootScanPlan,
   getConfiguredIndexRootCids,
   normalizeIndexRootFolders,
   userSettings,
@@ -399,6 +400,8 @@ const folderSyncing = ref(false)
 const folderProgress = ref<FolderSyncProgress | null>(null)
 let folderAbortController: AbortController | null = null
 const indexRootFolders = useUserSetting('indexRootFolders')
+const enableCinemaLibrary = useUserSetting('enableCinemaLibrary')
+const customSections = useUserSetting('customSections')
 
 const actressDbReady = ref(false)
 const inputFocused = ref(false)
@@ -931,15 +934,31 @@ async function startSync(mode: 'full' | 'incremental') {
   syncing.value = true
   progress.value = { pages: 0, fetched: 0, total: 0, mode }
   abortController = new AbortController()
+  const scanPlan = buildRootScanPlan({
+    indexRootFolders: indexRootFolders.value,
+    enableCinemaLibrary: enableCinemaLibrary.value,
+    customSections: customSections.value,
+  })
   try {
     snapshot.value = await syncDriveVideoIndex({
       mode,
-      rootCids: getConfiguredIndexRootCids(indexRootFolders.value),
+      scanTargets: scanPlan.targets,
+      rootConfigSignature: scanPlan.signature,
       signal: abortController.signal,
       onProgress: (nextProgress) => {
         progress.value = nextProgress
       },
     })
+    if (isMasterApp()) {
+      try {
+        const libraryStore = useMediaLibraryStore()
+        if (libraryStore.initialized)
+          void libraryStore.init({ refreshIfInitialized: true })
+      }
+      catch {
+        // ignore if Pinia is not mounted
+      }
+    }
     const [loadedJavMap, loadedCinemaMetaMap] = await Promise.all([
       loadAllCachedJavInfo(),
       readAllCachedCinemaMeta(),

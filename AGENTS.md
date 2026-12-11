@@ -61,7 +61,9 @@ drive115 / subtitle-source → shared, utils
 
 - 默认保持线性历史：合并走 fast-forward / rebase，不产生 merge commit，除非用户明确要求。
 - **本地永远不要构建产物 `user.js`**：禁止在本地执行 `pnpm build`、`pnpm --filter @115master/monkey build`、`pnpm push --build` 或任何会生成 `apps/monkey/dist/*.user.js` / `*.meta.js` 的构建命令；userscript 产物统一交由 GitHub Actions CI 自动构建。本地代码校验仅使用 `pnpm type-check`、`pnpm test`、`pnpm lint`。
-- **分层本地校验（提速规约）**：连续多轮功能/修复开发期间，每次改动只需运行**受影响文件的精准单测**（如 `pnpm --filter @115master/monkey exec vitest run <目标测试文件>`），**无需每次改动都重复执行全量 `pnpm test`、`pnpm type-check`、`pnpm lint`**；仅在用户准备提交/推送前统一执行 **1 次** 全量 `pnpm test` 收口，并交由 `pnpm ship` 的 pre-commit 钩子统一执行 `pnpm type-check && pnpm lint && pnpm lint:fix`。
+- **轻量化惰性测试规约**：
+  - 纯 UI / 样式 / 文案 / 局部小改动默认**不跑本地单测**；仅在修改核心算法、数据结构或已有单测覆盖的契约逻辑时，按需只跑**直接受影响的单个测试文件**（如 `pnpm --filter @115master/monkey exec vitest run <目标测试文件>`），开发过程**不跑全量 `pnpm test`、`pnpm type-check`、`pnpm lint`**。
+  - 用户要求提交/推送时，**不跑本地全量 `pnpm test`**，直接执行 `pnpm ship -m "<提交说明>"`（交由 pre-commit 钩子统一检查 `type-check + lint`，全量单测交由 GitHub Actions CI 异步兜底）；仅当用户明确要求或排查 CI 失败时，才在本地执行全量 `pnpm test`。
 - **推送与 CI 自动构建**：所有推送统一使用 `pnpm push` / `pnpm ship`（`scripts/push-and-build.mjs`），单条命令内先自动 `git pull --rebase` 同步远端提交（含 CI 回写的版本提交），再直接推送远端，由 GitHub Actions 自动完成构建与发版。
 - **v2 自动发版**：`.github/workflows/release.yml` 已监听 `v2` 分支的业务代码推送（`apps/monkey/**`、`packages/**`、`pnpm-lock.yaml`，排除纯文档与 Story）；当 `v2` 收到新代码推送且当前 `v<version>` tag 已存在时，CI 会自动递增 patch 版本号、构建并发布新 GitHub Release（附带最新 `115master-fusion.{user,meta}.js`）。日常开发走 `pnpm push` 推送到 `v2` 即可自动出新版；如需手动触发可追加 `--release`。
 - **按用户指令手动推送**：每次功能/修复改动完成并做完本地验证即可，**不要自动执行 `pnpm push` 或 `pnpm ship`**；仅当用户明确要求推送、提交或发版时，再执行 `pnpm ship -m "<提交说明>"` 完成暂存提交、rebase 并推送到 `v2`（交由 GitHub Actions 自动构建）。

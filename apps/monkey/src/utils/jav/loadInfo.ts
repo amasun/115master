@@ -1,4 +1,5 @@
 import type { JavInfo } from './jav'
+import { normalizeActressName } from '@/utils/actressNameMatcher'
 import { javCache } from '@/utils/cache/javCache'
 import { appLogger } from '@/utils/logger'
 import {
@@ -108,8 +109,70 @@ function acquireNetworkLoadSlot(): Promise<() => void> {
   return new Promise(resolve => networkLoadWaiters.push(resolve))
 }
 
-/** 保留高优先级来源已有字段，只从后续来源填充缺项。 */
-function mergeJavInfo(
+type JavActorItem = NonNullable<JavInfo['actors']>[number]
+
+function dedupeActorsByNormalizedName(actors?: JavInfo['actors']): JavActorItem[] {
+  if (!actors?.length)
+    return []
+  const seen = new Set<string>()
+  const result: JavActorItem[] = []
+  for (const actor of actors) {
+    const rawName = actor.name?.trim()
+    if (!rawName)
+      continue
+    const key = normalizeActressName(rawName) || rawName.toLowerCase()
+    if (seen.has(key))
+      continue
+    seen.add(key)
+    result.push({ ...actor, name: rawName })
+  }
+  return result
+}
+
+/** 比较两份演员表，优先采用人数更全的一方，并从另一方补齐头像与链接 */
+function pickMoreCompleteActors(
+  current?: JavInfo['actors'],
+  fallback?: JavInfo['actors'],
+): JavInfo['actors'] {
+  const currentList = dedupeActorsByNormalizedName(current)
+  const fallbackList = dedupeActorsByNormalizedName(fallback)
+
+  if (currentList.length === 0)
+    return fallbackList.length > 0 ? fallbackList : current
+  if (fallbackList.length === 0)
+    return currentList
+
+  const currentFaceCount = currentList.filter(item => Boolean(item.face)).length
+  const fallbackFaceCount = fallbackList.filter(item => Boolean(item.face)).length
+
+  const useFallback = fallbackList.length > currentList.length
+    || (fallbackList.length === currentList.length && currentFaceCount === 0 && fallbackFaceCount > 0)
+
+  const primaryList = useFallback ? fallbackList : currentList
+  const secondaryList = useFallback ? currentList : fallbackList
+
+  const secondaryByKey = new Map<string, JavActorItem>()
+  for (const actor of secondaryList) {
+    const key = normalizeActressName(actor.name) || actor.name.toLowerCase()
+    secondaryByKey.set(key, actor)
+  }
+
+  return primaryList.map((actor) => {
+    const key = normalizeActressName(actor.name) || actor.name.toLowerCase()
+    const complement = secondaryByKey.get(key)
+    if (!complement)
+      return actor
+    return {
+      ...actor,
+      face: actor.face || complement.face,
+      faceReferer: actor.face ? actor.faceReferer : (actor.faceReferer || complement.faceReferer),
+      url: actor.url || complement.url,
+    }
+  })
+}
+
+/** 保留高优先级来源已有字段，只从后续来源填充缺项（演员表与预览截图取更全一方）。 */
+export function mergeJavInfo(
   avNumber: string,
   infos: Array<JavInfo | null | undefined>,
 ): JavInfo | null {
@@ -127,12 +190,14 @@ function mergeJavInfo(
     date: current.date || fallback.date,
     duration: current.duration || fallback.duration,
     director: current.director?.length ? current.director : fallback.director,
-    actors: current.actors?.length ? current.actors : fallback.actors,
+    actors: pickMoreCompleteActors(current.actors, fallback.actors),
     studio: current.studio?.length ? current.studio : fallback.studio,
     publisher: current.publisher?.length ? current.publisher : fallback.publisher,
     cover: current.cover || fallback.cover || current.coverSingle || fallback.coverSingle,
     coverSingle: current.coverSingle || fallback.coverSingle || current.cover || fallback.cover,
-    preview: current.preview?.length ? current.preview : fallback.preview,
+    preview: (fallback.preview?.length ?? 0) > (current.preview?.length ?? 0)
+      ? fallback.preview
+      : (current.preview?.length ? current.preview : fallback.preview),
     series: current.series?.length ? current.series : fallback.series,
     category: current.category?.length ? current.category : fallback.category,
     score: current.score ?? fallback.score,

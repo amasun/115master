@@ -1,5 +1,6 @@
 import type { JavInfoSource } from './loadInfo'
 import { AvBase } from './avBase'
+import { AVEntertainments, isAvEntertainmentsAvNumber } from './avEntertainments'
 import { Fanza } from './fanza'
 import { Fc2Official } from './fc2Official'
 import { Fd2Ppv, isFd2PpvAvNumber } from './fd2Ppv'
@@ -26,10 +27,23 @@ export function createJavInfoSources(
     new MissAV(),
     new Jav321(),
     new AvBase(),
+    new AVEntertainments(),
   ]
 
   if (isFd2PpvAvNumber(avNumber))
     return [new Fd2Ppv(), new Fc2Official(), ...baseSources]
+
+  if (isAvEntertainmentsAvNumber(avNumber)) {
+    return [
+      new AVEntertainments(),
+      new JavBus(),
+      new JavDB(),
+      new JavLibrary(),
+      new MissAV(),
+      new Jav321(),
+      new AvBase(),
+    ]
+  }
 
   const sources: JavInfoSource[] = [...baseSources]
   if (isMgStageAvNumber(avNumber))

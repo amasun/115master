@@ -63,7 +63,7 @@ const AV_NUMBER_PATTERNS: AvNumberPattern[] = [
     format: match => `FC2-PPV-${match[1]}`,
   },
   {
-    pattern: /(?<![a-z0-9])heyzo[\s._-]*(\d{4})(?!\d)/i,
+    pattern: /(?<![a-z0-9])heyzo(?:[\s._-]*(?:fhd|uhd|hd|sd|bd|lt|1080p|720p))?[\s._-]*(\d{4})(?!\d)/i,
     format: match => `HEYZO-${match[1]}`,
   },
   {

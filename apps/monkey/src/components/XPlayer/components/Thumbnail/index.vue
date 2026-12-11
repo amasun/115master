@@ -94,13 +94,12 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {})
 
 const styles = clsx({
-  root: ['absolute -top-2', '[will-change:transform]'],
+  root: ['pointer-events-none absolute -top-2', '[will-change:transform]'],
   image: {
     root: [
       'relative mb-1.5 flex items-center justify-center overflow-hidden rounded-lg',
       'bg-black',
       'box-content',
-      'cursor-pointer',
       'border border-white/25 shadow-[0_10px_30px_rgba(0,0,0,0.72)] ring-1 ring-black/60',
     ],
     loading:
@@ -223,10 +222,10 @@ function usePreviewContainer() {
   /** 预览容器位移 */
   const previewTransform = refManualReset(-1)
 
-  // 计算预览容器的位移，防止超出边界
+  /** 计算预览容器的位移，防止超出边界 */
   watch(
-    () => [props.position],
-    async () => {
+    [() => props.visible, () => props.position, () => props.progressBarWidth],
+    () => {
       if (!props.visible) {
         previewTransform.reset()
         return
@@ -246,6 +245,7 @@ function usePreviewContainer() {
       const result = number.boundary(offset, min, max)
       previewTransform.value = result
     },
+    { immediate: true },
   )
   return {
     previewTransform,

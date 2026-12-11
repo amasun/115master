@@ -47,6 +47,9 @@ const markersListRef = ref<MarkerItem[]>([])
 const storageModeRef = ref<MarkerStorageMode>('local')
 const segmentOnlyModeRef = ref(false)
 const quickRenameMarkerRef = ref<MarkerItem | null>(null)
+const previewTimeRef = ref(0)
+const previewProgressRef = ref(0)
+const isPreviewVisibleRef = ref(false)
 const canplayRef = ref(true)
 const progressBarWrapperRef = ref<HTMLDivElement | null>(null)
 
@@ -65,9 +68,9 @@ vi.mock('@/components/XPlayer/hooks/usePlayerProvide', () => ({
       progressValue: ref(20),
       isDragging: ref(false),
       dragProgress: ref(0),
-      previewTime: ref(0),
-      previewProgress: ref(0),
-      isPreviewVisible: ref(false),
+      previewTime: previewTimeRef,
+      previewProgress: previewProgressRef,
+      isPreviewVisible: isPreviewVisibleRef,
       isLongPressDragging: ref(false),
       handleBarWrapperMouseDown: state.mockHandleBarWrapperMouseDown,
       handleBarWrapperMouseEnter: vi.fn(),
@@ -133,6 +136,9 @@ describe('progressBar 打点刻度', () => {
     durationRef.value = 100
     markersListRef.value = []
     quickRenameMarkerRef.value = null
+    previewTimeRef.value = 0
+    previewProgressRef.value = 0
+    isPreviewVisibleRef.value = false
     canplayRef.value = true
   })
 
@@ -222,6 +228,13 @@ describe('progressBar 打点刻度', () => {
     expect(outTicks.length).toBe(1)
     expect(outTicks[0].style.left).toBe('40%')
     expect(outTicks[0].dataset.markerId).toBe('m1')
+
+    // 悬停在出入点区间内（50s 位于 [20, 80]）时，预览浮层也显示打点自定义标题
+    previewTimeRef.value = 50
+    previewProgressRef.value = 25
+    isPreviewVisibleRef.value = true
+    await nextTick()
+    expect(host.querySelector('[data-marker-tip]')?.textContent?.trim()).toBe('高光区间')
   })
 
   it('打点后在对应位置显示快速命名浮窗，无操作 4.5s 后自动消失', async () => {
@@ -278,7 +291,7 @@ describe('progressBar 打点刻度', () => {
     expect(state.mockDismissQuickRename).toHaveBeenCalledTimes(1)
   })
 
-  it('快速命名浮窗聚焦输入框时暂停自动关闭，按 Esc 取消不保存', async () => {
+  it('快速命名浮窗聚焦输入框时暂停自动关闭，按 Esc 或失焦自动保存，点击关闭按钮不保存', async () => {
     vi.useFakeTimers()
     try {
       durationRef.value = 200
@@ -301,7 +314,26 @@ describe('progressBar 打点刻度', () => {
       expect(state.mockDismissQuickRename).not.toHaveBeenCalled()
       expect(host.querySelector('[data-marker-quick-rename]')).not.toBeNull()
 
+      input.value = 'Esc自动保存'
+      input.dispatchEvent(new Event('input'))
+      await nextTick()
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await nextTick()
+
+      expect(state.mockUpdate).toHaveBeenCalledWith('m1', { label: 'Esc自动保存' })
+      expect(state.mockDismissQuickRename).toHaveBeenCalledTimes(1)
+
+      // 重新打开，测试点击关闭按钮不保存
+      state.mockUpdate.mockClear()
+      state.mockDismissQuickRename.mockClear()
+      quickRenameMarkerRef.value = { id: 'm1', time: 40, label: '' }
+      await nextTick()
+
+      const input2 = host.querySelector<HTMLInputElement>('[data-marker-quick-rename-input]')!
+      input2.value = '放弃的内容'
+      input2.dispatchEvent(new Event('input'))
+      await nextTick()
+      host.querySelector<HTMLButtonElement>('[data-marker-quick-rename-close]')!.click()
       await nextTick()
 
       expect(state.mockUpdate).not.toHaveBeenCalled()
@@ -389,7 +421,7 @@ describe('markersButton 控制栏按钮及弹层列表', () => {
     expect(state.mockMarkInAtCurrentTime).toHaveBeenCalledTimes(1)
   })
 
-  it('展示打点列表、点击行跳转、行内修改备注（回车保存/Esc取消）与删除打点', async () => {
+  it('展示打点列表、点击行跳转、行内修改备注（回车/Esc/失焦自动保存）与删除打点', async () => {
     const m1: MarkerItem = { id: 'm1', time: 75, label: '精彩镜头' }
     markersListRef.value = [m1]
 
@@ -432,20 +464,31 @@ describe('markersButton 控制栏按钮及弹层列表', () => {
 
     expect(state.mockUpdate).toHaveBeenCalledWith('m1', { label: '修改后的镜头' })
 
-    /** 3. 测试按 Esc 取消改名：弹层不关闭，改名不生效 */
+    /** 3. 测试按 Esc 自动保存改名，且弹层不关闭 */
     const reEditBtn = itemRow!.querySelector<HTMLButtonElement>('[data-marker-edit]')
     expect(reEditBtn).not.toBeNull()
     reEditBtn!.click()
     await nextTick()
     const inputForEsc = itemRow!.querySelector<HTMLInputElement>('input')
     expect(inputForEsc).not.toBeNull()
-    inputForEsc!.value = '未保存的文字'
+    inputForEsc!.value = 'Esc自动保存文字'
     inputForEsc!.dispatchEvent(new Event('input'))
     inputForEsc!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await nextTick()
     expect(itemRow!.querySelector('input')).toBeNull()
     expect(document.body.querySelector('[data-marker-item]')).not.toBeNull()
-    expect(state.mockUpdate).not.toHaveBeenCalledWith('m1', { label: '未保存的文字' })
+    expect(state.mockUpdate).toHaveBeenCalledWith('m1', { label: 'Esc自动保存文字' })
+
+    /** 3b. 测试失焦自动保存 */
+    itemRow!.querySelector<HTMLButtonElement>('[data-marker-edit]')!.click()
+    await nextTick()
+    const inputForBlur = itemRow!.querySelector<HTMLInputElement>('input')!
+    inputForBlur.value = '失焦自动保存文字'
+    inputForBlur.dispatchEvent(new Event('input'))
+    inputForBlur.dispatchEvent(new FocusEvent('blur'))
+    await nextTick()
+    expect(itemRow!.querySelector('input')).toBeNull()
+    expect(state.mockUpdate).toHaveBeenCalledWith('m1', { label: '失焦自动保存文字' })
 
     /** 4. 点击删除按钮触发 remove */
     const deleteBtn = document.body.querySelector<HTMLButtonElement>('[data-marker-delete]')

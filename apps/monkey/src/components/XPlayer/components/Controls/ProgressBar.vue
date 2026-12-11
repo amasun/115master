@@ -142,6 +142,7 @@
           aria-label="保存名称"
           title="保存名称 (Enter)"
           class="shrink-0 cursor-pointer rounded bg-amber-400/20 px-1.5 py-0.5 text-[11px] font-medium text-amber-200 transition-colors hover:bg-amber-400/35"
+          @mousedown.prevent
           @click="saveQuickRename"
         >
           确定
@@ -150,8 +151,9 @@
           type="button"
           data-marker-quick-rename-close
           aria-label="关闭"
-          title="关闭 (Esc)"
+          title="关闭"
           class="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-white/55 transition-colors hover:bg-white/10 hover:text-white"
+          @mousedown.prevent
           @click="closeQuickRename"
         >
           <Icon :name="I.CLOSE" class="size-3.5" />
@@ -260,11 +262,38 @@ function getRangeStyle(start: number, end: number) {
 }
 const hoveredMarkerId = shallowRef<string | null>(null)
 
+/** 从 hook 中解构所有需要的状态和方法 */
+const {
+  progressBarWrapperRef,
+  progressBarWidth,
+  progressValue,
+  isDragging,
+  dragProgress,
+  previewTime,
+  previewProgress,
+  isPreviewVisible,
+  isLongPressDragging,
+  handleBarWrapperMouseDown,
+  handleBarWrapperMouseEnter,
+  handleBarWrapperMouseMoveWithThrottle,
+  handleBarWrapperMouseLeave,
+  setThumbnailRef,
+} = progressBar
+
 const hoveredMarkerLabel = computed(() => {
-  if (!hoveredMarkerId.value)
+  if (hoveredMarkerId.value) {
+    const marker = markerList.value.find(item => item.id === hoveredMarkerId.value)
+    return marker?.label.trim() ?? ''
+  }
+  if (!(isPreviewVisible.value || isDragging.value) || duration.value <= 0)
     return ''
-  const marker = markerList.value.find(item => item.id === hoveredMarkerId.value)
-  return marker?.label.trim() ?? ''
+  const activeTime = isDragging.value
+    ? (dragProgress.value / 100) * duration.value
+    : previewTime.value
+  const matched = rangedMarkers.value.find(
+    marker => activeTime >= marker.time && activeTime <= marker.endTime! && marker.label.trim().length > 0,
+  )
+  return matched?.label.trim() ?? ''
 })
 
 function handleMarkerClick(marker: MarkerItem) {
@@ -287,24 +316,6 @@ const thumbnailRef = ref<any>(null)
 const canplay = computed(() => {
   return playerCore.value?.canplay ?? false
 })
-
-/** 从 hook 中解构所有需要的状态和方法 */
-const {
-  progressBarWrapperRef,
-  progressBarWidth,
-  progressValue,
-  isDragging,
-  dragProgress,
-  previewTime,
-  previewProgress,
-  isPreviewVisible,
-  isLongPressDragging,
-  handleBarWrapperMouseDown,
-  handleBarWrapperMouseEnter,
-  handleBarWrapperMouseMoveWithThrottle,
-  handleBarWrapperMouseLeave,
-  setThumbnailRef,
-} = progressBar
 
 function handleWrapperMouseLeave() {
   hoveredMarkerId.value = null
@@ -396,6 +407,10 @@ function handleQuickRenameFocusOut(event: FocusEvent) {
   if (currentTarget && related && currentTarget.contains(related))
     return
   isQuickRenameFocused.value = false
+  if (quickRenameMarker.value && quickRenameDraft.value.trim() !== quickRenameMarker.value.label) {
+    saveQuickRename()
+    return
+  }
   if (!isQuickRenameHovered.value) {
     controls?.leaveHover?.(quickRenameHoverToken)
     startQuickRenameTimer(QUICK_RENAME_BLUR_HIDE_MS)
@@ -403,13 +418,9 @@ function handleQuickRenameFocusOut(event: FocusEvent) {
 }
 
 function handleQuickRenameKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter') {
+  if (event.key === 'Enter' || event.key === 'Escape') {
     event.preventDefault()
     saveQuickRename()
-  }
-  else if (event.key === 'Escape') {
-    event.preventDefault()
-    closeQuickRename()
   }
 }
 
@@ -430,6 +441,7 @@ watch(quickRenameMarker, (marker) => {
 onUnmounted(() => {
   stopQuickRenameTimer()
   controls?.leaveHover?.(quickRenameHoverToken)
+  handleWrapperMouseLeave()
 })
 
 /** 拖拽圆点位置百分比 */

@@ -178,6 +178,20 @@ export function useProgressBar(ctx: PlayerContext) {
     updateDragging(position)
   }
 
+  /** 判断指针是否仍在进度条容器内 */
+  function isPointerInsideWrapper(event: MouseEvent): boolean {
+    const el = progressBarWrapperRef.value
+    if (!el)
+      return false
+    const rect = el.getBoundingClientRect()
+    return (
+      event.clientX >= rect.left
+      && event.clientX <= rect.right
+      && event.clientY >= rect.top
+      && event.clientY <= rect.bottom
+    )
+  }
+
   /** 全局鼠标松开 */
   function handleGlobalMouseUp(event: MouseEvent) {
     document.removeEventListener('mousemove', handleGlobalMouseMove)
@@ -186,10 +200,29 @@ export function useProgressBar(ctx: PlayerContext) {
       return
     const position = calculatePosition(event, progressBarWrapperRef.value)
     stopDragging(position)
-    if (!isInProgressBar.value) {
+    if (!isInProgressBar.value || !isPointerInsideWrapper(event)) {
+      isInProgressBar.value = false
       hidePreview()
     }
   }
+
+  watch(
+    () => ctx.controls?.visible?.value,
+    (visible) => {
+      if (visible === false && !isDragging.value) {
+        isInProgressBar.value = false
+        hidePreview()
+      }
+    },
+  )
+
+  watch(progressBarWrapperRef, (el) => {
+    if (!el) {
+      isInProgressBar.value = false
+      isDragging.value = false
+      hidePreview()
+    }
+  })
 
   /** 设置缩略图组件引用 */
   function setThumbnailRef(ref: { getCurrentFrameTime?: () => number | null } | null) {

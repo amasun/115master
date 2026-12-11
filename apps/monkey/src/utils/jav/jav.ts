@@ -8,6 +8,7 @@ const logger = appLogger.sub('Jav')
 /** 来源 */
 export enum JAV_SOURCE {
   AVBASE = 'AVBASE',
+  AVENTERTAINMENTS = 'AVEntertainments',
   FANZA = 'FANZA',
   FC2OFFICIAL = 'FC2Official',
   FD2PPV = 'FD2PPV',

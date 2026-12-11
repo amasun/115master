@@ -214,4 +214,11 @@ describe('getNumber', () => {
     expect(getAvNumber('绝命毒师.第一季.2008.EP05.BD1080P.X264.AAC.English.CHS-ENG.BDYS.mp4')).toBeNull()
     expect(getAvNumber('三体.第01集.4K.HDR.mp4')).toBeNull()
   })
+
+  it('正确识别带清晰度或版本中缀的 HEYZO 番号', () => {
+    expect(getAvNumber('heyzo_hd_0908_full.mp4')).toBe('HEYZO-0908')
+    expect(getAvNumber('heyzo-hd-0908.mp4')).toBe('HEYZO-0908')
+    expect(getAvNumber('heyzo_hd_0908_full.wmv')).toBe('HEYZO-0908')
+    expect(getAvNumber('heyzo_lt_0908_full.mp4')).toBe('HEYZO-0908')
+  })
 })

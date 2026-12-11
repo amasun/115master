@@ -43,8 +43,9 @@
         <div
           class="absolute top-4 right-4 z-20 sm:top-5 sm:right-5"
           @mouseenter="openSettingsMenu"
+          @pointerenter="openSettingsMenu"
           @mouseleave="scheduleCloseSettingsMenu"
-          @focusin="openSettingsMenu"
+          @focusin="handleSettingsMenuFocusIn"
           @focusout="handleSettingsMenuFocusOut"
         >
           <button
@@ -64,10 +65,10 @@
           </button>
 
           <Transition
-            enter-active-class="duration-100 ease-out"
+            enter-active-class="transition-[opacity,transform] duration-100 ease-out"
             enter-from-class="opacity-0 scale-95"
             enter-to-class="opacity-100 scale-100"
-            leave-active-class="duration-150 ease-in"
+            leave-active-class="transition-[opacity,transform] duration-150 ease-in"
             leave-from-class="opacity-100 scale-100"
             leave-to-class="opacity-0 scale-95"
           >
@@ -328,14 +329,18 @@
 
                   <!-- 片名备注（可同步写入 115 文件原生备注） -->
                   <div class="flex flex-col gap-1.5">
-                    <div v-if="editingMediaNote" class="bg-base-100/50 border-base-content/10 flex flex-col gap-2 rounded-2xl border p-3">
+                    <div
+                      v-if="editingMediaNote"
+                      class="bg-base-100/50 border-base-content/10 flex flex-col gap-2 rounded-2xl border p-3"
+                      @focusout="handleMediaNoteFocusOut"
+                    >
                       <input
                         v-model="mediaNoteDraft"
                         type="text"
                         class="input input-sm input-bordered w-full rounded-xl"
                         placeholder="输入片名备注（留空即清除）"
                         @keydown.enter.prevent="saveMediaNote"
-                        @keydown.esc.prevent="cancelEditMediaNote"
+                        @keydown.esc.prevent="saveMediaNote"
                       >
                       <div class="flex flex-wrap items-center justify-between gap-2">
                         <label class="text-base-content/75 flex cursor-pointer items-center gap-2 text-xs">
@@ -351,6 +356,7 @@
                             type="button"
                             class="btn btn-ghost btn-xs rounded-lg"
                             :disabled="savingMediaNote"
+                            @mousedown.prevent
                             @click="cancelEditMediaNote"
                           >
                             取消
@@ -359,6 +365,7 @@
                             type="button"
                             class="btn btn-primary btn-xs rounded-lg"
                             :disabled="savingMediaNote"
+                            @mousedown.prevent
                             @click="saveMediaNote"
                           >
                             {{ savingMediaNote ? '保存中...' : '保存' }}
@@ -704,8 +711,16 @@ function cancelEditMediaNote() {
   editingMediaNote.value = false
 }
 
+function handleMediaNoteFocusOut(event: FocusEvent) {
+  const currentTarget = event.currentTarget as HTMLElement | null
+  const related = event.relatedTarget as Node | null
+  if (currentTarget && related && currentTarget.contains(related))
+    return
+  void saveMediaNote()
+}
+
 async function saveMediaNote() {
-  if (!mediaKey.value || savingMediaNote.value)
+  if (!editingMediaNote.value || !mediaKey.value || savingMediaNote.value)
     return
   savingMediaNote.value = true
   try {
@@ -914,6 +929,7 @@ interface HeroSettingsMenuItem {
 
 const settingsMenuOpen = shallowRef(false)
 let settingsMenuCloseTimer: ReturnType<typeof setTimeout> | null = null
+let settingsMenuOpenedAt = 0
 
 function clearSettingsMenuCloseTimer() {
   if (settingsMenuCloseTimer !== null) {
@@ -924,6 +940,8 @@ function clearSettingsMenuCloseTimer() {
 
 function openSettingsMenu() {
   clearSettingsMenuCloseTimer()
+  if (!settingsMenuOpen.value)
+    settingsMenuOpenedAt = Date.now()
   settingsMenuOpen.value = true
 }
 
@@ -937,7 +955,18 @@ function scheduleCloseSettingsMenu() {
 
 function toggleSettingsMenu() {
   clearSettingsMenuCloseTimer()
-  settingsMenuOpen.value = !settingsMenuOpen.value
+  if (!settingsMenuOpen.value) {
+    openSettingsMenu()
+    return
+  }
+  if (Date.now() - settingsMenuOpenedAt > 300)
+    settingsMenuOpen.value = false
+}
+
+function handleSettingsMenuFocusIn(event: FocusEvent) {
+  const target = event.target as HTMLElement | null
+  if (target?.matches?.(':focus-visible'))
+    openSettingsMenu()
 }
 
 function handleSettingsMenuFocusOut(event: FocusEvent) {

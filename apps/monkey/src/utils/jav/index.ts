@@ -1,4 +1,5 @@
 export { AvBase } from './avBase'
+export { AVEntertainments, isAvEntertainmentsAvNumber } from './avEntertainments'
 export { Fanza } from './fanza'
 export { Fc2Official } from './fc2Official'
 export { Fd2Ppv, isFd2PpvAvNumber } from './fd2Ppv'

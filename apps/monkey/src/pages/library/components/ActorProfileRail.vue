@@ -132,11 +132,13 @@
                   placeholder="输入曾用名（逗号分隔可填多个）"
                   autofocus
                   @keydown.enter.prevent="saveManualAliases"
-                  @keydown.esc.prevent="cancelAddAlias"
+                  @keydown.esc.prevent="commitAliasOnBlurOrEsc"
+                  @blur="commitAliasOnBlurOrEsc"
                 >
                 <button
                   type="button"
                   class="btn btn-primary btn-xs shrink-0 rounded-lg"
+                  @mousedown.prevent
                   @click="saveManualAliases"
                 >
                   添加
@@ -144,6 +146,7 @@
                 <button
                   type="button"
                   class="btn btn-ghost btn-xs shrink-0 rounded-lg"
+                  @mousedown.prevent
                   @click="cancelAddAlias"
                 >
                   取消
@@ -162,7 +165,7 @@
                   class="text-base-content placeholder:text-base-content/35 min-w-0 flex-1 bg-transparent text-[11px] outline-none"
                   placeholder="特征、偏好或观影笔记（回车保存）"
                   @keydown.enter.prevent="commitNoteOnEnter"
-                  @keydown.esc.prevent="revertNoteDraft"
+                  @keydown.esc.prevent="commitNoteOnEnter"
                   @blur="saveNoteIfChanged"
                 >
               </label>
@@ -497,11 +500,6 @@ function commitNoteOnEnter(event: KeyboardEvent) {
   ;(event.target as HTMLInputElement | null)?.blur()
 }
 
-function revertNoteDraft(event: KeyboardEvent) {
-  noteDraft.value = actorNote.value
-  ;(event.target as HTMLInputElement | null)?.blur()
-}
-
 function handleToggleFavorite() {
   const favorited = store.toggleFavoriteActor(actorKey.value)
   toast.success(favorited ? `已收藏「${displayName.value}」` : `已取消收藏「${displayName.value}」`)
@@ -673,6 +671,16 @@ function startAddAlias() {
 function cancelAddAlias() {
   addingAlias.value = false
   aliasDraft.value = ''
+}
+
+function commitAliasOnBlurOrEsc() {
+  if (!addingAlias.value)
+    return
+  if (aliasDraft.value.trim()) {
+    saveManualAliases()
+    return
+  }
+  cancelAddAlias()
 }
 
 function saveManualAliases() {

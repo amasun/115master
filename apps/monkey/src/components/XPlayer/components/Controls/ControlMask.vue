@@ -1,7 +1,7 @@
 <template>
   <div
     ref="maskRef"
-    :class="styles.mask"
+    :class="[styles.mask, controls.visible.value ? 'cursor-pointer' : 'cursor-none']"
     @click.self="handleClick"
     @dblclick.self="handleDoubleClick"
     @contextmenu.prevent="contextMenu.handleContextMenu"
@@ -20,6 +20,7 @@ const styles = clsx({
 })
 
 const {
+  controls,
   fullscreen,
   playerCore: player,
   popupManager,

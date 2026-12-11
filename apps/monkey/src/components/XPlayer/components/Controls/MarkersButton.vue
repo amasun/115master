@@ -138,13 +138,15 @@
               placeholder="输入备注..."
               @keydown.stop
               @keydown.enter.stop="saveEdit(item.id)"
-              @keydown.esc.stop="cancelEdit"
+              @keydown.esc.stop="saveEdit(item.id)"
+              @blur="saveEdit(item.id)"
             >
             <Button
               variant="ghost"
               size="xs"
               shape="circle"
               title="保存"
+              @mousedown.prevent
               @click.stop="saveEdit(item.id)"
             >
               <Icon :name="I.TOAST_SUCCESS" class="text-success size-3.5" />
@@ -154,6 +156,7 @@
               size="xs"
               shape="circle"
               title="取消"
+              @mousedown.prevent
               @click.stop="cancelEdit"
             >
               <Icon :name="I.CLOSE" class="size-3.5" />
@@ -395,6 +398,8 @@ function startEdit(item: MarkerItem) {
 
 /** 保存备注编辑 */
 function saveEdit(id: string) {
+  if (editingId.value !== id)
+    return
   markers.update(id, { label: editingLabel.value.trim() })
   editingId.value = null
   editingLabel.value = ''
