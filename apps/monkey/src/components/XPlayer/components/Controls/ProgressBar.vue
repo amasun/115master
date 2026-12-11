@@ -102,10 +102,67 @@
         </div>
       </div>
     </div>
+    <!-- 新建打点快速命名小浮窗 -->
+    <transition
+      enter-active-class="transition-all duration-150 ease-[var(--ui-ease-enter)]"
+      leave-active-class="transition-all duration-150 ease-[var(--ui-ease-exit)]"
+      enter-from-class="translate-y-1 opacity-0"
+      leave-to-class="translate-y-1 opacity-0"
+    >
+      <div
+        v-if="duration > 0 && quickRenameMarker"
+        data-marker-quick-rename
+        class="x-player-popup absolute bottom-full z-30 mb-2.5 flex -translate-x-1/2 items-center gap-1.5 rounded-lg px-2.5 py-1.5 shadow-xl"
+        :style="{ left: `${quickRenameLeftPercent}%` }"
+        @mousedown.stop
+        @click.stop
+        @mousemove.stop
+        @mouseenter="handleQuickRenameMouseEnter"
+        @mouseleave="handleQuickRenameMouseLeave"
+        @focusin="handleQuickRenameFocusIn"
+        @focusout="handleQuickRenameFocusOut"
+      >
+        <span class="shrink-0 font-mono text-[11px] text-amber-300 tabular-nums">
+          {{ formatMarkerTime(quickRenameMarker.time) }}
+        </span>
+        <input
+          v-model="quickRenameDraft"
+          data-marker-quick-rename-input
+          type="text"
+          maxlength="40"
+          placeholder="输入打点名称..."
+          class="w-32 bg-transparent text-xs text-white outline-none placeholder:text-white/45 sm:w-40"
+          @keydown.stop="handleQuickRenameKeydown"
+          @keyup.stop
+          @keypress.stop
+        >
+        <button
+          type="button"
+          data-marker-quick-rename-save
+          aria-label="保存名称"
+          title="保存名称 (Enter)"
+          class="shrink-0 cursor-pointer rounded bg-amber-400/20 px-1.5 py-0.5 text-[11px] font-medium text-amber-200 transition-colors hover:bg-amber-400/35"
+          @click="saveQuickRename"
+        >
+          确定
+        </button>
+        <button
+          type="button"
+          data-marker-quick-rename-close
+          aria-label="关闭"
+          title="关闭 (Esc)"
+          class="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-white/55 transition-colors hover:bg-white/10 hover:text-white"
+          @click="closeQuickRename"
+        >
+          <Icon :name="I.CLOSE" class="size-3.5" />
+        </button>
+      </div>
+    </transition>
+
     <!-- 缩略图预览 -->
     <Thumbnail
       ref="thumbnailRef"
-      :visible="isPreviewVisible || isDragging"
+      :visible="(isPreviewVisible || isDragging) && !isQuickRenameHovered"
       :position="isDragging ? dragProgress : previewProgress"
       :time="previewTime"
       :progress-bar-width="progressBarWidth"
@@ -116,10 +173,12 @@
 
 <script setup lang="ts">
 import type { MarkerItem } from '@/components/XPlayer/types'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import Thumbnail from '@/components/XPlayer/components/Thumbnail/index.vue'
 import { usePlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
+import { I, Icon } from '@/icons'
 import { clsx } from '@/utils/clsx'
+import { formatMarkerTime } from '@/utils/markers'
 
 /** 样式抽象 */
 const styles = clsx({
@@ -177,7 +236,7 @@ const styles = clsx({
   },
 })
 
-const { progressBar, playerCore, markers } = usePlayerContext()
+const { progressBar, playerCore, markers, controls } = usePlayerContext()
 
 const duration = computed(() => progressBar.duration.value)
 const markerList = computed(() => markers.list.value)
@@ -251,6 +310,127 @@ function handleWrapperMouseLeave() {
   hoveredMarkerId.value = null
   handleBarWrapperMouseLeave()
 }
+
+const QUICK_RENAME_AUTO_HIDE_MS = 4500
+const QUICK_RENAME_BLUR_HIDE_MS = 2500
+const quickRenameHoverToken = Symbol('marker-quick-rename')
+const quickRenameMarker = computed(() => markers.quickRenameMarker?.value ?? null)
+const quickRenameDraft = shallowRef('')
+const isQuickRenameHovered = shallowRef(false)
+const isQuickRenameFocused = shallowRef(false)
+let quickRenameTimer: number | null = null
+
+const quickRenameLeftPercent = computed(() => {
+  const marker = quickRenameMarker.value
+  if (!marker || duration.value <= 0)
+    return 50
+  const raw = Math.min(100, Math.max(0, (marker.time / duration.value) * 100))
+  const width = progressBarWidth.value
+  if (width > 0) {
+    const halfPopoverPx = 128
+    const minPercent = Math.min(45, (halfPopoverPx / width) * 100)
+    return Math.min(100 - minPercent, Math.max(minPercent, raw))
+  }
+  return Math.min(88, Math.max(12, raw))
+})
+
+function stopQuickRenameTimer() {
+  if (quickRenameTimer !== null) {
+    clearTimeout(quickRenameTimer)
+    quickRenameTimer = null
+  }
+}
+
+function closeQuickRename() {
+  stopQuickRenameTimer()
+  isQuickRenameHovered.value = false
+  isQuickRenameFocused.value = false
+  controls?.leaveHover?.(quickRenameHoverToken)
+  markers.dismissQuickRename?.()
+}
+
+function startQuickRenameTimer(delay = QUICK_RENAME_AUTO_HIDE_MS) {
+  stopQuickRenameTimer()
+  if (isQuickRenameHovered.value || isQuickRenameFocused.value)
+    return
+  quickRenameTimer = window.setTimeout(() => {
+    quickRenameTimer = null
+    closeQuickRename()
+  }, delay)
+}
+
+function saveQuickRename() {
+  const marker = quickRenameMarker.value
+  if (!marker)
+    return
+  const nextLabel = quickRenameDraft.value.trim()
+  if (nextLabel !== marker.label) {
+    markers.update(marker.id, { label: nextLabel })
+  }
+  closeQuickRename()
+}
+
+function handleQuickRenameMouseEnter() {
+  isQuickRenameHovered.value = true
+  stopQuickRenameTimer()
+  controls?.enterHover?.(quickRenameHoverToken)
+}
+
+function handleQuickRenameMouseLeave() {
+  isQuickRenameHovered.value = false
+  if (!isQuickRenameFocused.value) {
+    controls?.leaveHover?.(quickRenameHoverToken)
+    startQuickRenameTimer(QUICK_RENAME_BLUR_HIDE_MS)
+  }
+}
+
+function handleQuickRenameFocusIn() {
+  isQuickRenameFocused.value = true
+  stopQuickRenameTimer()
+  controls?.enterHover?.(quickRenameHoverToken)
+}
+
+function handleQuickRenameFocusOut(event: FocusEvent) {
+  const currentTarget = event.currentTarget as HTMLElement | null
+  const related = event.relatedTarget as Node | null
+  if (currentTarget && related && currentTarget.contains(related))
+    return
+  isQuickRenameFocused.value = false
+  if (!isQuickRenameHovered.value) {
+    controls?.leaveHover?.(quickRenameHoverToken)
+    startQuickRenameTimer(QUICK_RENAME_BLUR_HIDE_MS)
+  }
+}
+
+function handleQuickRenameKeydown(event: KeyboardEvent) {
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    saveQuickRename()
+  }
+  else if (event.key === 'Escape') {
+    event.preventDefault()
+    closeQuickRename()
+  }
+}
+
+watch(quickRenameMarker, (marker) => {
+  if (!marker) {
+    stopQuickRenameTimer()
+    isQuickRenameHovered.value = false
+    isQuickRenameFocused.value = false
+    controls?.leaveHover?.(quickRenameHoverToken)
+    return
+  }
+  quickRenameDraft.value = marker.label
+  isQuickRenameHovered.value = false
+  isQuickRenameFocused.value = false
+  startQuickRenameTimer(QUICK_RENAME_AUTO_HIDE_MS)
+}, { immediate: true })
+
+onUnmounted(() => {
+  stopQuickRenameTimer()
+  controls?.leaveHover?.(quickRenameHoverToken)
+})
 
 /** 拖拽圆点位置百分比 */
 const thumbPercent = computed(() => {

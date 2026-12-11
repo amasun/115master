@@ -41,7 +41,7 @@ const { controls } = usePlayerContext()
 
 const styles = clsx({
   root: [
-    'relative',
+    'relative z-10',
     'transform-gpu',
   ],
   content: {

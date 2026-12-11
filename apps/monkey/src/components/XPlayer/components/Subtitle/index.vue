@@ -31,7 +31,7 @@ import { usePlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
 import { clsx } from '@/utils/clsx'
 
 const styles = clsx({
-  container: 'absolute inset-0',
+  container: 'pointer-events-none absolute inset-0 z-10',
   content: [
     'absolute bottom-[3%] left-1/2 mx-auto max-w-[80%] px-6',
     'bg-black/60 text-center whitespace-pre-wrap text-white',

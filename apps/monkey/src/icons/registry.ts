@@ -127,6 +127,7 @@ export const I = {
   STAR_RATING: 'ph:star-fill',
   UPLOAD: 'ph:cloud-arrow-up-bold',
   ADD_LINK: 'ph:link-bold',
+  EXTERNAL_LINK: 'ph:arrow-square-out-bold',
   FLASK: 'ph:flask-bold',
   FILE_UPLOAD: 'ph:cloud-arrow-up-bold',
   LIBRARY: 'ph:film-strip-bold',

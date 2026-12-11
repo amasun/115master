@@ -20,7 +20,8 @@ import { actionIcon } from '@/utils/action'
 import { drive115 } from '@/utils/drive115Instance'
 import { enqueueBackgroundDriveTask } from '@/utils/driveBackgroundQueue'
 import { folderPathResolver } from '@/utils/driveFolderPath'
-import { safeDeleteFiles } from '@/utils/mediaIndex'
+import { recordWatchHistoryToStorage, safeDeleteFiles } from '@/utils/mediaIndex'
+import { goToPlayer } from '@/utils/route'
 import { buildNativeFolderUrl } from '@/utils/userSettings'
 import { inferSectionScrapeMode, planEntriesMove, sanitizeFolderName } from './moveEntriesPlan'
 
@@ -788,6 +789,19 @@ export function useLibraryFileActions() {
     return true
   }
 
+  /** 在新标签页使用 MASTER 播放器打开 */
+  function playInNewTab(file: LibraryFileItem) {
+    if (!file.pickCode)
+      return
+    recordWatchHistoryToStorage({
+      pickCode: file.pickCode,
+      fid: file.fid,
+      name: file.name,
+      duration: file.duration > 0 ? file.duration : undefined,
+    })
+    void goToPlayer({ pickCode: file.pickCode }, true)
+  }
+
   /** 生成单文件操作菜单分组（供详情页下拉与卡片右键复用） */
   function buildFileMenuGroups(
     getFile: () => LibraryFileItem | undefined,
@@ -801,38 +815,46 @@ export function useLibraryFileActions() {
   ): ActionMenuGroup[] {
     const groups: ActionMenuGroup[] = []
 
-    if (options?.onPlay || options?.onOpenDetail || options?.onChangeCover) {
-      groups.push([
-        ...(options.onPlay
-          ? [{
-              id: 'play',
-              label: 'MASTER 播放',
-              leading: actionIcon(I.PLAY),
-              onSelect: () => {
-                const file = getFile()
-                if (file)
-                  options.onPlay?.(file)
-              },
-            }]
-          : []),
-        ...(options.onOpenDetail
-          ? [{
-              id: 'detail',
-              label: '查看详情',
-              leading: actionIcon(I.DOCUMENT),
-              onSelect: () => options.onOpenDetail?.(),
-            }]
-          : []),
-        ...(options.onChangeCover
-          ? [{
-              id: 'change-cover',
-              label: '更换封面',
-              leading: actionIcon(I.RENAME),
-              onSelect: () => options.onChangeCover?.(),
-            }]
-          : []),
-      ])
-    }
+    groups.push([
+      ...(options?.onPlay
+        ? [{
+            id: 'play',
+            label: 'MASTER 播放',
+            leading: actionIcon(I.PLAY),
+            onSelect: () => {
+              const file = getFile()
+              if (file)
+                options.onPlay?.(file)
+            },
+          }]
+        : []),
+      {
+        id: 'play-in-new-tab',
+        label: '新标签 MASTER 播放',
+        leading: actionIcon(I.EXTERNAL_LINK),
+        onSelect: () => {
+          const file = getFile()
+          if (file)
+            playInNewTab(file)
+        },
+      },
+      ...(options?.onOpenDetail
+        ? [{
+            id: 'detail',
+            label: '查看详情',
+            leading: actionIcon(I.DOCUMENT),
+            onSelect: () => options.onOpenDetail?.(),
+          }]
+        : []),
+      ...(options?.onChangeCover
+        ? [{
+            id: 'change-cover',
+            label: '更换封面',
+            leading: actionIcon(I.RENAME),
+            onSelect: () => options.onChangeCover?.(),
+          }]
+        : []),
+    ])
 
     groups.push([
       {
@@ -938,6 +960,7 @@ export function useLibraryFileActions() {
     deleteFilesBatch,
     deleteFile,
     openNativeFolder,
+    playInNewTab,
     buildFileMenuGroups,
   }
 }

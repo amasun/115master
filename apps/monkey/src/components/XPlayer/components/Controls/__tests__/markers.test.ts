@@ -18,6 +18,7 @@ const state = vi.hoisted(() => {
   const mockSetMarkerEndAtCurrentTime = vi.fn()
   const mockClearMarkerEnd = vi.fn()
   const mockToggleSegmentOnlyMode = vi.fn()
+  const mockDismissQuickRename = vi.fn()
   const mockSeekPrev = vi.fn()
   const mockSeekNext = vi.fn()
   const mockUpdate = vi.fn()
@@ -33,6 +34,7 @@ const state = vi.hoisted(() => {
     mockSetMarkerEndAtCurrentTime,
     mockClearMarkerEnd,
     mockToggleSegmentOnlyMode,
+    mockDismissQuickRename,
     mockSeekPrev,
     mockSeekNext,
     mockUpdate,
@@ -44,6 +46,7 @@ const durationRef = ref(100)
 const markersListRef = ref<MarkerItem[]>([])
 const storageModeRef = ref<MarkerStorageMode>('local')
 const segmentOnlyModeRef = ref(false)
+const quickRenameMarkerRef = ref<MarkerItem | null>(null)
 const canplayRef = ref(true)
 const progressBarWrapperRef = ref<HTMLDivElement | null>(null)
 
@@ -82,6 +85,11 @@ vi.mock('@/components/XPlayer/hooks/usePlayerProvide', () => ({
       list: markersListRef,
       storageMode: storageModeRef,
       segmentOnlyMode: segmentOnlyModeRef,
+      quickRenameMarker: quickRenameMarkerRef,
+      dismissQuickRename: () => {
+        quickRenameMarkerRef.value = null
+        state.mockDismissQuickRename()
+      },
       segments: ref([]),
       addAtCurrentTime: state.mockAddAtCurrentTime,
       markInAtCurrentTime: state.mockMarkInAtCurrentTime,
@@ -95,6 +103,11 @@ vi.mock('@/components/XPlayer/hooks/usePlayerProvide', () => ({
       seekNext: state.mockSeekNext,
       update: state.mockUpdate,
       remove: state.mockRemove,
+    },
+    controls: {
+      enterHover: vi.fn(),
+      leaveHover: vi.fn(),
+      setHovering: vi.fn(),
     },
     shortcuts: {
       getShortcutsTip: vi.fn((key: string) => `(${key})`),
@@ -119,6 +132,7 @@ describe('progressBar 打点刻度', () => {
     vi.clearAllMocks()
     durationRef.value = 100
     markersListRef.value = []
+    quickRenameMarkerRef.value = null
     canplayRef.value = true
   })
 
@@ -208,6 +222,94 @@ describe('progressBar 打点刻度', () => {
     expect(outTicks.length).toBe(1)
     expect(outTicks[0].style.left).toBe('40%')
     expect(outTicks[0].dataset.markerId).toBe('m1')
+  })
+
+  it('打点后在对应位置显示快速命名浮窗，无操作 4.5s 后自动消失', async () => {
+    vi.useFakeTimers()
+    try {
+      durationRef.value = 200
+      quickRenameMarkerRef.value = { id: 'm1', time: 100, label: '' }
+
+      const host = document.createElement('div')
+      document.body.appendChild(host)
+      const app = createApp(ProgressBar)
+      app.mount(host)
+      apps.push(app)
+      await nextTick()
+
+      const popover = host.querySelector<HTMLElement>('[data-marker-quick-rename]')
+      expect(popover).not.toBeNull()
+      expect(popover!.style.left).toBe('50%')
+
+      vi.advanceTimersByTime(4800)
+      await nextTick()
+      expect(state.mockDismissQuickRename).toHaveBeenCalledTimes(1)
+      expect(quickRenameMarkerRef.value).toBeNull()
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('快速命名浮窗输入名称并按 Enter 保存且阻止快捷键冒泡', async () => {
+    durationRef.value = 200
+    quickRenameMarkerRef.value = { id: 'm1', time: 40, label: '' }
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const app = createApp(ProgressBar)
+    app.mount(host)
+    apps.push(app)
+    await nextTick()
+
+    const parentKeySpy = vi.fn()
+    host.addEventListener('keydown', parentKeySpy)
+
+    const input = host.querySelector<HTMLInputElement>('[data-marker-quick-rename-input]')!
+    input.value = '精彩片段'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await nextTick()
+
+    expect(parentKeySpy).not.toHaveBeenCalled()
+    expect(state.mockUpdate).toHaveBeenCalledWith('m1', { label: '精彩片段' })
+    expect(state.mockDismissQuickRename).toHaveBeenCalledTimes(1)
+  })
+
+  it('快速命名浮窗聚焦输入框时暂停自动关闭，按 Esc 取消不保存', async () => {
+    vi.useFakeTimers()
+    try {
+      durationRef.value = 200
+      quickRenameMarkerRef.value = { id: 'm1', time: 40, label: '' }
+
+      const host = document.createElement('div')
+      document.body.appendChild(host)
+      const app = createApp(ProgressBar)
+      app.mount(host)
+      apps.push(app)
+      await nextTick()
+
+      const popover = host.querySelector<HTMLElement>('[data-marker-quick-rename]')!
+      const input = host.querySelector<HTMLInputElement>('[data-marker-quick-rename-input]')!
+
+      popover.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      vi.advanceTimersByTime(6000)
+      await nextTick()
+
+      expect(state.mockDismissQuickRename).not.toHaveBeenCalled()
+      expect(host.querySelector('[data-marker-quick-rename]')).not.toBeNull()
+
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await nextTick()
+
+      expect(state.mockUpdate).not.toHaveBeenCalled()
+      expect(state.mockDismissQuickRename).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      vi.useRealTimers()
+    }
   })
 
   it('点击刻度触发 seekTo，且 mousedown 阻止冒泡不触发进度条拖拽', async () => {

@@ -161,10 +161,10 @@ defineSlots<{
 }>()
 
 const styles = clsx({
-  root: 'relative bg-black',
+  root: 'relative isolate bg-black',
   fullscreen: 'h-full w-full',
   container: 'relative h-full w-full overflow-hidden',
-  videoPlayer: 'flex h-full w-full items-center justify-center',
+  videoPlayer: 'relative z-0 flex h-full w-full items-center justify-center',
   error:
     'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 transform',
   resumeContainer:

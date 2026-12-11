@@ -20,7 +20,7 @@ import { clsx } from '@/utils/clsx'
 /** 样式抽象 */
 const styles = clsx({
   container: [
-    'absolute inset-0 m-auto',
+    'pointer-events-none absolute inset-0 z-10 m-auto',
     'flex items-center justify-center',
     'size-20 rounded-full bg-black/55 text-white shadow-[0_8px_28px_rgba(0,0,0,0.45)] ring-1 ring-white/15 backdrop-blur-md',
   ],

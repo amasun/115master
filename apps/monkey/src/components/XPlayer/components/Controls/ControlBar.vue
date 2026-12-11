@@ -101,7 +101,7 @@ import VolumeControl from './VolumeControl.vue'
 const styles = clsx({
   controlBar: {
     main: [
-      'pointer-events-auto relative',
+      'pointer-events-auto relative z-10',
       'transform-gpu',
     ],
     bg: [

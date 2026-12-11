@@ -20,198 +20,238 @@
       ]"
     >
       <div
-        class="flex w-full items-stretch" :class="[
-          !props.overlay && 'video-cinema-shell video-cinema-card bg-black',
-          !props.overlay && !isViewportFill && sm && preferences.showPlaylist && 'video-cinema-shell--playlist',
-          !props.overlay && isViewportFill && 'video-cinema-shell--expanded video-cinema-card--expanded h-screen',
+        class="flex w-full flex-col"
+        :class="[
+          !props.overlay && 'video-cinema-shell video-cinema-shell--expanded',
+          !props.overlay && !isViewportFill && 'gap-2.5',
+          !props.overlay && isViewportFill && 'gap-0',
         ]"
       >
         <div
-          data-app-video-player
-          data-video-player-shell
-          :class="[
-            styles.player.container,
-            !isViewportFill && (props.overlay ? styles.player.containerOverlay : styles.player.containerStandalone),
-            isViewportFill && (props.overlay ? styles.player.containerOverlayTheatre : styles.player.containerTheatre),
-          ]"
+          v-if="!props.overlay && !isViewportFill && (standaloneCode || standaloneTitle)"
+          data-standalone-video-header
+          class="flex items-start justify-between gap-3 px-1"
         >
-          <!-- 视频播放器 -->
-          <XPlayer
-            ref="xplayerRef"
-            v-model:show-playlist="preferences.showPlaylist"
-            v-model:theatre="preferences.theatre"
-            v-model:volume="preferences.volume"
-            v-model:muted="preferences.muted"
-            v-model:playback-rate="preferences.playbackRate"
-            v-model:quality="preferences.quality"
-            v-model:auto-load-thumbnails="preferences.autoLoadThumbnails"
-            v-model:disabled-h-d-r="preferences.disabledHDR"
-            v-model:thumbnails-sampling-interval="
-              preferences.thumbnailsSamplingInterval
-            "
-            v-model:auto-play="preferences.autoPlay"
-            v-model:auto-load-subtitle="preferences.autoLoadSubtitle"
-            v-model:shortcuts-preference="preferences.shortcutsPreference"
-            v-model:long-press-playback-rate="preferences.longPressPlaybackRate"
-            v-model:seek-seconds="preferences.seekSeconds"
-            v-model:high-speed-seek-seconds="preferences.highSpeedSeekSeconds"
-            v-model:percentage-seek="preferences.percentageSeek"
-            :class="[styles.player.video]"
-            :style="{
-              aspectRatio,
-            }"
-            :sources="DataVideoSources.list"
-            :subtitles="DataSubtitles.state"
-            :last-time="DataHistory.lastTime.value"
-            :subtitles-loading="DataSubtitles.isLoading"
-            :subtitles-ready="DataSubtitles.isReady"
-            :shortcuts-ext="extShortcuts"
-            :has-previous="hasPrevious"
-            :has-next="hasNext"
-            :on-thumbnail-request="onThumbnailRequest"
-            :on-subtitle-change="handleSubtitleChange"
-            :on-timeupdate="handleTimeupdate"
-            :on-seeking="handleSeek"
-            :on-seeked="handleSeek"
-            :on-canplay="handleStartAutoBuffer"
-            :on-ended="handleVideoEnded"
-            :markers="DataMarkers.markers.value"
-            :marker-storage-mode="DataMarkers.storageMode.value"
-            :initial-segment-only-mode="initialMarkersOnly"
-            @play-previous="playPrevious"
-            @play-next="playNext"
-            @marker-add="DataMarkers.add"
-            @marker-update="DataMarkers.update"
-            @marker-remove="DataMarkers.remove"
-          >
-            <template #headerLeft="{ ctx }">
-              <HeaderInfo
-                :file-info="DataFileInfo"
-                :playlist="DataPlaylist"
-                :ctx="ctx"
+          <div class="min-w-0 flex-1">
+            <div class="flex min-w-0 items-center gap-2">
+              <span
+                v-if="standaloneCode"
+                class="shrink-0 rounded-md bg-white/15 px-2 py-0.5 font-mono text-xs font-semibold tracking-wide text-white"
               >
-                <FileActionMenu :actions="FileActions" :ctx="ctx" />
-              </HeaderInfo>
-            </template>
-            <template #headerRight="{ ctx }">
-              <div class="flex items-center gap-1.5">
-                <div v-if="isWindows && DataFileInfo.isReady" class="x-player-header-group">
-                  <!-- Windows MPV 播放按钮 -->
-                  <Button
-                    variant="ghost"
-                    shape="circle"
-                    :class="styles.controls.btn.root"
-                    :title="getActionNameTip(ctx, 'MPV 播放', 'playWithMPV')"
-                    @click="handleLocalPlay('mpv')"
-                  >
-                    <Icon
-                      :name="I.WINDOW"
-                      :class="styles.controls.btn.icon"
-                    />
-                  </Button>
-                </div>
-
-                <div v-if="isMac && DataFileInfo.isReady" class="x-player-header-group">
-                  <!-- IINA 播放按钮 -->
-                  <Button
-                    variant="ghost"
-                    shape="circle"
-                    :class="styles.controls.btn.root"
-                    :title="getActionNameTip(ctx, 'IINA 播放', 'playWithIINA')"
-                    @click="handleLocalPlay('iina')"
-                  >
-                    <img
-                      :class="styles.controls.iinaIcon"
-                      :src="iinaIcon"
-                      alt="IINA"
-                    >
-                  </Button>
-                </div>
-
-                <div class="x-player-header-group">
-                  <!-- 播放列表切换按钮 -->
-                  <Button
-                    variant="ghost"
-                    shape="circle"
-                    :class="styles.controls.btn.root"
-                    aria-label="播放列表"
-                    data-app-playlist-trigger
-                    :title="getActionNameTip(ctx, '播放列表', 'toggleShowSider')"
-                    @click="togglePlaylist"
-                  >
-                    <Icon
-                      :name="I.PLAYLIST"
-                      :class="styles.controls.btn.icon"
-                    />
-                  </Button>
-                </div>
-
-                <div v-if="props.overlay" class="x-player-header-group">
-                  <!-- 独立页打开 -->
-                  <Button
-                    variant="ghost"
-                    shape="circle"
-                    :class="styles.controls.btn.root"
-                    aria-label="独立页打开"
-                    title="在独立播放页打开"
-                    @click="openStandalonePlayer"
-                  >
-                    <Icon
-                      :name="I.EXPORT"
-                      :class="styles.controls.btn.icon"
-                    />
-                  </Button>
-                  <!-- 关闭浮窗播放器 -->
-                  <Button
-                    variant="ghost"
-                    shape="circle"
-                    :class="styles.controls.btn.root"
-                    aria-label="关闭播放器"
-                    title="关闭并返回影院 (Esc)"
-                    @click="emit('close')"
-                  >
-                    <Icon
-                      :name="I.CLOSE"
-                      :class="styles.controls.btn.icon"
-                    />
-                  </Button>
-                </div>
-              </div>
-            </template>
-          </XPlayer>
+                {{ standaloneCode }}
+              </span>
+              <h1
+                v-if="standaloneTitle"
+                class="min-w-0 truncate text-sm font-semibold text-white/95 sm:text-base"
+                :title="standaloneTitle"
+              >
+                {{ standaloneTitle }}
+              </h1>
+            </div>
+            <p
+              v-if="standaloneMetaSub"
+              class="mt-0.5 truncate text-xs text-white/60"
+              :title="standaloneMetaSub"
+            >
+              {{ standaloneMetaSub }}
+            </p>
+          </div>
         </div>
 
-        <!-- 桌面端：内联侧边播放列表（压缩画面宽度，不遮挡画面） -->
-        <Transition name="app-playlist-side">
-          <aside
-            v-if="sm && preferences.showPlaylist"
-            :class="styles.playlistSide"
-            data-app-playlist-side
-            data-app-xplayer-shortcuts
+        <div
+          class="flex w-full items-stretch"
+          :class="[
+            !props.overlay && 'video-cinema-card bg-black',
+            !props.overlay && isViewportFill && 'video-cinema-card--expanded h-screen',
+          ]"
+        >
+          <div
+            data-app-video-player
+            data-video-player-shell
+            :class="[
+              styles.player.container,
+              !isViewportFill && (props.overlay ? styles.player.containerOverlay : styles.player.containerStandalone),
+              isViewportFill && (props.overlay ? styles.player.containerOverlayTheatre : styles.player.containerTheatre),
+            ]"
           >
-            <div :class="styles.playlistSideInner">
-              <Playlist
-                :pick-code="params.pickCode.value"
-                :playlist="DataPlaylist"
-                :markers="DataMarkers.markers.value"
-                :segment-only-mode="Boolean(xplayerRef?.segmentOnlyMode)"
-                :thumbnails-ready="DataThumbnails.isInited.value"
-                :on-thumbnail-request="onThumbnailRequest"
-                @play="handleChangeVideo"
-                @close="handleClosePlaylist"
-                @marker-seek="(m) => xplayerRef?.seekToMarker(m)"
-                @marker-mark-in="() => xplayerRef?.markInAtCurrentTime()"
-                @marker-mark-out="() => xplayerRef?.markOutAtCurrentTime()"
-                @marker-set-start="(id) => xplayerRef?.setMarkerStartAtCurrentTime(id)"
-                @marker-set-end="(id) => xplayerRef?.setMarkerEndAtCurrentTime(id)"
-                @marker-clear-end="(id) => xplayerRef?.clearMarkerEnd(id)"
-                @marker-update="DataMarkers.update"
-                @marker-remove="DataMarkers.remove"
-                @marker-toggle-segment-only="() => xplayerRef?.toggleSegmentOnlyMode()"
-              />
-            </div>
-          </aside>
-        </Transition>
+            <!-- 视频播放器 -->
+            <XPlayer
+              ref="xplayerRef"
+              v-model:show-playlist="preferences.showPlaylist"
+              v-model:theatre="preferences.theatre"
+              v-model:volume="preferences.volume"
+              v-model:muted="preferences.muted"
+              v-model:playback-rate="preferences.playbackRate"
+              v-model:quality="preferences.quality"
+              v-model:auto-load-thumbnails="preferences.autoLoadThumbnails"
+              v-model:disabled-h-d-r="preferences.disabledHDR"
+              v-model:thumbnails-sampling-interval="
+                preferences.thumbnailsSamplingInterval
+              "
+              v-model:auto-play="preferences.autoPlay"
+              v-model:auto-load-subtitle="preferences.autoLoadSubtitle"
+              v-model:shortcuts-preference="preferences.shortcutsPreference"
+              v-model:long-press-playback-rate="preferences.longPressPlaybackRate"
+              v-model:seek-seconds="preferences.seekSeconds"
+              v-model:high-speed-seek-seconds="preferences.highSpeedSeekSeconds"
+              v-model:percentage-seek="preferences.percentageSeek"
+              :class="[styles.player.video]"
+              :style="{
+                aspectRatio,
+              }"
+              :sources="DataVideoSources.list"
+              :subtitles="DataSubtitles.state"
+              :last-time="DataHistory.lastTime.value"
+              :subtitles-loading="DataSubtitles.isLoading"
+              :subtitles-ready="DataSubtitles.isReady"
+              :shortcuts-ext="extShortcuts"
+              :has-previous="hasPrevious"
+              :has-next="hasNext"
+              :on-thumbnail-request="onThumbnailRequest"
+              :on-subtitle-change="handleSubtitleChange"
+              :on-timeupdate="handleTimeupdate"
+              :on-seeking="handleSeek"
+              :on-seeked="handleSeek"
+              :on-canplay="handleStartAutoBuffer"
+              :on-ended="handleVideoEnded"
+              :markers="DataMarkers.markers.value"
+              :marker-storage-mode="DataMarkers.storageMode.value"
+              :initial-segment-only-mode="initialMarkersOnly"
+              @play-previous="playPrevious"
+              @play-next="playNext"
+              @marker-add="DataMarkers.add"
+              @marker-update="DataMarkers.update"
+              @marker-remove="DataMarkers.remove"
+            >
+              <template #headerLeft="{ ctx }">
+                <HeaderInfo
+                  :file-info="DataFileInfo"
+                  :playlist="DataPlaylist"
+                  :ctx="ctx"
+                >
+                  <FileActionMenu :actions="FileActions" :ctx="ctx" />
+                </HeaderInfo>
+              </template>
+              <template #headerRight="{ ctx }">
+                <div class="flex items-center gap-1.5">
+                  <div v-if="isWindows && DataFileInfo.isReady" class="x-player-header-group">
+                    <!-- Windows MPV 播放按钮 -->
+                    <Button
+                      variant="ghost"
+                      shape="circle"
+                      :class="styles.controls.btn.root"
+                      :title="getActionNameTip(ctx, 'MPV 播放', 'playWithMPV')"
+                      @click="handleLocalPlay('mpv')"
+                    >
+                      <Icon
+                        :name="I.WINDOW"
+                        :class="styles.controls.btn.icon"
+                      />
+                    </Button>
+                  </div>
+
+                  <div v-if="isMac && DataFileInfo.isReady" class="x-player-header-group">
+                    <!-- IINA 播放按钮 -->
+                    <Button
+                      variant="ghost"
+                      shape="circle"
+                      :class="styles.controls.btn.root"
+                      :title="getActionNameTip(ctx, 'IINA 播放', 'playWithIINA')"
+                      @click="handleLocalPlay('iina')"
+                    >
+                      <img
+                        :class="styles.controls.iinaIcon"
+                        :src="iinaIcon"
+                        alt="IINA"
+                      >
+                    </Button>
+                  </div>
+
+                  <div class="x-player-header-group">
+                    <!-- 播放列表切换按钮 -->
+                    <Button
+                      variant="ghost"
+                      shape="circle"
+                      :class="styles.controls.btn.root"
+                      aria-label="播放列表"
+                      data-app-playlist-trigger
+                      :title="getActionNameTip(ctx, '播放列表', 'toggleShowSider')"
+                      @click="togglePlaylist"
+                    >
+                      <Icon
+                        :name="I.PLAYLIST"
+                        :class="styles.controls.btn.icon"
+                      />
+                    </Button>
+                  </div>
+
+                  <div v-if="props.overlay" class="x-player-header-group">
+                    <!-- 独立页打开 -->
+                    <Button
+                      variant="ghost"
+                      shape="circle"
+                      :class="styles.controls.btn.root"
+                      aria-label="独立页打开"
+                      title="在独立播放页打开"
+                      @click="openStandalonePlayer"
+                    >
+                      <Icon
+                        :name="I.EXPORT"
+                        :class="styles.controls.btn.icon"
+                      />
+                    </Button>
+                    <!-- 关闭浮窗播放器 -->
+                    <Button
+                      variant="ghost"
+                      shape="circle"
+                      :class="styles.controls.btn.root"
+                      aria-label="关闭播放器"
+                      title="关闭并返回影院 (Esc)"
+                      @click="emit('close')"
+                    >
+                      <Icon
+                        :name="I.CLOSE"
+                        :class="styles.controls.btn.icon"
+                      />
+                    </Button>
+                  </div>
+                </div>
+              </template>
+            </XPlayer>
+          </div>
+
+          <!-- 桌面端：内联侧边播放列表（压缩画面宽度，不遮挡画面） -->
+          <Transition name="app-playlist-side">
+            <aside
+              v-if="sm && preferences.showPlaylist"
+              :class="styles.playlistSide"
+              data-app-playlist-side
+              data-app-xplayer-shortcuts
+            >
+              <div :class="styles.playlistSideInner">
+                <Playlist
+                  :pick-code="params.pickCode.value"
+                  :playlist="DataPlaylist"
+                  :markers="DataMarkers.markers.value"
+                  :segment-only-mode="Boolean(xplayerRef?.segmentOnlyMode)"
+                  :thumbnails-ready="DataThumbnails.isInited.value"
+                  :on-thumbnail-request="onThumbnailRequest"
+                  @play="handleChangeVideo"
+                  @close="handleClosePlaylist"
+                  @marker-seek="(m) => xplayerRef?.seekToMarker(m)"
+                  @marker-mark-in="() => xplayerRef?.markInAtCurrentTime()"
+                  @marker-mark-out="() => xplayerRef?.markOutAtCurrentTime()"
+                  @marker-set-start="(id) => xplayerRef?.setMarkerStartAtCurrentTime(id)"
+                  @marker-set-end="(id) => xplayerRef?.setMarkerEndAtCurrentTime(id)"
+                  @marker-clear-end="(id) => xplayerRef?.clearMarkerEnd(id)"
+                  @marker-update="DataMarkers.update"
+                  @marker-remove="DataMarkers.remove"
+                  @marker-toggle-segment-only="() => xplayerRef?.toggleSegmentOnlyMode()"
+                />
+              </div>
+            </aside>
+          </Transition>
+        </div>
       </div>
     </div>
 
@@ -437,6 +477,55 @@ function findLibraryEntryByPickCode(pickCode: string) {
     return undefined
   }
 }
+
+const activeLibraryEntry = computed(() =>
+  findLibraryEntryByPickCode(toValue(params.pickCode) || DataFileInfo.state.pick_code || ''),
+)
+const resolvedJavInfo = computed(() =>
+  DataMovieInfo.specialState.state.value
+  ?? DataMovieInfo.javDBState.state.value
+  ?? DataMovieInfo.javBusState.state.value
+  ?? DataMovieInfo.javLibraryState.state.value
+  ?? null,
+)
+const resolvedCinemaMeta = computed(() => DataMovieInfo.cinemaState.state.value ?? null)
+const standaloneCode = computed(() =>
+  activeLibraryEntry.value?.externalId
+  || resolvedJavInfo.value?.avNumber
+  || getAvNumber(DataFileInfo.state.file_name || '')
+  || '',
+)
+const standaloneTitle = computed(() =>
+  activeLibraryEntry.value?.meta?.title
+  || resolvedCinemaMeta.value?.title
+  || resolvedJavInfo.value?.title
+  || DataFileInfo.state.file_name
+  || '',
+)
+const standaloneMetaSub = computed(() => {
+  const parts: string[] = []
+  const libraryMeta = activeLibraryEntry.value?.meta
+  const cinemaMeta = resolvedCinemaMeta.value
+  const javInfo = resolvedJavInfo.value
+  const dateText = libraryMeta?.releaseDate
+    || (libraryMeta?.year ? String(libraryMeta.year) : '')
+    || cinemaMeta?.releaseDate
+    || (cinemaMeta?.year ? String(cinemaMeta.year) : '')
+    || (javInfo?.date ? String(javInfo.date) : '')
+    || ''
+  if (dateText)
+    parts.push(dateText)
+
+  const actorNames = libraryMeta?.actors?.length
+    ? libraryMeta.actors.slice(0, 3).map(actor => actor.name)
+    : cinemaMeta?.actors?.length
+      ? cinemaMeta.actors.slice(0, 3).map(actor => actor.name)
+      : (javInfo?.actors ?? []).slice(0, 3).map(actor => actor.name)
+  if (actorNames.length > 0)
+    parts.push(actorNames.join(' / '))
+
+  return parts.join(' · ')
+})
 
 /** 同步影片详情数据。 */
 function syncMovieInfo(

@@ -25,6 +25,10 @@ export interface UseMarkersReturn {
   storageMode: ComputedRef<MarkerStorageMode>
   /** 当前选中的打点起点 ID */
   activeInMarkerId: ShallowRef<string | null>
+  /** 刚创建的待快速命名打点 */
+  quickRenameMarker: ShallowRef<MarkerItem | null>
+  /** 关闭快速命名浮窗 */
+  dismissQuickRename: () => void
   /** 是否开启只播放打点片段模式 */
   segmentOnlyMode: ShallowRef<boolean>
   /** 当前有效打点片段列表（单点 +5 分钟，出入点完整区间） */
@@ -78,6 +82,10 @@ export function useMarkers(ctx: PlayerContext): UseMarkersReturn {
   const activeInMarkerId = shallowRef<string | null>(null)
   /** 刚打下但尚未从 props 同步回列表的起点时间 */
   const pendingInTime = shallowRef<number | null>(null)
+  /** 刚创建的待快速命名打点 */
+  const quickRenameMarker = shallowRef<MarkerItem | null>(null)
+  /** 刚打下但尚未从 props 同步回列表的快速命名时间 */
+  const pendingQuickRenameTime = shallowRef<number | null>(null)
   /** 是否开启只播放打点片段模式 */
   const segmentOnlyMode = shallowRef(Boolean(ctx.rootProps.initialSegmentOnlyMode))
 
@@ -108,7 +116,7 @@ export function useMarkers(ctx: PlayerContext): UseMarkersReturn {
     pendingSeekAt = 0
   }
 
-  /** 当列表异步更新时自动绑定刚创建的起点 ID */
+  /** 当列表异步更新时自动绑定刚创建的起点 ID 与快速命名浮窗 */
   watch(list, (items) => {
     if (pendingInTime.value !== null && activeInMarkerId.value === null) {
       const targetTime = pendingInTime.value
@@ -117,6 +125,18 @@ export function useMarkers(ctx: PlayerContext): UseMarkersReturn {
         activeInMarkerId.value = matched.id
         pendingInTime.value = null
       }
+    }
+    if (pendingQuickRenameTime.value !== null) {
+      const targetTime = pendingQuickRenameTime.value
+      const matched = items.find(item => Math.abs(item.time - targetTime) < 0.5)
+      if (matched) {
+        quickRenameMarker.value = matched
+        pendingQuickRenameTime.value = null
+        ctx.controls?.show?.()
+      }
+    }
+    if (quickRenameMarker.value && !items.some(item => item.id === quickRenameMarker.value?.id)) {
+      quickRenameMarker.value = null
     }
     if (activeInMarkerId.value && !items.some(item => item.id === activeInMarkerId.value)) {
       activeInMarkerId.value = null
@@ -141,11 +161,20 @@ export function useMarkers(ctx: PlayerContext): UseMarkersReturn {
     })
   }
 
+  /** 关闭快速命名浮窗 */
+  function dismissQuickRename(): void {
+    quickRenameMarker.value = null
+    pendingQuickRenameTime.value = null
+  }
+
   /** 在当前播放位置打点 */
   function addAtCurrentTime(): void {
     const time = ctx.playerCore.value?.currentTime ?? 0
     pendingInTime.value = time
+    pendingQuickRenameTime.value = time
     activeInMarkerId.value = null
+    ctx.controls?.show?.()
+    ctx.controls?.lockControlsWithTimeoutUnlock?.(4500)
     ctx.rootEmit('markerAdd', time)
     ctx.hud.show({
       title: `已打点 ${formatMarkerTime(time)}`,
@@ -167,7 +196,10 @@ export function useMarkers(ctx: PlayerContext): UseMarkersReturn {
       return
     }
     pendingInTime.value = time
+    pendingQuickRenameTime.value = time
     activeInMarkerId.value = null
+    ctx.controls?.show?.()
+    ctx.controls?.lockControlsWithTimeoutUnlock?.(4500)
     ctx.rootEmit('markerAdd', time)
     ctx.hud.show({
       title: `已标记起点 ${formatMarkerTime(time)}`,
@@ -446,6 +478,8 @@ export function useMarkers(ctx: PlayerContext): UseMarkersReturn {
   function remove(id: string): void {
     if (activeInMarkerId.value === id)
       activeInMarkerId.value = null
+    if (quickRenameMarker.value?.id === id)
+      quickRenameMarker.value = null
     ctx.rootEmit('markerRemove', id)
   }
 
@@ -453,6 +487,8 @@ export function useMarkers(ctx: PlayerContext): UseMarkersReturn {
     list,
     storageMode,
     activeInMarkerId,
+    quickRenameMarker,
+    dismissQuickRename,
     segmentOnlyMode,
     segments,
     addAtCurrentTime,

@@ -55,15 +55,26 @@
               {{ overlayMetaSub }}
             </p>
           </div>
-          <button
-            type="button"
-            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/75 transition-colors hover:bg-white/20 hover:text-white"
-            aria-label="关闭播放器"
-            title="关闭 (Esc)"
-            @click="store.closePlayerOverlay()"
-          >
-            <Icon :name="I.CLOSE" class="text-base" />
-          </button>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              class="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-white/75 transition-colors hover:bg-white/20 hover:text-white"
+              aria-label="在新标签页使用 MASTER 播放"
+              title="在新标签页使用 MASTER 播放"
+              @click="openInNewTab"
+            >
+              <Icon :name="I.EXTERNAL_LINK" class="text-sm" />
+            </button>
+            <button
+              type="button"
+              class="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-white/75 transition-colors hover:bg-white/20 hover:text-white"
+              aria-label="关闭播放器"
+              title="关闭 (Esc)"
+              @click="store.closePlayerOverlay()"
+            >
+              <Icon :name="I.CLOSE" class="text-base" />
+            </button>
+          </div>
         </div>
 
         <div
@@ -94,6 +105,7 @@ import { I, Icon } from '@/icons'
 import { usePreferences } from '@/pages/video/data/usePreferences'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { markerStore } from '@/utils/cache/markerStore'
+import { goToPlayer } from '@/utils/route'
 import '@/pages/video/styles/cinemaStage.css'
 
 const VideoPage = defineAsyncComponent(() => import('@/pages/video/index.vue'))
@@ -147,6 +159,14 @@ const overlayMetaSub = computed(() => {
     parts.push(meta.actors.slice(0, 3).map(actor => actor.name).join(' / '))
   return parts.join(' · ')
 })
+
+function openInNewTab() {
+  const pickCode = store.playerOverlayPickCode
+  if (!pickCode)
+    return
+  void goToPlayer({ pickCode }, true)
+  store.closePlayerOverlay()
+}
 
 function restoreBodyOverflow() {
   if (previousBodyOverflow === null)

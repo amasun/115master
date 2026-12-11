@@ -1,5 +1,5 @@
 import type { PlayerContext } from './usePlayerProvide'
-import { useDebounceFn, useEventListener, useThrottleFn } from '@vueuse/core'
+import { useEventListener, useThrottleFn } from '@vueuse/core'
 import { computed, onUnmounted, shallowRef, watch } from 'vue'
 
 /** 延迟隐藏控制栏时间 */
@@ -27,8 +27,10 @@ export function useControls(ctx: PlayerContext) {
   /** 是否禁止鼠标离开控制栏 */
   const disabledHideOnMouseLeave = shallowRef(false)
 
-  /** 控制栏区域 hover 状态 */
-  const isHovering = shallowRef(false)
+  /** 控制栏区域 hover 状态（按组件实例隔离，避免多处检测互相覆盖） */
+  const hoverSources = shallowRef<Set<symbol>>(new Set())
+  const manualHovering = shallowRef(false)
+  const isHovering = computed(() => manualHovering.value || hoverSources.value.size > 0)
 
   /** 是否禁止自动隐藏控制栏（hover 优先，其次是拖拽和弹窗） */
   const disabledAutoHide = computed(
@@ -40,6 +42,9 @@ export function useControls(ctx: PlayerContext) {
 
   /** 隐藏控制栏计时器 */
   let hideControlsTimer: number | null = null
+
+  /** 鼠标离开延迟隐藏计时器 */
+  let leaveHideTimer: number | null = null
 
   /** 控制栏离开隐藏锁定计时器 */
   let hideControlsLeaveLockTimer: number | null = null
@@ -72,6 +77,14 @@ export function useControls(ctx: PlayerContext) {
     if (hideControlsTimer) {
       clearTimeout(hideControlsTimer)
       hideControlsTimer = null
+    }
+  }
+
+  /** 清除鼠标离开隐藏计时器 */
+  const stopLeaveHideTimer = () => {
+    if (leaveHideTimer) {
+      clearTimeout(leaveHideTimer)
+      leaveHideTimer = null
     }
   }
 
@@ -130,21 +143,45 @@ export function useControls(ctx: PlayerContext) {
     }, timeout)
   }
 
-  /** 鼠标移动 */
-  const handleRootMouseMove = useThrottleFn(() => {
+  /** 显示控制栏并刷新自动隐藏计时器 */
+  const revealOnActivity = () => {
+    stopLeaveHideTimer()
     show()
     startAutoHideTimer()
-  }, ROOT_MOUSE_MOVE_THROTTLE_TIME)
+  }
+
+  /** 鼠标移动节流刷新 */
+  const throttledRevealOnActivity = useThrottleFn(
+    revealOnActivity,
+    ROOT_MOUSE_MOVE_THROTTLE_TIME,
+  )
+
+  /** 鼠标进入或移动：控制栏隐藏时立即显示，避免被节流吞掉 */
+  const handleRootPointerActive = () => {
+    if (!visible.value) {
+      revealOnActivity()
+      return
+    }
+    stopLeaveHideTimer()
+    throttledRevealOnActivity()
+  }
 
   /** 鼠标离开 */
-  const handleRootMouseLeave = useDebounceFn(() => {
+  const handleRootMouseLeave = () => {
     if (disabledHideOnMouseLeave.value || disabledAutoHide.value) {
       return
     }
 
-    stopAutoHideTimer()
-    hide()
-  }, ROOT_MOUSE_LEAVE_DEBOUNCE_TIME)
+    stopLeaveHideTimer()
+    leaveHideTimer = window.setTimeout(() => {
+      leaveHideTimer = null
+      if (disabledHideOnMouseLeave.value || disabledAutoHide.value) {
+        return
+      }
+      stopAutoHideTimer()
+      hide()
+    }, ROOT_MOUSE_LEAVE_DEBOUNCE_TIME)
+  }
 
   // 监听控制栏高度
   watch([visible, controlsMainHeight], () => {
@@ -160,17 +197,44 @@ export function useControls(ctx: PlayerContext) {
     }
   })
 
-  // 监听
-  useEventListener(ctx.refs.rootRef, 'mousemove', handleRootMouseMove)
+  // 监听鼠标进入与移动事件
+  useEventListener(ctx.refs.rootRef, 'mouseenter', handleRootPointerActive)
+  useEventListener(ctx.refs.rootRef, 'pointerenter', handleRootPointerActive)
+  useEventListener(ctx.refs.rootRef, 'mousemove', handleRootPointerActive)
+  useEventListener(ctx.refs.rootRef, 'pointermove', handleRootPointerActive)
   useEventListener(ctx.refs.rootRef, 'mouseleave', handleRootMouseLeave)
 
   onUnmounted(() => {
     stopAutoHideTimer()
+    stopLeaveHideTimer()
+    if (hideControlsLeaveLockTimer) {
+      clearTimeout(hideControlsLeaveLockTimer)
+      hideControlsLeaveLockTimer = null
+    }
   })
+
+  /** 标记指定区域进入 hover */
+  const enterHover = (token: symbol) => {
+    if (hoverSources.value.has(token))
+      return
+    const next = new Set(hoverSources.value)
+    next.add(token)
+    hoverSources.value = next
+    stopLeaveHideTimer()
+  }
+
+  /** 标记指定区域离开 hover */
+  const leaveHover = (token: symbol) => {
+    if (!hoverSources.value.has(token))
+      return
+    const next = new Set(hoverSources.value)
+    next.delete(token)
+    hoverSources.value = next
+  }
 
   /** 设置 hover 状态 */
   const setHovering = (hovering: boolean) => {
-    isHovering.value = hovering
+    manualHovering.value = hovering
   }
 
   /** 设置拖拽状态 */
@@ -192,6 +256,10 @@ export function useControls(ctx: PlayerContext) {
     isDragging,
     isMaskVisible,
     hasOpenPopup,
+    show,
+    hide,
+    enterHover,
+    leaveHover,
     setHovering,
     setDragging,
     setHasOpenPopup,
