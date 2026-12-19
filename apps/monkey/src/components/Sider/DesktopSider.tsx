@@ -5,7 +5,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@/components'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
-import SiderMcpStatusBadge from './SiderMcpStatusBadge'
 import SiderMenuButton from './SiderMenuButton'
 import SiderVersionBadge from './SiderVersionBadge'
 
@@ -70,10 +69,7 @@ const DesktopSider = defineComponent({
             <span>新建栏目 / 片单</span>
           </Button>
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5">
-              <SiderMenuButton />
-              <SiderMcpStatusBadge />
-            </div>
+            <SiderMenuButton />
             <SiderVersionBadge />
           </div>
         </div>

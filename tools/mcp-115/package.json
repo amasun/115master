@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node server.mjs",
     "login": "node login.mjs",
+    "import-backup": "node import-backup.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

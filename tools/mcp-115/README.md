@@ -6,9 +6,10 @@
 
 | 文件                    | 作用                                                                                                                         |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `server.mjs`            | MCP 服务器（`stdio`），提供只读检索、刮削索引查询、独立扫码登录与安全写操作工具；同时在 `127.0.0.1:26315` 提供本地 HTTP 桥 |
-| `login.mjs`             | **独立终端扫码登录 CLI**（免开浏览器，支持 `--app tv / alipaymini / wechatmini` 等独立槽位，多机同时在线互不踢线）         |
-| `qr-login.mjs`          | 115 扫码登录协议与零依赖终端二维码渲染核心模块                                                                               |
+| `server.mjs`            | MCP 服务器（`stdio`），提供只读检索、刮削索引查询、独立扫码登录与安全写操作工具                             |
+| `login.mjs`             | **独立终端扫码登录 CLI**（免开浏览器，支持 `--app wechatmini / alipaymini / tv` 等独立槽位，多机互不踢线）    |
+| `import-backup.mjs`     | **离线索引导入 CLI**：直接从 `115master` 导出的 `.115bak` 备份包提取生成 `~/.115-mcp/library-index.json`      |
+| `qr-login.mjs`          | 115 扫码登录协议与零依赖终端二维码渲染核心模块                                                               |
 | `helpers.mjs`           | 参数校验、安全护栏与刮削索引查询引擎（演员别名扩展、多关键词 AND 搜索）                                                    |
 | `cookie-bridge.user.js` | **独立油猴脚本**（未安装 `115master` 主插件时使用）：读取 115 登录 Cookie 并推送到本地桥，支持浏览器代理                   |
 | `skill/SKILL.md`        | **配套 Agent Skill**：沉淀多机 Cookie、115 实盘 API 避坑、写操作护栏及视频探测/替换闭环（随包分发）                          |
@@ -41,9 +42,9 @@ pnpm install
 - 如使用 **DSH**：可直接将 `dsh-bundle/` 作为本地 bundle 安装到 DSH profile（`Plugins > Add plugin`）。
 - 如需让 AI 掌握 115 实战避坑与安全规范：将 [`./skill/SKILL.md`](./skill/SKILL.md) 复制或软链到目标 Agent 的全局 `skills/mcp-115/` 目录。
 
-### 第 3 步：获取 Cookie（推荐独立扫码，多机互不踢线）
+### 第 3 步：获取 Cookie 与同步刮削索引（免开浏览器、多机不互踢）
 
-- **方式 A（推荐，免开浏览器、多机不互踢）**：
+- **方式 A（推荐，独立扫码，多机不互踢）**：
   在每台机器本机终端执行扫码命令，分配**不同的 115 客户端槽位**即可长期同时在线，完全不影响日常浏览器的 `web` (`A1`) 会话：
   ```sh
   # Mac 端：绑定 alipaymini 槽位
@@ -52,14 +53,16 @@ pnpm install
   # 远端 4090 端：绑定 wechatmini 槽位（若不用 iOS App 也可用 tv）
   node tools/mcp-115/login.mjs --app wechatmini
   ```
-  也可直接让 AI 调用 MCP 工具 `start_qr_login` + `poll_qr_login` 完成扫码登录。桌面环境会自动弹出二维码图片窗口并记住本机上次绑定的槽位，后续续期无需重新指定参数；其他可用槽位：`wechatmini`、`harmony`、`ipad`、`qandroid` 等（执行 `--list-apps` 查看完整列表）。
+  也可直接让 AI 调用 MCP 工具 `start_qr_login` + `poll_qr_login` 完成扫码登录。桌面环境会自动弹出二维码图片窗口并记住本机上次绑定的槽位，后续续期无需重新指定参数；其他可用槽位：`harmony`、`ipad`、`qandroid` 等（执行 `--list-apps` 查看完整列表）。
 
-- **方式 B（已安装 `115master` 主插件，需同步刮削索引时）**：
-  1. 在 115 页面（U1 / U2）或影视库打开「**偏好设置**」→ 找到「**本地 MCP 桥接**」卡片；
-  2. 打开「**启用本地 MCP 桥接**」，点击「**立即同步 Cookie 与索引**」；
-  3. 会把演员合并/曾用名/番号索引同步给本机 `mcp-115`（若仅需同步索引，可在同步完后关闭网页）。
+- **方式 B（离线导入刮削索引 `library-index.json`，推荐）**：
+  从 `115master` 偏好设置导出 `.115bak` 备份包后，直接在本机或传到 4090 执行：
+  ```sh
+  node tools/mcp-115/import-backup.mjs ~/Downloads/xxx.115bak
+  ```
+  即可离线提取作品、演员曾用名/合并别名、收藏演员、男女演员性别与打点统计并写入 `~/.115-mcp/library-index.json`（不含 Cookie，可跨机复制）。
 
-- **方式 C（独立主机 / 未装主插件，浏览器桥接）**：
+- **方式 C（独立浏览器代理脚本，备用）**：
   1. 在目标机器浏览器安装本目录内的 [`./cookie-bridge.user.js`](./cookie-bridge.user.js)（v0.5.0，支持写操作 `POST` 代理）；
   2. 登录并打开任意 `115.com` 页面，脚本会自动将 Cookie 推送至本机 `~/.115-mcp/config.json`。
 

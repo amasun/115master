@@ -23,7 +23,7 @@
 - [第 9 章：多源元数据刮削与抗风控体系](/?id=ch9)
 - [第 10 章：115 原生页面增强（U1 旧版 & U2 新版）](/?id=ch10)
 - [第 11 章：跨设备数据同步与偏好设置中心](/?id=ch11)
-- [本地 MCP 桥接与 AI 网盘整理指南](/?id=mcp)
+- [独立 115 MCP 与 AI 网盘整理指南](/?id=mcp)
 - [第 12 章：常见问题与排障（FAQ）](/?id=ch12)
 - [附录：快捷键速查表](/?id=shortcuts)
 
@@ -269,13 +269,13 @@
 - **目录跳转版本切换**：可设置「打开所在目录」默认跳转 **新版 115** 或 **旧版 115**。
 - **外观与布局**：支持深色/浅色/跟随系统主题、海报宽高比（横版/竖版）、网格密度与每页数量设置。
 - **界面语言（i18n）与刮削元数据语言**：支持 **简体中文**、**繁體中文**、**English** 与 **日本語**，默认「跟随系统」自动匹配浏览器语言，也可在偏好设置 →「显示与列表 → 界面语言」随时切换并即时生效；刮削元数据语言与界面语言为同一选项（TMDB 院线与 `JavLibrary`/`MissAV`/`JavBus`/`AVEntertainments` 随界面语言切换，仅影响新刮削与手动重新刮削，不会使已有缓存失效）。
-- **本地 MCP 桥接（与本机 `mcp-115` 联动）**：在 U1 / U2 / 影视库任一界面打开偏好设置，在「本地 MCP 桥接」卡片中开启开关（默认端口 `26315`）后，无需额外安装独立 Cookie 脚本即可自动向本机 `mcp-115` 同步登录态并同步影视库刮削索引（含演员合并与曾用名），支持随时点击「检测连接」与「立即同步 Cookie 与索引」。
+- **跨设备缓存备份（`.115bak`）与独立 MCP 联动**：导出的 `.115bak` 归档可直接用于其他设备合并恢复，也可通过 `node tools/mcp-115/import-backup.mjs <backup.115bak>` 离线生成 `library-index.json` 给本机 `mcp-115` 使用，彻底脱离浏览器运行、不与网页端互踢。
 
 ---
 
-## 第 12 章：本地 MCP 桥接与 AI 网盘整理指南 :id=mcp
+## 第 12 章：独立 115 MCP 与 AI 网盘整理指南 :id=mcp
 
-`115master` 配套提供独立的本地 MCP 服务端 [`tools/mcp-115`](https://github.com/amasun/115master/tree/v2/tools/mcp-115)，让任意支持 MCP 的 AI 客户端（Claude Desktop、Cursor、Antigravity、Codex、DSH 等）既能直接操作 115 原生文件树，也能结合主插件的**刮削元数据（番号/演员/曾用名/题材）**对网盘进行语义级批量整理。
+`115master` 配套提供独立的本地 MCP 服务端 [`tools/mcp-115`](https://github.com/amasun/115master/tree/v2/tools/mcp-115)（脱离浏览器独立运行），让任意支持 MCP 的 AI 客户端（Claude Desktop、Cursor、Antigravity、Codex、DSH 等）既能直接操作 115 原生文件树，也能结合从 `.115bak` 导出的**刮削元数据（番号/演员/曾用名/性别/收藏/打点/题材）**对网盘进行语义级批量整理。
 
 ### 1. 准备本地 MCP 服务
 
@@ -303,15 +303,23 @@ pnpm install
 
 > 若使用 DSH，也可直接将 `tools/mcp-115/dsh-bundle/` 作为本地 bundle 安装。建议同时将配套经验文档 `tools/mcp-115/skill/SKILL.md` 复制到客户端的全局 Skills 目录。
 
-### 3. 开启桥接并同步 Cookie 与刮削索引
+### 3. 独立扫码登录与导入刮削索引（免开浏览器、多机不互踢）
 
-- **方式 A（日常主机推荐：直接用 115master 内置开关）**：
-  1. 在 115 原生页面（U1 / U2）或影视库（U3）打开「**偏好设置**」，找到「**本地 MCP 桥接**」卡片；
-  2. 打开「**启用本地 MCP 桥接**」（端口默认 `26315`），点击「**立即同步 Cookie 与索引**」；
-  3. 看到状态变为「**已连接**」且显示同步作品数后即可关闭设置，后续影视库变更会自动防抖同步。
-- **方式 B（纯独立环境 / 未装主插件的机器）**：
-  - 在目标机器浏览器安装 `tools/mcp-115/cookie-bridge.user.js` 并打开一次已登录的 `115.com`，即可自动写入本机 `~/.115-mcp/config.json`。
-  - **注意**：每台机器请在本地浏览器各自生成 Cookie，不要跨机器直接复制 Cookie 文件，以免因出口/UA 不一致触发 115 风控掉线。
+- **第 1 步（独立槽位扫码登录）**：
+  在每台机器分配不同的 115 客户端槽位（与日常浏览器 `web` 彻底隔离，同时在线不互踢），或在 AI 对话中直接让 AI 调用 `start_qr_login` + `poll_qr_login` 自动弹码：
+  ```bash
+  # Mac 端：绑定 alipaymini 槽位
+  node tools/mcp-115/login.mjs --app alipaymini
+
+  # 远端 4090 端：绑定 wechatmini 槽位
+  node tools/mcp-115/login.mjs --app wechatmini
+  ```
+- **第 2 步（离线导入刮削索引，可选）**：
+  从 `115master` 偏好设置导出 `.115bak` 备份包后，执行以下命令即可离线生成 `~/.115-mcp/library-index.json`（含演员别名、性别、收藏与打点统计，不含 Cookie）：
+  ```bash
+  node tools/mcp-115/import-backup.mjs ~/Downloads/xxx.115bak
+  ```
+  - **注意**：每台机器请在本机各自扫码生成 `config.json`，不要跨机器直接复制 Cookie 文件，以免因出口/UA 不一致触发 115 风控掉线。
 
 ### 4. 常见对话整理示例
 
