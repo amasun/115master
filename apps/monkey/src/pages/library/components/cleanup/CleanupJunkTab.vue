@@ -417,6 +417,18 @@
             打开检查
           </Button>
           <Button
+            v-if="item.isFolder && item.fid && item.fid !== '0'"
+            size="xs"
+            variant="ghost"
+            class="rounded-full"
+            :class="store.folderRules[item.fid] ? 'text-primary' : 'text-[#A1A1AA] hover:text-[#F4F4F5]'"
+            title="配置该目录的 115 备注规则（白名单 / 忽略索引 / 去重保护区等）"
+            @click="store.openFolderRuleDialog(item.fid, item.name)"
+          >
+            <Icon :name="I.SETTINGS" class="text-xs" />
+            <span>目录规则</span>
+          </Button>
+          <Button
             size="xs"
             variant="ghost"
             class="max-w-52 rounded-full sm:max-w-64"

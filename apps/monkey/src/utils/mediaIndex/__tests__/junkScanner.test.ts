@@ -788,5 +788,64 @@ describe('junkScanner', () => {
       expect(archiveJunk.size).toBe(10500)
       expect(archiveJunk.reason).toContain('含 2 个压缩包')
     })
+
+    it('requests newest-first (o: user_ptime, asc: 0) and completes nested junk subtree with streaming onBatch even under small maxFolders', async () => {
+      const batches: string[][] = []
+      const getFilesWithFallback = vi.fn().mockImplementation(async ({ cid }: { cid: string }) => {
+        if (cid === '0') {
+          return {
+            state: true,
+            count: 3,
+            data: [
+              { fc: 0, cid: 'dir-first', n: '第一个目录', tu: 300 },
+              { fc: 0, cid: 'dir-second', n: '第二个目录', tu: 200 },
+              { fc: 0, cid: 'dir-third', n: '第三个目录', tu: 100 },
+            ],
+          }
+        }
+        if (cid === 'dir-first') {
+          return {
+            state: true,
+            count: 2,
+            data: [
+              { fc: 1, fid: 'f1', cid: 'dir-first', n: 'promo.jpg', s: 100 },
+              { fc: 0, cid: 'dir-first-sub', n: '宣傳文件', tu: 301 },
+            ],
+          }
+        }
+        if (cid === 'dir-first-sub') {
+          return {
+            state: true,
+            count: 1,
+            data: [
+              { fc: 1, fid: 'f2', cid: 'dir-first-sub', n: 'ad.html', s: 50 },
+            ],
+          }
+        }
+        return { state: true, count: 0, data: [] }
+      })
+
+      const driveApi = {
+        getFilesWithFallback,
+        searchFiles: vi.fn(),
+      } as unknown as JunkScannerDriveApi
+
+      const results = await scanDriveFolders({
+        rootCids: ['0'],
+        includeEmptyFolders: false,
+        includeJunkFolders: true,
+        maxFolders: 3,
+        pageDelayMs: 0,
+        driveApi,
+        onBatch: items => batches.push(items.map(i => i.fid)),
+      })
+
+      expect(getFilesWithFallback.mock.calls[0]?.[0]).toMatchObject({
+        o: 'user_ptime',
+        asc: 0,
+      })
+      expect(results.map(i => i.fid)).toEqual(['dir-first'])
+      expect(batches).toEqual([['dir-first']])
+    })
   })
 })

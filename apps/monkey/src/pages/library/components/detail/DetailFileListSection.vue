@@ -720,26 +720,36 @@ const fileMenuGroups = computed(() => {
           },
         },
         ...(target.cid && target.cid !== '0'
-          ? [{
-              id: 'toggle-non-junk-folder',
-              label: store.isDirectNonJunkFolder(target.cid) ? '取消所在目录非垃圾标记' : '将所在目录标为非垃圾',
-              leading: actionIcon(I.FOLDER_OPEN),
-              onSelect: () => {
-                if (store.isDirectNonJunkFolder(target.cid)) {
-                  store.unmarkFoldersAsNonJunk([target.cid])
-                  toast.success('已取消所在目录的非垃圾标记')
-                }
-                else {
-                  const info = folderPaths.getInfo(target.cid)
-                  store.markFoldersAsNonJunk([{
-                    cid: target.cid,
-                    name: info?.name,
-                    path: info?.fullPath,
-                  }])
-                  toast.success('已将所在目录标为非垃圾，目录下所有视频后续不再列为垃圾')
-                }
+          ? [
+              {
+                id: 'toggle-non-junk-folder',
+                label: store.isDirectNonJunkFolder(target.cid) ? '取消所在目录非垃圾标记' : '将所在目录标为非垃圾',
+                leading: actionIcon(I.FOLDER_OPEN),
+                onSelect: () => {
+                  if (store.isDirectNonJunkFolder(target.cid)) {
+                    store.unmarkFoldersAsNonJunk([target.cid])
+                    toast.success('已取消所在目录的非垃圾标记')
+                  }
+                  else {
+                    const info = folderPaths.getInfo(target.cid)
+                    store.markFoldersAsNonJunk([{
+                      cid: target.cid,
+                      name: info?.name,
+                      path: info?.fullPath,
+                    }])
+                    toast.success('已将所在目录标为非垃圾，目录下所有视频后续不再列为垃圾')
+                  }
+                },
               },
-            }]
+              {
+                id: 'edit-folder-rule',
+                label: store.folderRules[target.cid] ? '编辑所在目录规则（115 备注）' : '配置所在目录规则（115 备注）',
+                leading: actionIcon(I.SETTINGS),
+                onSelect: () => {
+                  store.openFolderRuleDialog(target.cid, folderPaths.getInfo(target.cid)?.name)
+                },
+              },
+            ]
           : []),
       ]
     : []

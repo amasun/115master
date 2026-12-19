@@ -53,10 +53,10 @@
         <button
           type="button"
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all"
-          :class="!activeFolderCid
+          :class="activeFolderCids.size === 0
             ? 'border-primary/50 bg-primary/15 text-primary font-medium'
             : 'border-white/10 bg-white/[0.04] text-[#D4D4D8] hover:border-white/20 hover:bg-white/[0.08]'"
-          @click="activeFolderCid = null"
+          @click="clearFolderSelection"
         >
           <span>全部目录</span>
           <span class="text-[11px] tabular-nums opacity-75">{{ entries.length }}</span>
@@ -68,18 +68,19 @@
           type="button"
           data-actor-folder-dropzone
           :data-cid="dir.cid"
-          :title="`${folderPaths.getTooltip(dir.cid)}（点击筛选，或将作品拖放到此处移入该目录）`"
-          class="inline-flex max-w-64 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all"
+          :title="`${folderPaths.getTooltip(dir.cid)}（点击多选筛选，右键或点齿轮配置目录 115 备注规则，或拖放作品移入）`"
+          class="group/dir inline-flex max-w-64 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all"
           :class="[
             dragOverTargetCid === dir.cid
               ? 'border-primary bg-primary/20 text-primary ring-primary/35 scale-[1.03] ring-2'
               : draggingMediaKeys.length > 0
                 ? 'border-primary/40 hover:border-primary/70 border-dashed bg-white/[0.05] text-[#F4F4F5]'
-                : activeFolderCid === dir.cid
+                : activeFolderCids.has(dir.cid)
                   ? 'border-primary/50 bg-primary/15 text-primary font-medium'
                   : 'border-white/10 bg-white/[0.04] text-[#D4D4D8] hover:border-white/20 hover:bg-white/[0.08]',
           ]"
-          @click="activeFolderCid = activeFolderCid === dir.cid ? null : dir.cid"
+          @click="toggleFolderSelection(dir.cid)"
+          @contextmenu.prevent="dir.cid !== '0' && store.openFolderRuleDialog(dir.cid, folderPaths.getLabel(dir.cid))"
           @dragover.prevent="handleZoneDragOver(dir.cid)"
           @dragleave="handleZoneDragLeave(dir.cid)"
           @drop.prevent="handleDropToCid(dir.cid)"
@@ -88,6 +89,18 @@
           <span class="min-w-0 truncate">{{ folderPaths.getLabel(dir.cid) }}</span>
           <span class="py-0.2 shrink-0 rounded-full bg-black/30 px-1.5 text-[10px] tabular-nums opacity-85">
             {{ dir.count }}
+          </span>
+          <span
+            v-if="dir.cid !== '0'"
+            role="button"
+            tabindex="0"
+            title="配置该目录的 115 备注规则"
+            class="shrink-0 rounded-full p-0.5 transition-opacity"
+            :class="store.folderRules[dir.cid] ? 'text-primary opacity-100' : 'opacity-45 hover:opacity-100'"
+            @click.stop="store.openFolderRuleDialog(dir.cid, folderPaths.getLabel(dir.cid))"
+            @keydown.enter.stop="store.openFolderRuleDialog(dir.cid, folderPaths.getLabel(dir.cid))"
+          >
+            <Icon :name="I.SETTINGS" class="text-[11px]" />
           </span>
         </button>
       </div>
@@ -100,11 +113,11 @@
     >
       <Empty description="当前目录下暂无该演员作品" size="md" />
       <Button
-        v-if="activeFolderCid"
+        v-if="activeFolderCids.size > 0"
         size="xs"
         variant="soft"
         class="rounded-full"
-        @click="activeFolderCid = null"
+        @click="clearFolderSelection"
       >
         查看全部目录作品
       </Button>
@@ -289,8 +302,21 @@ const fileActions = useLibraryFileActions()
 const nativeFolderTarget = useUserSetting('nativeFolderTarget')
 
 const entries = computed(() => store.filteredEntries)
-const activeFolderCid = shallowRef<string | null>(null)
+const activeFolderCids = ref<Set<string>>(new Set())
 const selectedMediaKeys = ref<Set<string>>(new Set())
+
+function clearFolderSelection() {
+  activeFolderCids.value = new Set()
+}
+
+function toggleFolderSelection(cid: string) {
+  const next = new Set(activeFolderCids.value)
+  if (next.has(cid))
+    next.delete(cid)
+  else
+    next.add(cid)
+  activeFolderCids.value = next
+}
 
 const draggingMediaKeys = shallowRef<string[]>([])
 const dragOverTargetCid = shallowRef<string | null>(null)
@@ -327,8 +353,19 @@ watch(
     if (cids.size > 0)
       folderPaths.prefetch(cids)
 
-    if (activeFolderCid.value && !list.some(entry => getEntryDistinctCids(entry).includes(activeFolderCid.value!))) {
-      activeFolderCid.value = null
+    if (activeFolderCids.value.size > 0) {
+      const availableCids = new Set<string>()
+      for (const entry of list) {
+        for (const cid of getEntryDistinctCids(entry))
+          availableCids.add(cid)
+      }
+      const next = new Set<string>()
+      for (const cid of activeFolderCids.value) {
+        if (availableCids.has(cid))
+          next.add(cid)
+      }
+      if (next.size !== activeFolderCids.value.size)
+        activeFolderCids.value = next
     }
   },
   { immediate: true },
@@ -337,7 +374,7 @@ watch(
 watch(
   () => store.filter.actor,
   () => {
-    activeFolderCid.value = null
+    clearFolderSelection()
     selectedMediaKeys.value = new Set()
     handleDragEnd()
   },
@@ -360,10 +397,10 @@ const directorySummaries = computed(() => {
 })
 
 const visibleEntries = computed(() => {
-  const targetCid = activeFolderCid.value
-  if (!targetCid)
+  const selectedCids = activeFolderCids.value
+  if (selectedCids.size === 0)
     return entries.value
-  return entries.value.filter(entry => getEntryDistinctCids(entry).includes(targetCid))
+  return entries.value.filter(entry => getEntryDistinctCids(entry).some(cid => selectedCids.has(cid)))
 })
 
 const selectedEntries = computed(() =>

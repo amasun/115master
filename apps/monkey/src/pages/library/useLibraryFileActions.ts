@@ -810,6 +810,7 @@ export function useLibraryFileActions() {
       onOpenDetail?: () => void
       onChangeCover?: () => void
       onMove?: () => void
+      onDelete?: () => void
       hooks?: LibraryFileActionHooks
     },
   ): ActionMenuGroup[] {
@@ -934,6 +935,10 @@ export function useLibraryFileActions() {
         leading: actionIcon(I.DELETE),
         tone: 'destructive',
         onSelect: () => {
+          if (options?.onDelete) {
+            options.onDelete()
+            return
+          }
           const file = getFile()
           if (file)
             void deleteFile(file, options?.hooks)

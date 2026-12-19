@@ -284,6 +284,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     createEmptyNonJunkWhitelist(),
   )
   const nonJunkDialogOpen = shallowRef(false)
+  const folderRuleDialogTarget = ref<{ cid: string, name?: string } | null>(null)
   const nonJunkWhitelist = computed(() => sanitizeNonJunkWhitelist(rawNonJunkWhitelist.value))
   const nonJunkFiles = computed(() =>
     Object.values(nonJunkWhitelist.value.files).sort((a, b) => b.addedAt - a.addedAt),
@@ -1453,6 +1454,17 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     nonJunkDialogOpen.value = false
   }
 
+  function openFolderRuleDialog(cid: string, name?: string) {
+    const trimmed = cid.trim()
+    if (!trimmed || trimmed === '0')
+      return
+    folderRuleDialogTarget.value = { cid: trimmed, ...(name ? { name } : {}) }
+  }
+
+  function closeFolderRuleDialog() {
+    folderRuleDialogTarget.value = null
+  }
+
   function createPlaylist(input: {
     name: string
     description?: string
@@ -1996,6 +2008,9 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     pickNonJunkFolders,
     openNonJunkWhitelistDialog,
     closeNonJunkWhitelistDialog,
+    folderRuleDialogTarget,
+    openFolderRuleDialog,
+    closeFolderRuleDialog,
     folderLabels,
     folderRules,
     syncFolderLabels: async () => {

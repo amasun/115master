@@ -39,6 +39,7 @@
     <AddToPlaylistDialog />
     <PlaylistFormDialog />
     <NonJunkWhitelistDialog />
+    <FolderRuleDialog />
     <LibraryVideoOverlay />
   </div>
 </template>
@@ -54,6 +55,7 @@ import { setThemeOverride } from '@/utils/theme'
 import ActorFilterBar from './components/ActorFilterBar.vue'
 import AddToPlaylistDialog from './components/AddToPlaylistDialog.vue'
 import FilterBar from './components/FilterBar.vue'
+import FolderRuleDialog from './components/FolderRuleDialog.vue'
 import LibraryHeader from './components/LibraryHeader.vue'
 import LibrarySider from './components/LibrarySider.vue'
 import LibraryTagRail from './components/LibraryTagRail.vue'

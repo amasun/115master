@@ -612,6 +612,15 @@ const baseCardMenuGroups = fileActions.buildFileMenuGroups(
       if (activeMenuEntry.value)
         void fileActions.moveEntries([activeMenuEntry.value])
     },
+    onDelete: () => {
+      const entry = activeMenuEntry.value
+      if (!entry || entry.files.length === 0)
+        return
+      if (entry.files.length > 1)
+        void fileActions.deleteFilesBatch(entry.files)
+      else
+        void fileActions.deleteFile(entry.files[0])
+    },
   },
 )
 
@@ -747,9 +756,18 @@ const cardMenuGroups = computed<ActionMenuGroup[]>(() => {
               : []),
           ])
     : []
+  const mappedRest = entry && entry.files.length > 1
+    ? rest.map(group =>
+        group.map(item =>
+          item.id === 'delete'
+            ? { ...item, label: `删除全部视频 (${entry.files.length})` }
+            : item,
+        ),
+      )
+    : rest
   return first
-    ? [[...first, ...playlistItems, noteItem, ...nonJunkItems], ...rest]
-    : [[...playlistItems, noteItem, ...nonJunkItems], ...rest]
+    ? [[...first, ...playlistItems, noteItem, ...nonJunkItems], ...mappedRest]
+    : [[...playlistItems, noteItem, ...nonJunkItems], ...mappedRest]
 })
 
 function openCardContextMenu(event: MouseEvent, entry: LibraryEntry) {

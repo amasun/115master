@@ -249,11 +249,23 @@
                   size="xs"
                   variant="ghost"
                   class="max-w-44 rounded-full sm:max-w-56"
-                  :title="folderPaths.getTooltip(candidate.cid)"
+                  :title="`${folderPaths.getTooltip(candidate.cid)}（右键可配置目录 115 备注规则）`"
                   @click="openNativeFolder(candidate.cid)"
+                  @contextmenu.prevent="candidate.cid && store.openFolderRuleDialog(candidate.cid, folderPaths.getLabel(candidate.cid))"
                 >
                   <Icon :name="I.FOLDER_OPEN" class="shrink-0 text-xs" />
                   <span class="min-w-0 truncate">{{ folderPaths.getLabel(candidate.cid) }}</span>
+                </Button>
+                <Button
+                  v-if="candidate.cid && candidate.cid !== '0'"
+                  size="xs"
+                  variant="ghost"
+                  shape="circle"
+                  title="配置所在目录的 115 备注规则"
+                  :class="store.folderRules[candidate.cid] ? 'text-primary' : 'text-[#71717A] hover:text-[#F4F4F5]'"
+                  @click="store.openFolderRuleDialog(candidate.cid, folderPaths.getLabel(candidate.cid))"
+                >
+                  <Icon :name="I.SETTINGS" class="text-xs" />
                 </Button>
               </div>
             </div>
