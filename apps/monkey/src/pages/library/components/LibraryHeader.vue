@@ -56,7 +56,9 @@
       <!-- 库内即时搜索 -->
       <label
         v-if="!isCleanup"
+        ref="searchBoxRef"
         class="relative flex h-9 w-40 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181B]/90 px-3 backdrop-blur-md transition-[width,colors] focus-within:w-64 focus-within:border-[#B6F508]/50 sm:w-56 sm:focus-within:w-80"
+        @transitionend="updateDropdownPosition"
       >
         <Icon :name="I.SEARCH" class="shrink-0 text-base text-[#71717A]" />
         <input
@@ -80,93 +82,96 @@
         >
           <Icon :name="I.CLOSE" class="text-sm" />
         </button>
-        <!-- 多演员合作搜索：条件标签 + 演员联想 + 历史搜索候选 -->
-        <div
-          v-if="searchFocused && !isCleanup && (historySuggestions.length > 0 || actorSuggestions.length > 0 || keywordChips.length >= 2)"
-          class="absolute top-full left-0 z-30 mt-1.5 flex w-72 flex-col gap-2 rounded-xl border border-white/[0.08] bg-[#18181B]/95 p-2.5 shadow-xl backdrop-blur-md"
-          @mousedown.prevent
-        >
-          <div v-if="actorSuggestions.length > 0" class="flex flex-col gap-1">
-            <span class="text-[10px] text-[#71717A]">{{ t('header.actorSuggestions') }}</span>
-            <button
-              v-for="item in actorSuggestions"
-              :key="item.key"
-              type="button"
-              class="flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs text-[#E4E4E7] transition-colors hover:bg-white/[0.08]"
-              @click="applyActorSuggestion(item.name)"
-            >
-              <span class="truncate">{{ item.name }}</span>
-              <span class="shrink-0 text-[10px] text-[#71717A] tabular-nums">{{ t('common.worksCount', { n: item.count }) }}</span>
-            </button>
-          </div>
-          <div v-if="keywordChips.length >= 2" class="flex flex-col gap-1.5">
-            <span class="text-[10px] text-[#71717A]">
-              {{ t('header.searchChipsLabel', { collab: collabActorNames.length >= 2 ? t('header.collabCount', { n: store.filteredEntries.length }) : '' }) }}
-            </span>
-            <div class="flex flex-wrap gap-1.5">
-              <span
-                v-for="chip in keywordChips"
-                :key="`${chip.index}-${chip.token}`"
-                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
-                :class="chip.actorName ? 'bg-[#B6F508]/15 text-[#B6F508]' : 'bg-white/[0.08] text-[#D4D4D8]'"
-                :title="chip.actorName || chip.token"
+        <!-- 多演员合作搜索：条件标签 + 演员联想 + 历史搜索候选（Teleport 到 body 避免被 Header overflow-hidden 与局部层叠上下文遮挡） -->
+        <Teleport to="body">
+          <div
+            v-if="showSearchDropdown"
+            class="fixed z-[var(--ui-z-menu,10000)] flex w-72 flex-col gap-2 rounded-xl border border-white/[0.08] bg-[#18181B]/95 p-2.5 shadow-xl backdrop-blur-md"
+            :style="dropdownStyle"
+            @mousedown.prevent
+          >
+            <div v-if="actorSuggestions.length > 0" class="flex flex-col gap-1">
+              <span class="text-[10px] text-[#71717A]">{{ t('header.actorSuggestions') }}</span>
+              <button
+                v-for="item in actorSuggestions"
+                :key="item.key"
+                type="button"
+                class="flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs text-[#E4E4E7] transition-colors hover:bg-white/[0.08]"
+                @click="applyActorSuggestion(item.name)"
               >
-                {{ chip.actorName || chip.token }}
+                <span class="truncate">{{ item.name }}</span>
+                <span class="shrink-0 text-[10px] text-[#71717A] tabular-nums">{{ t('common.worksCount', { n: item.count }) }}</span>
+              </button>
+            </div>
+            <div v-if="keywordChips.length >= 2" class="flex flex-col gap-1.5">
+              <span class="text-[10px] text-[#71717A]">
+                {{ t('header.searchChipsLabel', { collab: collabActorNames.length >= 2 ? t('header.collabCount', { n: store.filteredEntries.length }) : '' }) }}
+              </span>
+              <div class="flex flex-wrap gap-1.5">
+                <span
+                  v-for="chip in keywordChips"
+                  :key="`${chip.index}-${chip.token}`"
+                  class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
+                  :class="chip.actorName ? 'bg-[#B6F508]/15 text-[#B6F508]' : 'bg-white/[0.08] text-[#D4D4D8]'"
+                  :title="chip.actorName || chip.token"
+                >
+                  {{ chip.actorName || chip.token }}
+                  <button
+                    type="button"
+                    class="text-current opacity-60 hover:opacity-100"
+                    :aria-label="t('common.remove', { name: chip.token })"
+                    @click="removeKeywordToken(chip.index)"
+                  >
+                    <Icon :name="I.CLOSE" class="text-[10px]" />
+                  </button>
+                </span>
+              </div>
+              <button
+                v-if="collabActorNames.length >= 2 && store.filteredEntries.length > 0"
+                type="button"
+                class="self-start rounded-lg bg-[#B6F508]/15 px-2 py-1 text-[11px] text-[#B6F508] transition-colors hover:bg-[#B6F508]/25"
+                @click="saveCollabPlaylist"
+              >
+                {{ t('header.saveCollabPlaylist') }}
+              </button>
+            </div>
+            <div v-if="historySuggestions.length > 0" class="flex flex-col gap-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] text-[#71717A]">{{ t('header.searchHistory') }}</span>
                 <button
                   type="button"
-                  class="text-current opacity-60 hover:opacity-100"
-                  :aria-label="t('common.remove', { name: chip.token })"
-                  @click="removeKeywordToken(chip.index)"
+                  class="text-[10px] text-[#71717A] transition-colors hover:text-[#E4E4E7]"
+                  @click="searchHistory.clear()"
                 >
-                  <Icon :name="I.CLOSE" class="text-[10px]" />
+                  {{ t('header.clearSearchHistory') }}
                 </button>
-              </span>
-            </div>
-            <button
-              v-if="collabActorNames.length >= 2 && store.filteredEntries.length > 0"
-              type="button"
-              class="self-start rounded-lg bg-[#B6F508]/15 px-2 py-1 text-[11px] text-[#B6F508] transition-colors hover:bg-[#B6F508]/25"
-              @click="saveCollabPlaylist"
-            >
-              {{ t('header.saveCollabPlaylist') }}
-            </button>
-          </div>
-          <div v-if="historySuggestions.length > 0" class="flex flex-col gap-1">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[10px] text-[#71717A]">{{ t('header.searchHistory') }}</span>
-              <button
-                type="button"
-                class="text-[10px] text-[#71717A] transition-colors hover:text-[#E4E4E7]"
-                @click="searchHistory.clear()"
+              </div>
+              <div
+                v-for="term in historySuggestions"
+                :key="term"
+                class="group flex items-center gap-1 rounded-lg transition-colors hover:bg-white/[0.08]"
               >
-                {{ t('header.clearSearchHistory') }}
-              </button>
-            </div>
-            <div
-              v-for="term in historySuggestions"
-              :key="term"
-              class="group flex items-center gap-1 rounded-lg transition-colors hover:bg-white/[0.08]"
-            >
-              <button
-                type="button"
-                class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left text-xs text-[#E4E4E7]"
-                :title="term"
-                @click="applySearchHistory(term)"
-              >
-                <Icon :name="I.HISTORY" class="shrink-0 text-xs text-[#71717A]" />
-                <span class="truncate">{{ term }}</span>
-              </button>
-              <button
-                type="button"
-                class="mr-1 shrink-0 rounded p-1 text-[#71717A] opacity-60 transition-opacity group-hover:opacity-100 hover:text-[#F4F4F5]"
-                :aria-label="t('common.remove', { name: term })"
-                @click.stop="searchHistory.remove(term)"
-              >
-                <Icon :name="I.CLOSE" class="text-[11px]" />
-              </button>
+                <button
+                  type="button"
+                  class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left text-xs text-[#E4E4E7]"
+                  :title="term"
+                  @click="applySearchHistory(term)"
+                >
+                  <Icon :name="I.HISTORY" class="shrink-0 text-xs text-[#71717A]" />
+                  <span class="truncate">{{ term }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="mr-1 shrink-0 rounded p-1 text-[#71717A] opacity-60 transition-opacity group-hover:opacity-100 hover:text-[#F4F4F5]"
+                  :aria-label="t('common.remove', { name: term })"
+                  @click.stop="searchHistory.remove(term)"
+                >
+                  <Icon :name="I.CLOSE" class="text-[11px]" />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </Teleport>
       </label>
 
       <!-- 超级搜索 -->
@@ -398,7 +403,8 @@
 <script setup lang="ts">
 import type { LibraryBreadcrumbItem } from './breadcrumb'
 import { Button, Header, HeaderEnd, HeaderStart, Tooltip } from '@115master/ui'
-import { computed, onBeforeUnmount, shallowRef } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
@@ -546,8 +552,10 @@ function clearAllFilters() {
   showWallFromFilter()
 }
 
+const searchBoxRef = ref<HTMLElement | null>(null)
 const searchFocused = shallowRef(false)
 const searchHistory = useLibrarySearchHistory()
+const dropdownPos = shallowRef({ top: 0, left: 0 })
 let recordHistoryTimer: ReturnType<typeof setTimeout> | null = null
 
 function clearRecordHistoryTimer() {
@@ -612,6 +620,48 @@ const actorSuggestions = computed(() => {
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
     .slice(0, 6)
 })
+
+const showSearchDropdown = computed(() =>
+  searchFocused.value
+  && !isCleanup.value
+  && (historySuggestions.value.length > 0 || actorSuggestions.value.length > 0 || keywordChips.value.length >= 2),
+)
+
+const dropdownStyle = computed(() => ({
+  top: `${dropdownPos.value.top}px`,
+  left: `${dropdownPos.value.left}px`,
+}))
+
+function updateDropdownPosition() {
+  const el = searchBoxRef.value
+  if (!el || typeof window === 'undefined')
+    return
+  const rect = el.getBoundingClientRect()
+  const dropdownWidth = 288
+  const maxLeft = Math.max(8, window.innerWidth - dropdownWidth - 8)
+  dropdownPos.value = {
+    top: Math.round(rect.bottom + 6),
+    left: Math.round(Math.max(8, Math.min(rect.left, maxLeft))),
+  }
+}
+
+watch(showSearchDropdown, (visible) => {
+  if (!visible)
+    return
+  updateDropdownPosition()
+  void nextTick(updateDropdownPosition)
+})
+
+if (typeof window !== 'undefined') {
+  useEventListener(window, 'resize', () => {
+    if (showSearchDropdown.value)
+      updateDropdownPosition()
+  })
+  useEventListener(window, 'scroll', () => {
+    if (showSearchDropdown.value)
+      updateDropdownPosition()
+  }, { capture: true, passive: true })
+}
 
 function applyActorSuggestion(name: string) {
   const tokens = splitKeywordTokens(store.filter.keyword)

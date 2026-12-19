@@ -270,12 +270,17 @@ export class FileApiClient extends BaseApiClient {
     )
   }
 
-  /** 设置文件备注 */
+  /** 设置文件/文件夹备注（115 Web API 使用 POST /files/edit，字段为 fid + file_desc；POST /files/desc 会返回 405） */
   async setFileDesc(params: Req.SetFileDesc): Promise<Drive115Response<Res.SetFileDesc>> {
     return this.handle<Res.SetFileDesc>(
       this.fetchRequest.post(
-        new URL('/files/desc', URL_115.WEB_API).href,
-        { data: params },
+        new URL('/files/edit', URL_115.WEB_API).href,
+        {
+          data: {
+            fid: params.file_id,
+            file_desc: params.file_desc,
+          },
+        },
       ).then(r => r.json()),
     )
   }

@@ -85,10 +85,10 @@ describe('videoDescMeta - [115M:VIDEO:v1] 备注协议', () => {
       compressionMeta: { enc: 'L1', vmaf: 96.4, origGB: 9.2 },
     })
     assert.equal(res.descMigrated, true)
-    const post = calls.find(c => c.method === 'POST' && c.url === 'https://webapi.115.com/files/desc')
+    const post = calls.find(c => c.method === 'POST' && c.url === 'https://webapi.115.com/files/edit')
     assert.ok(post)
     const params = new URLSearchParams(post.body)
-    assert.equal(params.get('file_id'), 'new-1')
+    assert.equal(params.get('fid'), 'new-1')
     const desc = params.get('file_desc')
     assert.ok(desc.startsWith('我的备注'))
     assert.ok(desc.includes(MARKERS))

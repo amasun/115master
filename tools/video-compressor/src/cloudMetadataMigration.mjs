@@ -137,12 +137,12 @@ export async function migrateCloudMetadata({
   let descMigrated = false
   if (finalDesc.trim()) {
     const descBody = new URLSearchParams()
-    descBody.set('file_id', targetFid)
+    descBody.set('fid', targetFid)
     descBody.set('file_desc', finalDesc)
-    const descResp = await req.post('https://webapi.115.com/files/desc', { body: descBody.toString() })
+    const descResp = await req.post('https://webapi.115.com/files/edit', { body: descBody.toString() })
     const descJson = await descResp.json()
     if (!descJson?.state)
-      throw new Error(`files/desc set failed: ${JSON.stringify(descJson)}`)
+      throw new Error(`files/edit file_desc failed: ${JSON.stringify(descJson)}`)
     descMigrated = true
   }
 
