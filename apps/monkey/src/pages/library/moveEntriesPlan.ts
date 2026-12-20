@@ -1,7 +1,15 @@
+import type { DuplicateGroup } from '@/utils/mediaIndex/duplicateScoring'
+import type { ManualMultiPartMap } from '@/utils/mediaIndex/multiPartStore'
 import type { LibraryEntry, LibraryFileItem } from '@/utils/mediaIndex/types'
 import type { CustomScrapeMode } from '@/utils/userSettings'
 import { string } from '@115master/utils'
 import { parseCinemaTitle } from '@/utils/mediaIndex/cinemaTitleParser'
+import { resolveEditionWorkKey } from '@/utils/mediaIndex/duplicateScoring'
+
+export interface PlanEntriesMoveOptions {
+  manualMultiPartMap?: ManualMultiPartMap
+  duplicateGroups?: ReadonlyArray<Pick<DuplicateGroup, 'id' | 'title' | 'files'>>
+}
 
 export interface EntryMoveSubfolderGroup {
   entry: LibraryEntry
@@ -73,13 +81,100 @@ export function buildEntrySubfolderName(entry: LibraryEntry): string {
   return sanitizeFolderName(candidate) || '未命名合集'
 }
 
-/** 将待移动作品拆分为「单文件直接移入」与「多文件自动建子目录移入」计划 */
-export function planEntriesMove(entries: readonly LibraryEntry[]): EntriesMovePlan {
+const PART_SUFFIX_STRIP_RE = /(?:\b(?:cd|part|disc|ep|e)[\s._-]*\d+|\bs\d{1,2}e\d{1,3}|第\s*\d{1,3}\s*[集话話期回]|上集|下集|\(\d+\)|[-_\s][A-F])$/i
+const HAS_PART_MARKER_RE = /(?:\b(?:cd|part|disc|ep|e)[\s._-]*\d+|\bs\d{1,2}e\d{1,3}|第\s*\d{1,3}\s*[集话話期回]|上集|下集|\(\d+\)|[-_\s][A-F])$/i
+
+interface RelationGroupRef {
+  groupId: string
+  preferredTitle?: string
+}
+
+function buildRelationLookup(options?: PlanEntriesMoveOptions): Map<string, RelationGroupRef> {
+  const byFid = new Map<string, RelationGroupRef>()
+  if (!options)
+    return byFid
+
+  if (options.manualMultiPartMap) {
+    for (const [key, fids] of Object.entries(options.manualMultiPartMap)) {
+      if (!Array.isArray(fids) || fids.length < 2)
+        continue
+      const groupId = `mp:${key}`
+      for (const fid of fids) {
+        if (fid && !byFid.has(fid))
+          byFid.set(fid, { groupId })
+      }
+    }
+  }
+
+  if (options.duplicateGroups) {
+    for (const group of options.duplicateGroups) {
+      if (!group.files || group.files.length < 2)
+        continue
+      const groupId = `dup:${group.id}`
+      const preferredTitle = sanitizeFolderName(group.title) || undefined
+      for (const file of group.files) {
+        if (file.fid && !byFid.has(file.fid))
+          byFid.set(file.fid, { groupId, preferredTitle })
+      }
+    }
+  }
+
+  return byFid
+}
+
+function extractLoosePartBaseStem(fileName: string): { baseRaw: string, normalized: string } | null {
+  const stem = string.removeFileExtension(fileName).trim()
+  if (!stem || !HAS_PART_MARKER_RE.test(stem))
+    return null
+  const stripped = stem.replace(PART_SUFFIX_STRIP_RE, '').replace(/[\s._-]+$/g, '').trim()
+  if (!stripped)
+    return null
+  const normalized = stripped
+    .toLowerCase()
+    .replace(/[\s._\-()[\]【】（）]+/g, '')
+  if (!normalized)
+    return null
+  return { baseRaw: stripped, normalized }
+}
+
+function resolveBatchSeriesKey(entry: LibraryEntry): { key: string, label: string, minStemLen: number } | null {
+  const edition = resolveEditionWorkKey(entry.externalId)
+  if (edition)
+    return { key: `ed:${edition.workKey}`, label: sanitizeFolderName(edition.workKey) || edition.workKey, minStemLen: 0 }
+
+  const primaryName = entry.files[0]?.name ?? ''
+  const parsed = extractLoosePartBaseStem(primaryName)
+  if (!parsed)
+    return null
+  return {
+    key: `stem:${parsed.normalized}`,
+    label: sanitizeFolderName(parsed.baseRaw) || parsed.baseRaw,
+    minStemLen: parsed.normalized.length,
+  }
+}
+
+/** 将待移动作品拆分为「单文件直接移入」与「多文件/多集/疑似重复自动归入子目录移入」计划 */
+export function planEntriesMove(
+  entries: readonly LibraryEntry[],
+  options?: PlanEntriesMoveOptions,
+): EntriesMovePlan {
+  const relationByFid = buildRelationLookup(options)
   const directFiles: LibraryFileItem[] = []
   const subfolderGroups: EntryMoveSubfolderGroup[] = []
   const usedNames = new Set<string>()
   let totalFiles = 0
   let totalEntries = 0
+
+  interface GroupBucket {
+    entry: LibraryEntry
+    preferredTitle?: string
+    files: LibraryFileItem[]
+    fidSet: Set<string>
+  }
+
+  const relationBuckets = new Map<string, GroupBucket>()
+  const multiFileEntries: LibraryEntry[] = []
+  const singleFileEntries: LibraryEntry[] = []
 
   for (const entry of entries) {
     if (entry.files.length === 0)
@@ -87,25 +182,97 @@ export function planEntriesMove(entries: readonly LibraryEntry[]): EntriesMovePl
     totalEntries += 1
     totalFiles += entry.files.length
 
-    if (entry.files.length === 1) {
-      directFiles.push(entry.files[0]!)
+    let matchedRelation: RelationGroupRef | undefined
+    for (const file of entry.files) {
+      const hit = relationByFid.get(file.fid)
+      if (hit) {
+        matchedRelation = hit
+        break
+      }
+    }
+
+    if (matchedRelation) {
+      let bucket = relationBuckets.get(matchedRelation.groupId)
+      if (!bucket) {
+        bucket = {
+          entry,
+          preferredTitle: matchedRelation.preferredTitle,
+          files: [],
+          fidSet: new Set<string>(),
+        }
+        relationBuckets.set(matchedRelation.groupId, bucket)
+      }
+      for (const file of entry.files) {
+        if (!bucket.fidSet.has(file.fid)) {
+          bucket.fidSet.add(file.fid)
+          bucket.files.push(file)
+        }
+      }
       continue
     }
 
-    const baseName = buildEntrySubfolderName(entry)
-    let folderName = baseName
+    if (entry.files.length > 1)
+      multiFileEntries.push(entry)
+    else
+      singleFileEntries.push(entry)
+  }
+
+  const pushSubfolderGroup = (entry: LibraryEntry, baseName: string, files: LibraryFileItem[]) => {
+    const cleanBase = sanitizeFolderName(baseName) || '未命名合集'
+    let folderName = cleanBase
     let suffix = 2
     while (usedNames.has(folderName.toLowerCase())) {
-      folderName = sanitizeFolderName(`${baseName} (${suffix})`) || `${baseName}_${suffix}`
+      folderName = sanitizeFolderName(`${cleanBase} (${suffix})`) || `${cleanBase}_${suffix}`
       suffix += 1
     }
     usedNames.add(folderName.toLowerCase())
-
     subfolderGroups.push({
       entry,
       folderName,
-      files: [...entry.files],
+      files,
     })
+  }
+
+  for (const bucket of relationBuckets.values()) {
+    const baseName = bucket.preferredTitle || buildEntrySubfolderName(bucket.entry)
+    pushSubfolderGroup(bucket.entry, baseName, bucket.files)
+  }
+
+  for (const entry of multiFileEntries) {
+    pushSubfolderGroup(entry, buildEntrySubfolderName(entry), [...entry.files])
+  }
+
+  /** 对尚未命中已知关系组的零散单文件，按同批版本键 / 分段词干再聚拢一次 */
+  const seriesBuckets = new Map<string, { entries: LibraryEntry[], label: string, minStemLen: number }>()
+  const entrySeriesKey = new Map<LibraryEntry, string>()
+  for (const entry of singleFileEntries) {
+    const series = resolveBatchSeriesKey(entry)
+    if (!series)
+      continue
+    entrySeriesKey.set(entry, series.key)
+    const bucket = seriesBuckets.get(series.key)
+    if (bucket)
+      bucket.entries.push(entry)
+    else
+      seriesBuckets.set(series.key, { entries: [entry], label: series.label, minStemLen: series.minStemLen })
+  }
+
+  const handledSeriesKeys = new Set<string>()
+  for (const entry of singleFileEntries) {
+    const seriesKey = entrySeriesKey.get(entry)
+    if (seriesKey) {
+      if (handledSeriesKeys.has(seriesKey))
+        continue
+      const bucket = seriesBuckets.get(seriesKey)
+      const sameCid = bucket && new Set(bucket.entries.map(e => e.files[0]?.cid).filter(Boolean)).size <= 1
+      if (bucket && bucket.entries.length >= 2 && (seriesKey.startsWith('ed:') || bucket.minStemLen >= 4 || sameCid)) {
+        handledSeriesKeys.add(seriesKey)
+        const files = bucket.entries.flatMap(e => e.files)
+        pushSubfolderGroup(bucket.entries[0]!, bucket.label, files)
+        continue
+      }
+    }
+    directFiles.push(entry.files[0]!)
   }
 
   return {

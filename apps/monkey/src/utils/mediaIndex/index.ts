@@ -94,6 +94,7 @@ export type {
 } from './deduplicator'
 export {
   decodeFolderRuleFromDesc,
+  detectFolderActors,
   encodeFolderRuleIntoDesc,
   extractUserNoteFromFolderDesc,
   FOLDER_LABELS_STORAGE_KEY,
@@ -109,6 +110,8 @@ export {
   sanitizeFolderRulesMap,
 } from './folderMeta'
 export type {
+  DetectedFolderActorCandidate,
+  DetectFolderActorsOptions,
   EffectiveFolderRuleResult,
   FolderCompressPolicy,
   FolderDedupePolicy,

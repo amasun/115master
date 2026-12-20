@@ -150,4 +150,66 @@ describe('moveEntriesPlan', () => {
       makeEntry({ kind: 'unknown' }),
     ])).toBe('none')
   })
+
+  it('将同一多集设定或疑似重复组的多个单文件作品归入同一个子文件夹', () => {
+    const partA = makeEntry({
+      mediaKey: 'file:p1',
+      kind: 'unknown',
+      files: [makeFile('p1', '深夜访谈_part1.mp4')],
+    })
+    const partB = makeEntry({
+      mediaKey: 'file:p2',
+      kind: 'unknown',
+      files: [makeFile('p2', '深夜访谈_part2.mp4')],
+    })
+    const standalone = makeEntry({
+      mediaKey: 'jav:IPX001',
+      externalId: 'IPX-001',
+      files: [makeFile('s1', 'IPX-001.mp4')],
+    })
+
+    const dupPlan = planEntriesMove([partA, partB, standalone], {
+      duplicateGroups: [{
+        id: 'sim:midnight',
+        title: '深夜访谈合集',
+        files: [partA.files[0]!, partB.files[0]!] as any,
+      }],
+    })
+    expect(dupPlan.directFiles.map(f => f.fid)).toEqual(['s1'])
+    expect(dupPlan.subfolderGroups.map(g => ({
+      folderName: g.folderName,
+      fids: g.files.map(f => f.fid),
+    }))).toEqual([
+      { folderName: '深夜访谈合集', fids: ['p1', 'p2'] },
+    ])
+
+    const singleMoveFromMp = planEntriesMove([partA], {
+      manualMultiPartMap: { 'sim:midnight': ['p1', 'p2'] },
+    })
+    expect(singleMoveFromMp.directFiles).toEqual([])
+    expect(singleMoveFromMp.subfolderGroups).toHaveLength(1)
+    expect(singleMoveFromMp.subfolderGroups[0]?.files.map(f => f.fid)).toEqual(['p1'])
+  })
+
+  it('即使没有预分析重复组，同批移动零散 CD1/CD2 单文件也会自动归入同一子文件夹', () => {
+    const cd1 = makeEntry({
+      mediaKey: 'file:cd1',
+      kind: 'unknown',
+      files: [makeFile('cd1', 'DemoMovie-CD1.mp4')],
+    })
+    const cd2 = makeEntry({
+      mediaKey: 'file:cd2',
+      kind: 'unknown',
+      files: [makeFile('cd2', 'DemoMovie-CD2.mp4')],
+    })
+
+    const plan = planEntriesMove([cd1, cd2])
+    expect(plan.directFiles).toEqual([])
+    expect(plan.subfolderGroups.map(g => ({
+      folderName: g.folderName,
+      fids: g.files.map(f => f.fid),
+    }))).toEqual([
+      { folderName: 'DemoMovie', fids: ['cd1', 'cd2'] },
+    ])
+  })
 })

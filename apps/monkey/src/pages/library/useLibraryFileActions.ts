@@ -170,7 +170,47 @@ export function useLibraryFileActions() {
     return true
   }
 
+  function buildMovePlanOptions() {
+    return {
+      manualMultiPartMap: store.manualMultiPartMap,
+      duplicateGroups: store.duplicateGroups,
+    }
+  }
+
+  function isFileInRelationGroup(fid: string): boolean {
+    if (!fid)
+      return false
+    for (const fids of Object.values(store.manualMultiPartMap)) {
+      if (fids.length >= 2 && fids.includes(fid))
+        return true
+    }
+    for (const group of store.duplicateGroups) {
+      if (group.files.length >= 2 && group.files.some(item => item.fid === fid))
+        return true
+    }
+    return false
+  }
+
   async function moveFile(file: LibraryFileItem): Promise<boolean> {
+    if (isFileInRelationGroup(file.fid)) {
+      const matchedEntry = store.entries.find(entry => entry.files.some(item => item.fid === file.fid))
+      const singleFileEntry: LibraryEntry = matchedEntry
+        ? { ...matchedEntry, files: [file] }
+        : {
+            mediaKey: `file:${file.fid}`,
+            kind: 'unknown',
+            meta: null,
+            files: [file],
+            latestMtime: file.mtime,
+            markerCount: 0,
+            totalSize: file.size,
+            maxDuration: file.duration,
+            starred: Boolean(file.starred),
+            driveLabels: [],
+          }
+      return moveEntries([singleFileEntry])
+    }
+
     const pid = await moveAction.moveDialog(file.cid || '0')
     if (!pid)
       return false
@@ -306,7 +346,7 @@ export function useLibraryFileActions() {
 
   /** 按作品移动全部源文件：单文件直接移入目标目录，多文件自动新建独立子文件夹 */
   async function moveEntries(entries: readonly LibraryEntry[]): Promise<boolean> {
-    const plan = planEntriesMove(entries)
+    const plan = planEntriesMove(entries, buildMovePlanOptions())
     if (plan.totalFiles === 0)
       return false
 
@@ -345,7 +385,7 @@ export function useLibraryFileActions() {
     playlist: MediaPlaylist,
     entries: readonly LibraryEntry[],
   ): Promise<boolean> {
-    const plan = planEntriesMove(entries)
+    const plan = planEntriesMove(entries, buildMovePlanOptions())
     if (plan.totalFiles === 0) {
       toast.info('该片单暂无可移动的视频文件')
       return false
@@ -520,7 +560,7 @@ export function useLibraryFileActions() {
     targetCid: string,
     targetLabel?: string,
   ): Promise<boolean> {
-    const plan = planEntriesMove(entries)
+    const plan = planEntriesMove(entries, buildMovePlanOptions())
     if (plan.totalFiles === 0)
       return false
 
@@ -552,7 +592,7 @@ export function useLibraryFileActions() {
 
   /** 弹出物理栏目目录快捷选择器，一键将作品移动到任意自建物理栏目的绑定目录 */
   async function moveEntriesToSectionDialog(entries: readonly LibraryEntry[]): Promise<boolean> {
-    const plan = planEntriesMove(entries)
+    const plan = planEntriesMove(entries, buildMovePlanOptions())
     if (plan.totalFiles === 0) {
       toast.info('当前选中的作品暂无可移动的视频文件')
       return false

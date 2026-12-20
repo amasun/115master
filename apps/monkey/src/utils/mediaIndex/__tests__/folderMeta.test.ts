@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   decodeFolderRuleFromDesc,
+  detectFolderActors,
   encodeFolderRuleIntoDesc,
   extractUserNoteFromFolderDesc,
   MAX_FOLDER_DESC_LENGTH,
@@ -79,5 +80,57 @@ describe('folderMeta codec & inheritance', () => {
 
     const ignored = resolveEffectiveFolderRule('ignoredDir', rules, lookup)
     expect(ignored.ignored).toBe(true)
+  })
+
+  it('detects folder actors from folder name aliases and descendant video entries', () => {
+    const actorStats = [
+      { name: '城先梨乃', aliases: ['立花瑠莉', '白咲りの'], count: 30 },
+      { name: '三上悠亜', aliases: [], count: 12 },
+    ]
+    const entries = [
+      {
+        files: [{ cid: 'target-sub' }],
+        meta: { actors: [{ name: '立花瑠莉' }, { name: '三上悠亜' }] },
+      },
+      {
+        files: [{ cid: 'target-dir' }],
+        meta: { actors: [{ name: '白咲りの' }] },
+      },
+      {
+        files: [{ cid: 'other-dir' }],
+        meta: { actors: [{ name: '三上悠亜' }] },
+      },
+    ]
+    const lookup = (cid: string) => (cid === 'target-sub' ? { ancestorCids: ['0', 'target-dir', 'target-sub'] } : undefined)
+
+    const byStats = detectFolderActors({
+      cid: 'target-dir',
+      folderName: '个人归档',
+      entries,
+      actorStats,
+      folderPathLookup: lookup,
+    })
+    expect(byStats[0]).toMatchObject({
+      name: '城先梨乃',
+      workCount: 2,
+      totalEntries: 2,
+      matchedByFolderName: false,
+    })
+    expect(byStats[1]).toMatchObject({
+      name: '三上悠亜',
+      workCount: 1,
+    })
+
+    const byFolderName = detectFolderActors({
+      cid: 'empty-dir',
+      folderName: '立花瑠莉合集',
+      entries: [],
+      actorStats,
+    })
+    expect(byFolderName[0]).toMatchObject({
+      name: '城先梨乃',
+      workCount: 0,
+      matchedByFolderName: true,
+    })
   })
 })

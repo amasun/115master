@@ -136,17 +136,30 @@
               </span>
             </div>
 
-            <Button
-              v-if="group.mediaKey"
-              size="xs"
-              variant="ghost"
-              class="shrink-0 rounded-full text-xs text-[#A1A1AA] hover:text-[#F4F4F5]"
-              :disabled="deleting"
-              @click="openDetail(group.mediaKey)"
-            >
-              <span>查看详情</span>
-              <Icon :name="I.RIGHT" class="text-xs" />
-            </Button>
+            <div class="flex shrink-0 items-center gap-1">
+              <Button
+                v-if="group.kind !== 'sha1'"
+                size="xs"
+                variant="ghost"
+                class="rounded-full text-xs text-sky-400 hover:bg-sky-400/10"
+                title="将其指定为多集视频，全局与演员页都将跳过重复检测"
+                :disabled="deleting"
+                @click="markGroupAsMultiPart(group)"
+              >
+                <span>指定为多集</span>
+              </Button>
+              <Button
+                v-if="group.mediaKey"
+                size="xs"
+                variant="ghost"
+                class="shrink-0 rounded-full text-xs text-[#A1A1AA] hover:text-[#F4F4F5]"
+                :disabled="deleting"
+                @click="openDetail(group.mediaKey)"
+              >
+                <span>查看详情</span>
+                <Icon :name="I.RIGHT" class="text-xs" />
+              </Button>
+            </div>
           </div>
 
           <div class="flex flex-col gap-1.5">
@@ -575,6 +588,19 @@ function markGroupAsNonJunk(group: DuplicateGroup) {
     next.delete(file.fid)
   selectedFids.value = next
   toast.success('已将该组文件标记为非垃圾视频，恢复保留最优版本')
+}
+
+function markGroupAsMultiPart(group: DuplicateGroup) {
+  const key = group.mediaKey || group.id
+  const fids = group.files.map(file => file.fid)
+  if (!key || fids.length < 2)
+    return
+  store.setManualMultiPart(key, fids)
+  const next = new Set(selectedFids.value)
+  for (const fid of fids)
+    next.delete(fid)
+  selectedFids.value = next
+  toast.success(`已将「${group.title}」指定为多集视频，全局不再识别为疑似重复`)
 }
 
 function smartSelectRedundant() {

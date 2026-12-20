@@ -277,12 +277,18 @@
               <span class="text-base-content/70 truncate">
                 已反查 {{ worksEntry.avNumbers.length }} 部（{{ worksEntry.fetchedPages }} 页）
               </span>
-              <span
+              <button
                 v-if="unscrapedCount > 0"
-                class="bg-primary/15 text-primary shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+                type="button"
+                class="shrink-0 cursor-pointer rounded-full px-1.5 py-0.5 text-[10px] font-medium transition-colors"
+                :class="store.filter.scrapeStatus === 'unscraped'
+                  ? 'bg-primary text-primary-content ring-primary/50 ring-1'
+                  : 'bg-primary/15 text-primary hover:bg-primary/25'"
+                :title="store.filter.scrapeStatus === 'unscraped' ? '点击恢复显示全部作品' : '点击只看未刮削的影视卡片'"
+                @click="toggleUnscrapedFilter"
               >
-                含 {{ unscrapedCount }} 部未刮削
-              </span>
+                {{ store.filter.scrapeStatus === 'unscraped' ? `仅看未刮削 (${unscrapedCount})` : `含 ${unscrapedCount} 部未刮削` }}
+              </button>
             </div>
             <div class="flex shrink-0 items-center gap-1">
               <button
@@ -641,6 +647,10 @@ const unscrapedCount = computed(() =>
   actorEntries.value.filter(entry => entry.meta === null).length,
 )
 
+function toggleUnscrapedFilter() {
+  store.filter.scrapeStatus = store.filter.scrapeStatus === 'unscraped' ? 'all' : 'unscraped'
+}
+
 const canLoadMoreWorks = computed(() =>
   Boolean(worksEntry.value?.hasMore && worksEntry.value.fetchedPages < HARD_MAX_PAGES),
 )
@@ -656,7 +666,13 @@ const worksProgressText = computed(() => {
 })
 
 const actorDuplicateGroups = computed(() =>
-  analyzeActorDuplicateGroups(actorEntries.value, store.videos, store.markerDocs),
+  analyzeActorDuplicateGroups(
+    actorEntries.value,
+    store.videos,
+    store.markerDocs,
+    store.manualMultiPartMap,
+    store.manualNotMultiPartKeys,
+  ),
 )
 
 const actorDuplicateRedundantCount = computed(() =>

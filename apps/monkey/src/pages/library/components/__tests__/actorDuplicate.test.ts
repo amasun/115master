@@ -81,4 +81,28 @@ describe('analyzeActorDuplicateGroups', () => {
     expect(skippedMultiPart).toBe(1)
     expect(Array.from(fids)).toEqual(['v2'])
   })
+
+  it('respects manualMultiPartMap and manualNotMultiPartKeys inside actor duplicate analysis', () => {
+    const m1 = makeVideo({ fid: 'm1', cid: 'c1', name: 'SSIS-030-A.mp4', avNumber: 'SSIS-030', sha1: 'hm1', size: 2_000_000_000 })
+    const m2 = makeVideo({ fid: 'm2', cid: 'c2', name: 'SSIS-030-B.mp4', avNumber: 'SSIS-030', sha1: 'hm2', size: 2_100_000_000 })
+    const e1 = makeVideo({ fid: 'e1', cid: 'c3', name: '01.mp4', avNumber: 'SSIS-040', sha1: 'he1', size: 1_500_000_000 })
+    const e2 = makeVideo({ fid: 'e2', cid: 'c3', name: '02.mp4', avNumber: 'SSIS-040', sha1: 'he2', size: 1_600_000_000 })
+
+    const actorEntries = [
+      makeEntry('jav:SSIS030', [m1, m2], 'SSIS-030'),
+      makeEntry('jav:SSIS040', [e1, e2], 'SSIS-040'),
+    ]
+
+    const defaultGroups = analyzeActorDuplicateGroups(actorEntries, [m1, m2, e1, e2])
+    expect(defaultGroups.map(g => g.mediaKey)).toEqual(['jav:SSIS030'])
+
+    const overriddenGroups = analyzeActorDuplicateGroups(
+      actorEntries,
+      [m1, m2, e1, e2],
+      undefined,
+      { 'jav:SSIS030': ['m1', 'm2'] },
+      ['jav:SSIS040'],
+    )
+    expect(overriddenGroups.map(g => g.mediaKey)).toEqual(['jav:SSIS040'])
+  })
 })

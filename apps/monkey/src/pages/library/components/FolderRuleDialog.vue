@@ -31,7 +31,7 @@
         </Button>
       </div>
 
-      <!-- 规则表单 -->
+      <!-- 核心高频规则表单 -->
       <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <label class="flex flex-col gap-1">
           <span class="text-base-content/65 text-[11px]">刮削 / 归类模式</span>
@@ -54,50 +54,50 @@
           </select>
         </label>
 
-        <label class="flex flex-col gap-1">
-          <span class="text-base-content/65 text-[11px]">压片策略（video-compressor）</span>
-          <select v-model="formCompress" class="select select-xs select-bordered w-full">
-            <option value="">默认（跟随全局预设）</option>
-            <option value="skip">跳过压制（原盘典藏）</option>
-            <option value="L1">L1 平衡压制</option>
-            <option value="L2">L2 紧凑压制</option>
-          </select>
-        </label>
+        <div class="flex flex-col gap-1 sm:col-span-2">
+          <div class="flex flex-wrap items-center justify-between gap-1">
+            <span class="text-base-content/65 text-[11px]">关联演员（可选）</span>
+            <span
+              v-if="actorAutoDetected && topDetectedCandidate"
+              class="bg-primary/15 text-primary rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+            >
+              自动探测 · {{ formatCandidateHint(topDetectedCandidate) }}
+            </span>
+          </div>
+          <div class="relative flex items-center">
+            <input
+              v-model="formActor"
+              type="text"
+              class="input input-xs input-bordered w-full pr-7"
+              placeholder="自动探测或手动输入，如：城先梨乃"
+              @input="actorAutoDetected = false"
+            >
+            <button
+              v-if="formActor"
+              type="button"
+              class="text-base-content/45 hover:text-base-content absolute right-1.5 rounded p-0.5"
+              title="清空关联演员"
+              aria-label="清空关联演员"
+              @click="clearActorInput"
+            >
+              <Icon :name="I.CLOSE" class="size-3" />
+            </button>
+          </div>
+          <div v-if="alternativeCandidates.length > 0" class="flex flex-wrap items-center gap-1 pt-0.5">
+            <span class="text-base-content/45 text-[10px]">候选：</span>
+            <button
+              v-for="cand in alternativeCandidates"
+              :key="cand.name"
+              type="button"
+              class="border-base-content/15 bg-base-200/70 hover:border-primary/45 hover:text-primary cursor-pointer rounded-full border px-2 py-0.5 text-[10px] transition-colors"
+              @click="selectCandidateActor(cand.name)"
+            >
+              {{ cand.name }}（{{ formatCandidateHint(cand) }}）
+            </button>
+          </div>
+        </div>
 
-        <label class="flex flex-col gap-1">
-          <span class="text-base-content/65 text-[11px]">目录默认旋转角度</span>
-          <select v-model="formRot" class="select select-xs select-bordered w-full">
-            <option value="">默认（0°）</option>
-            <option value="90">顺时针 90°</option>
-            <option value="180">旋转 180°</option>
-            <option value="270">顺时针 270°</option>
-            <option value="-90">逆时针 90°（-90°）</option>
-          </select>
-        </label>
-
-        <label class="flex flex-col gap-1">
-          <span class="text-base-content/65 text-[11px]">自动跳过片头（秒，可选）</span>
-          <input
-            v-model="formSkipIntro"
-            type="number"
-            min="0"
-            max="7200"
-            class="input input-xs input-bordered w-full"
-            placeholder="0 表示不跳过"
-          >
-        </label>
-
-        <label class="flex flex-col gap-1">
-          <span class="text-base-content/65 text-[11px]">关联演员（可选）</span>
-          <input
-            v-model="formActor"
-            type="text"
-            class="input input-xs input-bordered w-full"
-            placeholder="如：城先梨乃"
-          >
-        </label>
-
-        <label class="flex flex-col gap-1">
+        <label v-if="showTitleInput" class="flex flex-col gap-1 sm:col-span-2">
           <span class="text-base-content/65 text-[11px]">合集标题（可选）</span>
           <input
             v-model="formTitle"
@@ -107,7 +107,7 @@
           >
         </label>
 
-        <label class="flex items-center gap-2 self-end pb-1">
+        <label class="flex items-center gap-2 pt-0.5 sm:col-span-2">
           <input
             v-model="formNotJunk"
             type="checkbox"
@@ -116,16 +116,6 @@
           <span class="text-[11px]">加入清理白名单（notJunk）</span>
         </label>
       </div>
-
-      <label class="flex flex-col gap-1">
-        <span class="text-base-content/65 text-[11px]">合集简介（可选）</span>
-        <input
-          v-model="formOverview"
-          type="text"
-          class="input input-xs input-bordered w-full"
-          placeholder="写入 115 文件夹备注（无损保留原手写文字）"
-        >
-      </label>
 
       <div class="border-base-content/10 flex items-center justify-end gap-2 border-t pt-3">
         <Button
@@ -152,7 +142,7 @@
 
 <script setup lang="ts">
 import type {
-  FolderCompressPolicy,
+  DetectedFolderActorCandidate,
   FolderDedupePolicy,
   FolderMetaRule,
   FolderRuleMode,
@@ -163,6 +153,7 @@ import { useToast } from '@/components'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { folderPathResolver } from '@/utils/driveFolderPath'
+import { detectFolderActors } from '@/utils/mediaIndex'
 
 const store = useMediaLibraryStore()
 const toast = useToast()
@@ -173,13 +164,10 @@ const refreshing = shallowRef(false)
 
 const formMode = shallowRef<FolderRuleMode | ''>('')
 const formDedupe = shallowRef<FolderDedupePolicy | ''>('')
-const formCompress = shallowRef<FolderCompressPolicy | ''>('')
-const formRot = shallowRef('')
-const formSkipIntro = shallowRef('')
 const formActor = shallowRef('')
 const formTitle = shallowRef('')
-const formOverview = shallowRef('')
 const formNotJunk = shallowRef(false)
+const actorAutoDetected = shallowRef(false)
 
 const cachedFolderInfo = computed(() => {
   void folderPathResolver.version.value
@@ -195,16 +183,64 @@ const folderTitle = computed(() =>
 
 const folderFullPath = computed(() => cachedFolderInfo.value?.fullPath || '')
 
+const existingRule = computed(() => {
+  const cid = target.value?.cid
+  return cid ? store.folderRules[cid] : undefined
+})
+
+const showTitleInput = computed(() =>
+  formMode.value === 'collection' || Boolean(existingRule.value?.title) || Boolean(formTitle.value.trim()),
+)
+
+const detectedActors = computed(() => {
+  const cid = target.value?.cid
+  if (!cid)
+    return []
+  void folderPathResolver.version.value
+  return detectFolderActors({
+    cid,
+    folderName: folderTitle.value,
+    entries: store.entries,
+    actorStats: store.libraryIndex.actorStats,
+    folderPathLookup: id => folderPathResolver.getCached(id) ?? undefined,
+    limit: 4,
+  })
+})
+
+const topDetectedCandidate = computed(() => detectedActors.value[0] ?? null)
+
+const alternativeCandidates = computed(() =>
+  detectedActors.value
+    .filter(cand => cand.name !== formActor.value.trim())
+    .slice(0, 3),
+)
+
+function formatCandidateHint(candidate: DetectedFolderActorCandidate): string {
+  if (candidate.matchedByFolderName && candidate.workCount > 0)
+    return `目录名命中 · ${candidate.workCount}/${candidate.totalEntries} 部`
+  if (candidate.matchedByFolderName)
+    return '目录名命中'
+  return `${candidate.workCount}/${candidate.totalEntries} 部`
+}
+
 function hydrateForm(rule?: FolderMetaRule | null) {
   formMode.value = rule?.mode ?? ''
   formDedupe.value = rule?.dedupe ?? ''
-  formCompress.value = rule?.compress ?? ''
-  formRot.value = rule?.rot !== undefined ? String(rule.rot) : ''
-  formSkipIntro.value = rule?.skipIntro !== undefined ? String(rule.skipIntro) : ''
-  formActor.value = rule?.actor ?? ''
   formTitle.value = rule?.title ?? ''
-  formOverview.value = rule?.overview ?? ''
   formNotJunk.value = Boolean(rule?.notJunk)
+
+  if (rule?.actor) {
+    formActor.value = rule.actor
+    actorAutoDetected.value = false
+  }
+  else if (detectedActors.value.length > 0) {
+    formActor.value = detectedActors.value[0]!.name
+    actorAutoDetected.value = true
+  }
+  else {
+    formActor.value = ''
+    actorAutoDetected.value = false
+  }
 }
 
 watch(
@@ -217,6 +253,16 @@ watch(
   },
   { immediate: true },
 )
+
+function clearActorInput() {
+  formActor.value = ''
+  actorAutoDetected.value = false
+}
+
+function selectCandidateActor(name: string) {
+  formActor.value = name
+  actorAutoDetected.value = false
+}
 
 function handleOpenChange(open: boolean) {
   if (!open)
@@ -246,8 +292,8 @@ async function save(clear = false) {
   if (!cid || saving.value)
     return
   saving.value = true
-  const parsedRot = formRot.value ? Number(formRot.value) : undefined
-  const parsedSkipIntro = String(formSkipIntro.value).trim() ? Number(String(formSkipIntro.value).trim()) : undefined
+
+  const prev = store.folderRules[cid]
   const nextRule: FolderMetaRule | null = clear
     ? null
     : {
@@ -255,13 +301,12 @@ async function save(clear = false) {
         ...(formNotJunk.value ? { notJunk: true } : {}),
         ...(formActor.value.trim() ? { actor: formActor.value.trim() } : {}),
         ...(formTitle.value.trim() ? { title: formTitle.value.trim() } : {}),
-        ...(formOverview.value.trim() ? { overview: formOverview.value.trim() } : {}),
         ...(formDedupe.value ? { dedupe: formDedupe.value } : {}),
-        ...(parsedRot !== undefined && Number.isFinite(parsedRot) && parsedRot !== 0 ? { rot: parsedRot } : {}),
-        ...(parsedSkipIntro !== undefined && Number.isFinite(parsedSkipIntro) && parsedSkipIntro > 0
-          ? { skipIntro: Math.round(parsedSkipIntro) }
-          : {}),
-        ...(formCompress.value ? { compress: formCompress.value } : {}),
+        ...(prev?.overview ? { overview: prev.overview } : {}),
+        ...(prev?.rot !== undefined ? { rot: prev.rot } : {}),
+        ...(prev?.skipIntro !== undefined ? { skipIntro: prev.skipIntro } : {}),
+        ...(prev?.skipOutro !== undefined ? { skipOutro: prev.skipOutro } : {}),
+        ...(prev?.compress ? { compress: prev.compress } : {}),
       }
 
   try {

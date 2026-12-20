@@ -425,3 +425,148 @@ export function resolveEffectiveFolderRule(
     notJunk,
   }
 }
+
+export interface DetectedFolderActorCandidate {
+  name: string
+  score: number
+  workCount: number
+  totalEntries: number
+  matchedByFolderName: boolean
+}
+
+export interface DetectFolderActorsOptions {
+  cid: string
+  folderName?: string
+  entries: ReadonlyArray<{
+    files: ReadonlyArray<{ cid?: string }>
+    meta: { actors?: ReadonlyArray<{ name: string }> } | null
+  }>
+  actorStats: ReadonlyArray<{
+    name: string
+    aliases?: string[]
+    count?: number
+  }>
+  folderPathLookup?: (cid: string) => { ancestorCids?: string[] } | undefined
+  limit?: number
+}
+
+/** 根据目录名与目录下已刮削作品的演员分布，自动探测最可能关联的演员候选（按概率降序） */
+export function detectFolderActors(options: DetectFolderActorsOptions): DetectedFolderActorCandidate[] {
+  const targetCid = options.cid.trim()
+  if (!targetCid || targetCid === '0')
+    return []
+
+  const limit = Math.max(1, options.limit ?? 5)
+  const canonicalByLower = new Map<string, { name: string, count: number }>()
+  for (const stat of options.actorStats) {
+    const canonical = stat.name.trim()
+    if (!canonical)
+      continue
+    const statCount = stat.count ?? 0
+    for (const alias of [canonical, ...(stat.aliases ?? [])]) {
+      const lower = alias.trim().toLowerCase()
+      if (!lower)
+        continue
+      const prev = canonicalByLower.get(lower)
+      if (!prev || statCount > prev.count)
+        canonicalByLower.set(lower, { name: canonical, count: statCount })
+    }
+  }
+
+  const resolveCanonical = (rawName: string): string => {
+    const trimmed = rawName.trim()
+    if (!trimmed)
+      return ''
+    return canonicalByLower.get(trimmed.toLowerCase())?.name ?? trimmed
+  }
+
+  const cidMembershipCache = new Map<string, boolean>()
+  const isCidInSubtree = (fileCid?: string): boolean => {
+    const normalized = fileCid?.trim() ?? ''
+    if (!normalized || normalized === '0')
+      return false
+    if (normalized === targetCid)
+      return true
+    const cached = cidMembershipCache.get(normalized)
+    if (cached !== undefined)
+      return cached
+    const ancestors = options.folderPathLookup?.(normalized)?.ancestorCids
+    const matched = Boolean(ancestors?.some(item => item.trim() === targetCid))
+    cidMembershipCache.set(normalized, matched)
+    return matched
+  }
+
+  const workCounts = new Map<string, number>()
+  let totalEntries = 0
+  for (const entry of options.entries) {
+    if (!entry.files.some(file => isCidInSubtree(file.cid)))
+      continue
+    const actors = entry.meta?.actors ?? []
+    if (actors.length === 0)
+      continue
+    const distinctActors = new Set<string>()
+    for (const actor of actors) {
+      const canonical = resolveCanonical(actor.name)
+      if (canonical)
+        distinctActors.add(canonical)
+    }
+    if (distinctActors.size === 0)
+      continue
+    totalEntries += 1
+    for (const name of distinctActors)
+      workCounts.set(name, (workCounts.get(name) ?? 0) + 1)
+  }
+
+  const folderNameLower = (options.folderName ?? '').trim().toLowerCase()
+  const nameBonuses = new Map<string, number>()
+  if (folderNameLower) {
+    for (const stat of options.actorStats) {
+      const canonical = stat.name.trim()
+      if (!canonical)
+        continue
+      let bestBonus = 0
+      for (const candidate of [canonical, ...(stat.aliases ?? [])]) {
+        const candLower = candidate.trim().toLowerCase()
+        if (!candLower)
+          continue
+        if (folderNameLower === candLower) {
+          bestBonus = Math.max(bestBonus, 1000)
+          break
+        }
+        if (candLower.length >= 2 && folderNameLower.includes(candLower))
+          bestBonus = Math.max(bestBonus, 100 + candLower.length)
+      }
+      if (bestBonus > 0)
+        nameBonuses.set(canonical, Math.max(nameBonuses.get(canonical) ?? 0, bestBonus))
+    }
+  }
+
+  const candidateNames = new Set<string>([
+    ...workCounts.keys(),
+    ...nameBonuses.keys(),
+  ])
+
+  const results: DetectedFolderActorCandidate[] = []
+  for (const name of candidateNames) {
+    const workCount = workCounts.get(name) ?? 0
+    const nameBonus = nameBonuses.get(name) ?? 0
+    const score = workCount * 10 + nameBonus
+    if (score <= 0)
+      continue
+    results.push({
+      name,
+      score,
+      workCount,
+      totalEntries,
+      matchedByFolderName: nameBonus > 0,
+    })
+  }
+
+  return results
+    .sort((a, b) => (
+      b.score - a.score
+      || b.workCount - a.workCount
+      || a.name.localeCompare(b.name, 'zh-Hans-CN')
+    ))
+    .slice(0, limit)
+}
