@@ -1,4 +1,5 @@
 import type { AutoTagCategory, AutoTagFacetCount, AutoTagId } from './autoTags'
+import type { QualityGradeFilter } from './videoQuality'
 import type {
   IndexedVideo,
   IndexedVideoLabel,
@@ -69,7 +70,7 @@ export interface CollectionCustomMeta {
 
 export type LibraryView = 'all' | 'cinema' | 'starred' | 'marked' | 'history' | `section:${string}` | `playlist:${string}`
 
-export type LibrarySortBy = 'mtime' | 'releaseDate' | 'rating' | 'duration' | 'size' | 'title' | 'playlistOrder' | 'watchedAt'
+export type LibrarySortBy = 'mtime' | 'releaseDate' | 'rating' | 'duration' | 'size' | 'title' | 'playlistOrder' | 'watchedAt' | 'quality'
 
 export type LibraryScrapeFilter = 'all' | 'scraped' | 'unscraped'
 
@@ -171,6 +172,8 @@ export interface LibraryFilterState {
   onlyLtx?: boolean
   onlyUncensored?: boolean
   uncensoredKind?: UncensoredKind
+  /** 画质等级多选筛选（仅库内存在画质评分时由 UI 暴露；空/undefined 表示不筛选） */
+  qualityGrades?: QualityGradeFilter[]
   sortBy: LibrarySortBy
   sortAsc: boolean
 }

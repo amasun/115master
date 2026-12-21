@@ -193,6 +193,36 @@
         <span v-if="store.uncensoredCount > 0" class="tabular-nums opacity-80">({{ store.uncensoredCount }})</span>
       </button>
 
+      <!-- 画质等级（仅库内存在至少一条画质评分时动态浮现） -->
+      <div
+        v-if="store.hasQualityScores && store.qualityFacetCounts"
+        class="flex shrink-0 flex-wrap items-center gap-1"
+      >
+        <span class="text-base-content/55 mr-0.5 shrink-0 whitespace-nowrap">{{ t('filter.quality') }}</span>
+        <button
+          v-for="grade in QUALITY_GRADES"
+          :key="grade"
+          type="button"
+          class="btn btn-xs shrink-0 gap-1 rounded-full font-normal whitespace-nowrap"
+          :class="store.filter.qualityGrades?.includes(grade) ? 'btn-primary font-medium' : 'btn-ghost'"
+          @click="store.toggleQualityGrade(grade)"
+        >
+          <span class="size-1.5 rounded-full" :class="QUALITY_GRADE_STYLE[grade].dot" />
+          <span>{{ grade }}</span>
+          <span class="tabular-nums opacity-75">({{ store.qualityFacetCounts[grade] }})</span>
+        </button>
+        <button
+          v-if="store.qualityFacetCounts.unrated > 0"
+          type="button"
+          class="btn btn-xs shrink-0 gap-1 rounded-full font-normal whitespace-nowrap"
+          :class="store.filter.qualityGrades?.includes('unrated') ? 'btn-primary font-medium' : 'btn-ghost'"
+          @click="store.toggleQualityGrade('unrated')"
+        >
+          <span>{{ t('filter.qualityUnrated') }}</span>
+          <span class="tabular-nums opacity-75">({{ store.qualityFacetCounts.unrated }})</span>
+        </button>
+      </div>
+
       <!-- 隐藏疑似广告视频与共用阈值（与清理页实时同步） -->
       <div class="flex shrink-0 flex-wrap items-center gap-1.5">
         <button
@@ -292,6 +322,12 @@
           <option value="mtime">{{ t('header.sort.mtime') }}</option>
           <option value="releaseDate">{{ t('header.sort.releaseDate') }}</option>
           <option value="rating">{{ t('header.sort.rating') }}</option>
+          <option
+            v-if="store.hasQualityScores || store.filter.sortBy === 'quality'"
+            value="quality"
+          >
+            {{ t('header.sort.quality') }}
+          </option>
           <option value="duration">{{ t('header.sort.duration') }}</option>
           <option value="size">{{ t('header.sort.size') }}</option>
           <option value="title">{{ t('header.sort.title') }}</option>
@@ -352,6 +388,8 @@ import {
   AD_SIZE_MIN_MB,
   clampAdMaxDurationSec,
   clampAdMaxSizeMB,
+  QUALITY_GRADE_STYLE,
+  QUALITY_GRADES,
 } from '@/utils/mediaIndex'
 import { groupGenres } from './genreGroups'
 

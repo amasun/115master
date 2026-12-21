@@ -1,0 +1,31 @@
+{
+  "_comment": "画质评分唯一配置源：采样点、等级阈值、CPU 启发式引擎校准常量。等级阈值与 115master 影视库前端 (S>=85 / A>=75 / B>=60 / 其余 C) 保持一致。",
+  "samplePoints": [0.15, 0.35, 0.55, 0.75, 0.85],
+  "shortVideoSamplePoints": [0.2, 0.5, 0.8],
+  "shortVideoMaxSeconds": 30,
+  "minValidFrames": 3,
+  "dropLowestWhenAtLeast": 4,
+  "grades": { "S": 85, "A": 75, "B": 60 },
+  "frameFilter": {
+    "minMeanLuma": 15,
+    "maxMeanLuma": 245,
+    "minLumaStd": 10,
+    "minGradient": 0.05
+  },
+  "cpuHeuristic": {
+    "_comment": "未经大样本校准的启发式映射：A=绝对锐度(对数)，D=原生细节比(全分辨率/半分辨率梯度比，伪高清放大片偏低)。上线前请用 10 部不同画质样片校准 a0/a1/d0/d1。",
+    "a0": 0.8,
+    "a1": 7.0,
+    "d0": 0.28,
+    "d1": 0.48,
+    "weightSharpness": 0.5,
+    "weightNativeDetail": 0.5
+  },
+  "network": {
+    "ffmpegTimeoutMs": 90000,
+    "defaultConcurrency": 2,
+    "maxConcurrency": 3,
+    "urlDelayMs": 300,
+    "writeDelayMs": 500
+  }
+}

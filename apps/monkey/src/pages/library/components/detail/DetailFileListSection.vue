@@ -209,6 +209,14 @@
               <span v-if="row.file.duration > 0">{{ formatTime(row.file.duration) }}</span>
               <span v-if="row.file.mtime > 0">{{ format.dateTime(row.file.mtime) }}</span>
               <span
+                v-if="getFileQualityBadge(row.file.fid)"
+                class="inline-flex items-center gap-1"
+                :title="getFileQualityBadge(row.file.fid)!.title"
+              >
+                <span class="size-1.5 rounded-full" :class="getFileQualityBadge(row.file.fid)!.dotClass" />
+                <span>Q{{ getFileQualityBadge(row.file.fid)!.score }} ({{ getFileQualityBadge(row.file.fid)!.grade }})</span>
+              </span>
+              <span
                 v-if="getFileMarkerCount(row.file.pickCode) > 0"
                 class="text-secondary inline-flex items-center gap-1"
               >
@@ -335,10 +343,12 @@ import { useFolderPathLabels } from '@/utils/driveFolderPath'
 import { syncMarkersAcrossFiles } from '@/utils/markers'
 import {
   detectFileUncensoredKind,
+  getQualityGrade,
   getUncensoredBadgeMeta,
   hasUniformSha1,
   isSameFolderEpisodeGroup,
   isSuspectedMultiPartGroup,
+  QUALITY_GRADE_STYLE,
   safeDeleteFiles,
   scoreEntryFilesForDedupe,
   splitMultiPartFiles,
@@ -380,6 +390,19 @@ const syncingMarkers = shallowRef(false)
 function getFileMarkerCount(pickCode: string): number {
   const doc = store.markerDocs[pickCode]
   return doc?.markers?.filter(m => !m.deleted).length ?? 0
+}
+
+function getFileQualityBadge(fid: string) {
+  const score = store.qualityByFid.get(fid)
+  if (score === undefined)
+    return null
+  const grade = getQualityGrade(score)
+  return {
+    score,
+    grade,
+    dotClass: QUALITY_GRADE_STYLE[grade].dot,
+    title: `无参考画质评分 ${score}（${grade} 级）`,
+  }
 }
 
 const hasAnyMarkers = computed(() =>

@@ -425,6 +425,14 @@
                     <Icon :name="I.SORT_DATABASE" class="text-base-content/50 text-base" />
                     <span>{{ format.fileSize(entry.totalSize) }}</span>
                   </span>
+                  <span
+                    v-if="entryQualityBadge"
+                    class="inline-flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-0.5 text-xs"
+                    :title="entryQualityBadge.title"
+                  >
+                    <span class="size-1.5 rounded-full" :class="entryQualityBadge.dotClass" />
+                    <span>画质 {{ entryQualityBadge.score }} ({{ entryQualityBadge.grade }})</span>
+                  </span>
                 </div>
 
                 <!-- 独立评分展示（大字分数 + 小字「分」，无五角星、无灰底） -->
@@ -628,6 +636,8 @@ import { useFolderPathLabels } from '@/utils/driveFolderPath'
 import {
   dedupeEntryDisplayTags,
   getCoverCandidates,
+  getEntryQualityScore,
+  getQualityGrade,
   getUncensoredBadgeMeta,
   isSameFolderEpisodeGroup,
   loadCachedPosterThumbUrl,
@@ -635,6 +645,7 @@ import {
   needsCinemaMetaEnrichment,
   normalizeCollectionTags,
   parseCollectionMediaKey,
+  QUALITY_GRADE_STYLE,
 } from '@/utils/mediaIndex'
 import DetailActorsRow from './components/detail/DetailActorsRow.vue'
 import DetailFileListSection from './components/detail/DetailFileListSection.vue'
@@ -721,6 +732,23 @@ const activeFile = computed(() => displayedFiles.value[activeFileIndex.value] ??
 const activeVideoMeta = computed(() => {
   const fid = activeFile.value?.fid
   return fid ? store.videoMetaMap[fid] ?? null : null
+})
+
+const entryQualityBadge = computed(() => {
+  if (!entry.value)
+    return null
+  const score = getEntryQualityScore(entry.value, store.qualityByFid)
+  if (score === undefined)
+    return null
+  const grade = getQualityGrade(score)
+  return {
+    score,
+    grade,
+    dotClass: QUALITY_GRADE_STYLE[grade].dot,
+    title: entry.value.files.length > 1
+      ? `最佳版本无参考画质评分 ${score}（${grade} 级）`
+      : `无参考画质评分 ${score}（${grade} 级）`,
+  }
 })
 
 const compressionBadgeText = computed(() => {

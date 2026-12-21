@@ -17,6 +17,7 @@ import { normalizeAvNumber } from '@/utils/jav/avNumber'
 import { isAdLibraryEntry } from './adVideoDetect'
 import { AUTO_TAG_DEFINITIONS, detectEntryAutoTags } from './autoTags'
 import { compareEntries, createKeywordMatcher, pickActorDisplayName } from './libraryEntrySorting'
+import { getEntryQualityScore, matchesQualityFilter } from './videoQuality'
 
 export { aggregateLibraryEntries } from './entryAggregator'
 export type { AggregateLibraryOptions } from './entryAggregator'
@@ -515,11 +516,13 @@ export function buildLibraryIndex(
       Boolean(filter.onlyLtx),
       Boolean(filter.onlyUncensored),
       filter.uncensoredKind ?? '',
+      (filter.qualityGrades ?? []).join(','),
       filter.sortBy,
       filter.sortAsc,
       options?.includeKeys ? getExcludeKeysCacheToken(options.includeKeys) : 'all',
       getOrderMapCacheToken(options?.playlistOrderMap),
       getOrderMapCacheToken(options?.historyOrderMap),
+      getOrderMapCacheToken(options?.qualityByFid),
       getExcludeKeysCacheToken(options?.excludeKeys),
       Boolean(options?.hideAdVideos),
       adOpts?.maxDurationSec ?? '',
@@ -587,6 +590,16 @@ export function buildLibraryIndex(
     const recentCutoffSec = filter.recentDays
       ? Math.floor(Date.now() / 1000) - filter.recentDays * 86400
       : 0
+    const qualityByFid = options?.qualityByFid
+    const qualityGrades = qualityByFid && qualityByFid.size > 0 ? filter.qualityGrades : undefined
+    const needQualityScores = Boolean(qualityGrades?.length) || (filter.sortBy === 'quality' && Boolean(qualityByFid?.size))
+    const qualityScoreByKey = new Map<string, number>()
+    const resolveQualityScore = (entry: LibraryEntry): number | undefined => {
+      const score = getEntryQualityScore(entry, qualityByFid)
+      if (score !== undefined)
+        qualityScoreByKey.set(entry.mediaKey, score)
+      return score
+    }
     const filtered = candidates.filter((entry) => {
       if (options?.excludeKeys?.has(entry.mediaKey))
         return false
@@ -628,10 +641,15 @@ export function buildLibraryIndex(
       }
       if (keyword && !keywordMatcher(entry, getMediaActorSearchNames(entry.mediaKey), options, workTitleByMediaKey.get(entry.mediaKey)))
         return false
+      if (needQualityScores) {
+        const score = resolveQualityScore(entry)
+        if (!matchesQualityFilter(score, qualityGrades))
+          return false
+      }
       return true
     })
 
-    const sorted = filtered.sort((a, b) => compareEntries(a, b, filter, options?.playlistOrderMap, options?.historyOrderMap))
+    const sorted = filtered.sort((a, b) => compareEntries(a, b, filter, options?.playlistOrderMap, options?.historyOrderMap, qualityScoreByKey))
     if (cacheKey) {
       queryCache.set(cacheKey, sorted)
       while (queryCache.size > QUERY_CACHE_LIMIT) {

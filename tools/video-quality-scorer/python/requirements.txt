@@ -1,0 +1,5 @@
+# 可选：深度学习无参考画质评估引擎（--engine topiq）。仅用 CPU 启发式引擎时无需安装。
+# 建议先按 https://pytorch.org 选择与本机 CUDA 版本匹配的 torch 构建，再安装 pyiqa。
+torch>=2.1
+torchvision>=0.16
+pyiqa>=0.1.13

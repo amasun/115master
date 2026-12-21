@@ -388,6 +388,21 @@ export type {
   VideoMetaRecord,
 } from './videoMeta'
 export {
+  buildQualityByFid,
+  countQualityFacets,
+  getEntryQualityScore,
+  getQualityGrade,
+  matchesQualityFilter,
+  QUALITY_GRADE_MIN_SCORE,
+  QUALITY_GRADE_STYLE,
+  QUALITY_GRADES,
+} from './videoQuality'
+export type {
+  QualityFacetCounts,
+  QualityGrade,
+  QualityGradeFilter,
+} from './videoQuality'
+export {
   buildWatchHistoryIndex,
   formatRelativeWatchTime,
   MAX_WATCH_HISTORY_ITEMS,

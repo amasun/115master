@@ -87,6 +87,14 @@
           <Icon :name="I.MARKER" :filled="true" size="custom" class="lib-card-badge-icon" />
           <span>{{ entry.markerCount }}</span>
         </span>
+        <span
+          v-if="qualityBadge"
+          :title="qualityBadge.title"
+          class="lib-card-badge gap-1 font-mono"
+        >
+          <span class="size-1.5 rounded-full" :class="qualityBadge.dotClass" />
+          <span>Q{{ qualityBadge.score }}</span>
+        </span>
       </div>
 
       <!-- 右上角：无码 / 去码角标与收藏星标 -->
@@ -268,7 +276,7 @@ import { I, Icon } from '@/icons'
 import { useCoStarSearch } from '@/pages/library/useCoStarSearch'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { dedupeMediaActorsCached } from '@/utils/actressNameMatcher'
-import { dedupeEntryDisplayTags, formatRelativeWatchTime, getCoverCandidates, getUncensoredBadgeMeta, isSameFolderEpisodeGroup, loadCachedPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
+import { dedupeEntryDisplayTags, formatRelativeWatchTime, getCoverCandidates, getEntryQualityScore, getQualityGrade, getUncensoredBadgeMeta, isSameFolderEpisodeGroup, loadCachedPosterThumbUrl, QUALITY_GRADE_STYLE, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
 
 const props = defineProps<{
   entry: LibraryEntry
@@ -336,6 +344,18 @@ function handleGenreClick(genre: string) {
   })
 }
 const isCollection = computed(() => props.entry.kind === 'collection')
+const qualityBadge = computed(() => {
+  const score = getEntryQualityScore(props.entry, store.qualityByFid)
+  if (score === undefined)
+    return null
+  const grade = getQualityGrade(score)
+  return {
+    score,
+    grade,
+    dotClass: QUALITY_GRADE_STYLE[grade].dot,
+    title: `画质评分 ${score}（${grade} 级）`,
+  }
+})
 const uncensoredBadge = computed(() => getUncensoredBadgeMeta(props.entry.uncensoredKind))
 const isAvEntry = computed(() => props.entry.kind === 'jav')
 const isScraping = computed(() => store.scrapingKeys.has(props.entry.mediaKey))

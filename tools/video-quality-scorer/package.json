@@ -1,0 +1,15 @@
+{
+  "name": "115-video-quality-scorer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "115 视频帧抽样画质评分（HTTP Range 零整片下载 + NR-IQA），自包含分发包，零 npm 依赖",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "bin": { "vqs": "./scripts/cli.mjs" },
+  "scripts": {
+    "doctor": "node scripts/cli.mjs doctor",
+    "test": "node --test"
+  },
+  "files": ["SKILL.md", "README.md", "package.json", "config", "scripts", "python", "vendor", "test"]
+}

@@ -22,6 +22,10 @@ export interface VideoMetaRecord {
   origGB?: number
   enc?: string
   encAt?: string
+  /** 无参考画质评分（0–100 整数，由帧抽样 NR-IQA 离线打分写入；缺省表示未评分） */
+  q?: number
+  /** 画质评分时间（ISO 日期字符串） */
+  qAt?: string
   updatedAt?: number
 }
 
@@ -80,6 +84,16 @@ function sanitizeNonNegativeDecimals(raw: unknown, max?: number): number | undef
   return Math.round(clamped * 100) / 100
 }
 
+function sanitizeQualityScore(raw: unknown): number | undefined {
+  const num = typeof raw === 'number' ? raw : Number(raw)
+  if (!Number.isFinite(num))
+    return undefined
+  const rounded = Math.round(num)
+  if (rounded < 1 || rounded > 100)
+    return undefined
+  return rounded
+}
+
 /** 清洗并校验单个视频备注元数据，全空时返回 null */
 export function sanitizeVideoMeta(raw: unknown): VideoMetaRecord | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw))
@@ -100,6 +114,8 @@ export function sanitizeVideoMeta(raw: unknown): VideoMetaRecord | null {
   const origGB = sanitizePositiveDecimals(record.origGB)
   const enc = sanitizeSingleLineText(record.enc)
   const encAt = sanitizeSingleLineText(record.encAt)
+  const q = sanitizeQualityScore(record.q)
+  const qAt = q !== undefined ? sanitizeSingleLineText(record.qAt) : undefined
   const updatedAt = typeof record.updatedAt === 'number' && Number.isFinite(record.updatedAt) && record.updatedAt > 0
     ? Math.floor(record.updatedAt)
     : undefined
@@ -119,6 +135,7 @@ export function sanitizeVideoMeta(raw: unknown): VideoMetaRecord | null {
     && origGB === undefined
     && !enc
     && !encAt
+    && q === undefined
   ) {
     return null
   }
@@ -138,6 +155,8 @@ export function sanitizeVideoMeta(raw: unknown): VideoMetaRecord | null {
     ...(origGB !== undefined ? { origGB } : {}),
     ...(enc ? { enc } : {}),
     ...(encAt ? { encAt } : {}),
+    ...(q !== undefined ? { q } : {}),
+    ...(qAt ? { qAt } : {}),
     ...(updatedAt ? { updatedAt } : {}),
   }
 }
@@ -215,6 +234,10 @@ export function decodeVideoMetaFromDesc(desc: string): VideoMetaRecord | null {
       draft.enc = value
     else if (key === 'encAt')
       draft.encAt = value
+    else if (key === 'q')
+      draft.q = Number(value)
+    else if (key === 'qAt')
+      draft.qAt = value
     else if (key === 'updatedAt')
       draft.updatedAt = Number(value)
   }
@@ -259,6 +282,10 @@ function serializeVideoMetaBlock(meta: VideoMetaRecord): string {
     lines.push(`enc=${meta.enc}`)
   if (meta.encAt)
     lines.push(`encAt=${meta.encAt}`)
+  if (meta.q !== undefined)
+    lines.push(`q=${meta.q}`)
+  if (meta.q !== undefined && meta.qAt)
+    lines.push(`qAt=${meta.qAt}`)
   if (meta.updatedAt !== undefined)
     lines.push(`updatedAt=${meta.updatedAt}`)
   lines.push(VIDEO_META_END)

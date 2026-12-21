@@ -12,6 +12,8 @@ export interface LibraryQueryOptions {
   adFilterOptions?: AdVideoDetectOptions
   mediaNotes?: Readonly<Record<string, string>>
   actorNotes?: Readonly<Record<string, string>>
+  /** fid -> 无参考画质评分（来自视频备注 `q`；为空时筛选/排序的画质维度全部失效） */
+  qualityByFid?: ReadonlyMap<string, number>
 }
 
 const UNCENSORED_SEARCH_TERMS: Record<UncensoredKind, readonly string[]> = {
@@ -167,6 +169,7 @@ export function compareEntries(
   filter: LibraryFilterState,
   playlistOrderMap?: ReadonlyMap<string, number>,
   historyOrderMap?: ReadonlyMap<string, number>,
+  qualityScoreByKey?: ReadonlyMap<string, number>,
 ): number {
   if (filter.sortBy === 'watchedAt' && historyOrderMap) {
     const oa = historyOrderMap.get(a.mediaKey) ?? Number.MAX_SAFE_INTEGER
@@ -212,6 +215,24 @@ export function compareEntries(
     const cb = b.meta?.ratingCount ?? 0
     if (ca !== cb)
       return (ca - cb) * factor
+  }
+
+  if (filter.sortBy === 'quality') {
+    const qa = qualityScoreByKey?.get(a.mediaKey)
+    const qb = qualityScoreByKey?.get(b.mediaKey)
+    // 未评分作品无论升降序一律沉底（Nulls Last）
+    if (qa === undefined && qb === undefined)
+      return (a.latestMtime - b.latestMtime) * factor
+    if (qa === undefined)
+      return 1
+    if (qb === undefined)
+      return -1
+    if (qa !== qb)
+      return (qa - qb) * factor
+    // 同分稳定兜底：体积大者在前，再落入入库时间
+    const sizeDiff = b.totalSize - a.totalSize
+    if (sizeDiff !== 0)
+      return sizeDiff
   }
 
   if (filter.sortBy === 'duration') {

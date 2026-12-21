@@ -263,6 +263,12 @@
           <option value="rating">
             {{ t('header.sort.rating') }}
           </option>
+          <option
+            v-if="store.hasQualityScores || store.filter.sortBy === 'quality'"
+            value="quality"
+          >
+            {{ t('header.sort.quality') }}
+          </option>
           <option value="duration">
             {{ t('header.sort.duration') }}
           </option>

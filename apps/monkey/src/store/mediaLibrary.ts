@@ -25,6 +25,7 @@ import type {
   MediaPlaylist,
   MediaPlaylistItem,
   NonJunkWhitelistState,
+  QualityGradeFilter,
   ScrapeResult,
   UncensoredKind,
   UnifiedMediaMeta,
@@ -58,6 +59,7 @@ import {
   applyManualEntryActors,
   buildLibraryIndex,
   buildPlaylistMembershipIndex,
+  buildQualityByFid,
   buildWatchHistoryIndex,
   clampAdMaxDurationSec,
   clampAdMaxSizeMB,
@@ -65,6 +67,7 @@ import {
   clearNonJunkFiles,
   clearNonJunkFolders,
   COLLECTION_CUSTOM_META_STORAGE_KEY,
+  countQualityFacets,
   createEmptyNonJunkWhitelist,
   createManualCollectionRecord,
   createMediaPlaylistRecord,
@@ -193,6 +196,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     onlyLtx: false,
     onlyUncensored: false,
     uncensoredKind: undefined,
+    qualityGrades: undefined,
     sortBy: 'mtime',
     sortAsc: false,
   })
@@ -881,6 +885,13 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     entries.value.filter(entry => !excludedWallEntryKeySet.value.has(entry.mediaKey)),
   )
   const totalVisibleEntryCount = computed(() => visibleEntries.value.length)
+  /** fid -> 无参考画质评分；未运行过打分的用户恒为空 Map（筛选/排序/角标全部零开销失效） */
+  const qualityByFid = computed(() => buildQualityByFid(videoMetaMap.value))
+  const qualityFacetCounts = computed(() =>
+    qualityByFid.value.size === 0 ? null : countQualityFacets(visibleEntries.value, qualityByFid.value),
+  )
+  /** 全库至少有 1 部作品带画质评分时才对外暴露「画质」筛选与排序 */
+  const hasQualityScores = computed(() => (qualityFacetCounts.value?.scored ?? 0) > 0)
   const playlistMembership = computed(() =>
     buildPlaylistMembershipIndex(playlists.value, entries.value, libraryIndex.value.entryMap),
   )
@@ -924,6 +935,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
         excludeKeys: excludedWallEntryKeySet.value,
         mediaNotes: mediaNotes.value,
         actorNotes: actorNotes.value,
+        qualityByFid: qualityByFid.value,
       },
     )
   })
@@ -1052,6 +1064,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       && !filter.onlyMarked
       && !filter.onlyLtx
       && !filter.onlyUncensored
+      && !filter.qualityGrades?.length
       && filter.scrapeStatus === 'all'
       && filter.recentDays === undefined
       && (activeKey === 'genre' ? !filter.driveLabel : !filter.genre)
@@ -1099,6 +1112,13 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
 
   function selectUncensoredKind(kind?: UncensoredKind) {
     filter.uncensoredKind = !kind || filter.uncensoredKind === kind ? undefined : kind
+  }
+
+  /** 切换某个画质等级筛选项（多选，OR 关系；全部取消后回到不筛选） */
+  function toggleQualityGrade(grade: QualityGradeFilter) {
+    const current = filter.qualityGrades ?? []
+    const next = current.includes(grade) ? current.filter(item => item !== grade) : [...current, grade]
+    filter.qualityGrades = next.length > 0 ? next : undefined
   }
 
   function setTagRailOpen(open: boolean) {
@@ -1168,6 +1188,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     filter.onlyLtx = false
     filter.onlyUncensored = false
     filter.uncensoredKind = undefined
+    filter.qualityGrades = undefined
   }
 
   function resetFilters() {
@@ -1561,6 +1582,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       () => filter.onlyLtx,
       () => filter.onlyUncensored,
       () => filter.uncensoredKind,
+      () => filter.qualityGrades,
       () => filter.sortBy,
       () => filter.sortAsc,
       hideAdVideos,
@@ -1577,6 +1599,17 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   watch(wallTotalPages, (total) => {
     if (wallPage.value > total)
       wallPage.value = total
+  })
+
+  // 画质评分消失时（如清除备注）自动回退相关筛选/排序，避免留下没有入口可解除的空列表
+  watch(hasQualityScores, (has) => {
+    if (has)
+      return
+    filter.qualityGrades = undefined
+    if (filter.sortBy === 'quality') {
+      filter.sortBy = 'mtime'
+      filter.sortAsc = false
+    }
   })
 
   const scrapedCount = computed(() => visibleEntryStats.value.scrapedCount)
@@ -1922,6 +1955,10 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     selectDriveLabelGlobal,
     selectAutoTag,
     selectUncensoredKind,
+    toggleQualityGrade,
+    qualityByFid,
+    qualityFacetCounts,
+    hasQualityScores,
     setTagRailOpen,
     toggleTagRail,
     setWallSelectionMode,
