@@ -9,6 +9,7 @@ const DEMOSAIC_TEXT_RE = /去码|去碼|破坏版|破壞版|demosaic|mosaic[-_\s
 const CRACKED_TEXT_RE = /破解|流出|leaked/i
 const LEAKED_LABEL_RE = /流出/
 export const UNCENSORED_SUFFIX_RE = /[_-]UC?(?=\.[^.]+$|[-_](?:C|CH|CHS|CHT|SUB|4K|1080P|720P|FHD|HD|UHD)(?:[^A-Z0-9]|$))/i
+export const AI_CRACKED_SUFFIX_RE = /[_-]AI(?=\.[^.]+$|[-_](?:C|CH|CHS|CHT|SUB|4K|1080P|720P|FHD|HD|UHD)(?:[^A-Z0-9]|$))/i
 const UNCENSORED_TEXT_RE = /无码|無碼|无修正|無修正|uncensored/i
 
 const UNCENSORED_PRIORITY: Record<UncensoredKind, number> = {
@@ -131,6 +132,7 @@ export function detectFileUncensoredKind(
     DEMOSAIC_TEXT_RE.test(name)
     || CRACKED_TEXT_RE.test(name)
     || UNCENSORED_SUFFIX_RE.test(name)
+    || (allowNativeCode && AI_CRACKED_SUFFIX_RE.test(name))
     || UNCENSORED_TEXT_RE.test(name)
   ) {
     return 'cracked'

@@ -69,7 +69,9 @@ export class SubtitleCat {
       .filter((item) => {
         if (avNumber && this.extract)
           return matchesAvNumber(item.title, avNumber, this.extract)
-        return item.title.toLowerCase().includes(keyword.toLowerCase())
+        const normalizedTitle = item.title.toLowerCase().replace(/[._-]+/g, ' ')
+        const tokens = keyword.toLowerCase().replace(/[._-]+/g, ' ').split(/\s+/).filter(Boolean)
+        return tokens.length > 0 && tokens.every(token => normalizedTitle.includes(token))
       })
 
     const processedResults = await Promise.all(

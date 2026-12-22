@@ -228,6 +228,7 @@ describe('libraryAggregator auto collection', () => {
       makeVideo({ fid: 'u5', cid: 'd1', avNumber: 'MIDV-100', name: 'MIDV-100-无码破解.mp4' }),
       makeVideo({ fid: 'u5b', cid: 'd1', avNumber: 'MIDV-101', name: 'MIDV-101-无码流出.mp4' }),
       makeVideo({ fid: 'u6', cid: 'd1', avNumber: 'STARS-100', name: 'STARS-100-UC.mp4' }),
+      makeVideo({ fid: 'u6b', cid: 'd1', avNumber: 'ABF-099', name: 'ABF-099-AI.mp4' }),
       makeVideo({ fid: 'u7', cid: 'd1', avNumber: 'MIDE-100', name: 'MIDE-100.mp4', labels: [{ id: 't1', name: '无码收藏' }] }),
       makeVideo({ fid: 'c1', cid: 'd1', avNumber: 'JUQ-100', name: 'JUQ-100.mp4' }),
       makeVideo({ fid: 'm1', cid: 'd2', libraryCategory: 'cinema', name: 'The Godfather Restored.mkv' }),
@@ -242,6 +243,7 @@ describe('libraryAggregator auto collection', () => {
     expect(entries.find(e => e.mediaKey === 'jav:MIDV100')?.uncensoredKind).toBe('cracked')
     expect(entries.find(e => e.mediaKey === 'jav:MIDV101')?.uncensoredKind).toBe('cracked')
     expect(entries.find(e => e.mediaKey === 'jav:STARS100')?.uncensoredKind).toBe('cracked')
+    expect(entries.find(e => e.mediaKey === 'jav:ABF099')?.uncensoredKind).toBe('cracked')
     expect(entries.find(e => e.mediaKey === 'jav:MIDE100')?.uncensoredKind).toBe('cracked')
     expect(entries.find(e => e.mediaKey === 'jav:JUQ100')?.uncensoredKind).toBeUndefined()
     expect(entries.find(e => e.kind === 'movie')?.uncensoredKind).toBeUndefined()
@@ -258,7 +260,7 @@ describe('libraryAggregator auto collection', () => {
       sortAsc: false,
     })
 
-    expect(filtered).toHaveLength(10)
+    expect(filtered).toHaveLength(11)
     expect(filtered.some(e => e.mediaKey === 'jav:JUQ100')).toBe(false)
 
     expect(index.byUncensored.get('ltx')?.has('jav:IPX811')).toBe(true)
@@ -287,7 +289,7 @@ describe('libraryAggregator auto collection', () => {
       sortBy: 'mtime',
       sortAsc: false,
     })
-    expect(byKeywordUncensored).toHaveLength(10)
+    expect(byKeywordUncensored).toHaveLength(11)
 
     const byKeywordLtx = index.query({
       view: 'all',

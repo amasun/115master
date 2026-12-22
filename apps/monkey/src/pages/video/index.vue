@@ -125,6 +125,8 @@
               :has-next="hasNext"
               :on-thumbnail-request="onThumbnailRequest"
               :on-subtitle-change="handleSubtitleChange"
+              :on-subtitle-search="DataSubtitles.searchSubtitles"
+              :subtitle-searching="DataSubtitles.isSearching.value"
               :on-timeupdate="handleTimeupdate"
               :on-seeking="handleSeek"
               :on-seeked="handleSeek"
@@ -1131,7 +1133,27 @@ async function loadData(isFirst = true) {
   task.push(
     // 加载文件信息
     DataFileInfo.execute(0, pickCode).then((res) => {
-      const avNumber = getAvNumber(res.file_name)
+      const entry = findLibraryEntryByPickCode(pickCode)
+      const cid = res.parent_id ? String(res.parent_id) : ''
+      let folderMode: string | undefined
+      if (cid) {
+        try {
+          folderMode = resolveEffectiveFolderRule(
+            cid,
+            useMediaLibraryStore().folderRules,
+            id => folderPathResolver.getCached(id) ?? undefined,
+          ).rule?.mode
+        }
+        catch {
+          folderMode = undefined
+        }
+      }
+      const isCinema = entry?.kind === 'movie'
+        || entry?.kind === 'tv'
+        || entry?.mediaKey?.startsWith('movie:')
+        || entry?.mediaKey?.startsWith('tv:')
+        || folderMode === 'cinema'
+      const avNumber = isCinema ? '' : (getAvNumber(res.file_name) || '')
 
       params.cid.value = res.parent_id
 
@@ -1155,6 +1177,10 @@ async function loadData(isFirst = true) {
         res.file_name,
         avNumber,
         Number(res.play_long),
+        {
+          isCinema,
+          cinemaTitle: isCinema ? entry?.meta?.title : undefined,
+        },
       )
 
       // 加载播放列表（cid 变化时或首次加载）

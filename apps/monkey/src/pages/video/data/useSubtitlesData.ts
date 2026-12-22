@@ -10,6 +10,7 @@ import { subtitlePreference } from '@/utils/cache/subtitlePreference'
 import { drive115 } from '@/utils/drive115Instance'
 import { getAvNumber } from '@/utils/getNumber'
 import { appLogger } from '@/utils/logger'
+import { buildCinemaSearchQueries, parseCinemaTitle } from '@/utils/mediaIndex/cinemaTitleParser'
 import { GMRequestInstance } from '@/utils/request/gmRequest'
 import { rankSubtitlesByRelevance } from './subtitleRanking'
 
@@ -21,6 +22,10 @@ const logger = appLogger.sub('SubtitlesData')
 const subtitlecat = new subtitleSource.SubtitleCat({
   request: GMRequestInstance,
   extractAvNumber: getAvNumber,
+})
+
+const subtitlecatCinema = new subtitleSource.SubtitleCat({
+  request: GMRequestInstance,
 })
 
 const thunder = new subtitleSource.Thunder({
@@ -41,6 +46,11 @@ const aiyi = new subtitleSource.Aiyi({
 /** 字幕数据 */
 export function useDataSubtitles() {
   const currentId = shallowRef<string>()
+  const currentFilename = shallowRef('')
+  const currentKeyword = shallowRef('')
+  const currentDurationSeconds = shallowRef<number | undefined>()
+  const currentIsCinema = shallowRef(false)
+  const isSearching = shallowRef(false)
 
   const toSubtitle = (
     subtitle: ProcessedSubtitle,
@@ -92,15 +102,60 @@ export function useDataSubtitles() {
     return result
   }
 
-  /** 通过 subtitleCat 获取字幕 */
-  const getFromSubtitlecat = async (keyword: string): Promise<Subtitle[]> => {
-    if (!keyword)
-      return []
-    return getCached(
-      'Subtitle Cat',
-      keyword,
-      () => subtitlecat.fetchSubtitle(keyword, 'zh-CN'),
-    )
+  const buildNonAvQueries = (filename: string, cinemaTitle?: string): string[] => {
+    const queries: string[] = []
+    const seen = new Set<string>()
+    const push = (value?: string) => {
+      const trimmed = value?.trim()
+      if (!trimmed)
+        return
+      const key = trimmed.toLowerCase()
+      if (seen.has(key))
+        return
+      seen.add(key)
+      queries.push(trimmed)
+    }
+
+    if (filename) {
+      const parsed = parseCinemaTitle(filename)
+      const parsedQueries = buildCinemaSearchQueries(parsed)
+      if (parsed.season !== undefined && parsed.episode !== undefined && parsedQueries[0]) {
+        const seTag = `S${String(parsed.season).padStart(2, '0')}E${String(parsed.episode).padStart(2, '0')}`
+        push(`${parsedQueries[0]} ${seTag}`)
+      }
+      for (const item of parsedQueries) {
+        push(item)
+      }
+    }
+    push(cinemaTitle)
+    return queries
+  }
+
+  /** 通过 subtitleCat 获取字幕（院线模式走纯片名客户端，避免误触发番号匹配） */
+  const getFromSubtitlecat = async (
+    keyword: string,
+    fallbackQueries: string[] = [],
+    isCinema = false,
+  ): Promise<Subtitle[]> => {
+    if (!isCinema && keyword) {
+      return getCached(
+        'Subtitle Cat',
+        keyword,
+        () => subtitlecat.fetchSubtitle(keyword, 'zh-CN'),
+      )
+    }
+
+    const queries = isCinema ? (fallbackQueries.length ? fallbackQueries : (keyword ? [keyword] : [])) : fallbackQueries
+    for (const query of queries.slice(0, 2)) {
+      const items = await getCached(
+        isCinema ? 'Subtitle Cat (Cinema)' : 'Subtitle Cat',
+        query,
+        () => (isCinema ? subtitlecatCinema : subtitlecat).fetchSubtitle(query, 'zh-CN'),
+      ).catch(() => [])
+      if (items.length > 0)
+        return items.map(item => (isCinema ? { ...item, source: 'Subtitle Cat', avNumber: undefined } : item))
+    }
+    return []
   }
 
   /** 通过 AVSubtitles 获取精确番号字幕。 */
@@ -125,14 +180,26 @@ export function useDataSubtitles() {
     )
   }
 
-  /** 通过迅雷获取字幕（文件名未命中时自动回退标准番号检索） */
-  const getFromThunder = async (filename: string, keyword?: string): Promise<Subtitle[]> => {
-    if (!filename && !keyword) {
+  /** 通过迅雷获取字幕（文件名未命中时自动回退标准番号或院线片名检索） */
+  const getFromThunder = async (
+    filename: string,
+    keyword?: string,
+    fallbackQueries: string[] = [],
+    isCinema = false,
+  ): Promise<Subtitle[]> => {
+    if (!filename && !keyword && fallbackQueries.length === 0) {
       return []
     }
     let res = filename ? await thunder.fetchSubtitle(filename) : []
-    if (res.length === 0 && keyword && keyword !== filename) {
+    if (!isCinema && res.length === 0 && keyword && keyword !== filename) {
       res = await thunder.fetchSubtitle(keyword)
+    }
+    if (res.length === 0 && (isCinema || !keyword)) {
+      for (const query of fallbackQueries.slice(0, 2)) {
+        res = await thunder.fetchSubtitle(query).catch(() => [])
+        if (res.length > 0)
+          break
+      }
     }
     const subtitles = res.map(subtitle => ({
       id: subtitle.id,
@@ -145,7 +212,7 @@ export function useDataSubtitles() {
       durationMs: subtitle.durationMs,
       sourceScore: subtitle.score,
       fingerprintScore: subtitle.fingerprintScore,
-      avNumber: subtitle.avNumber,
+      avNumber: isCinema ? undefined : subtitle.avNumber,
     } satisfies Subtitle))
     return subtitles
   }
@@ -186,20 +253,35 @@ export function useDataSubtitles() {
       filename: string,
       keyword: string,
       videoDurationSeconds?: number,
+      options?: { isCinema?: boolean, cinemaTitle?: string },
     ): Promise<Subtitle[]> => {
+      const isCinema = Boolean(options?.isCinema)
+      const effectiveKeyword = isCinema ? '' : keyword
       currentId.value = pickcode
+      currentFilename.value = filename
+      currentKeyword.value = effectiveKeyword
+      currentDurationSeconds.value = videoDurationSeconds
+      currentIsCinema.value = isCinema
       const preference = await subtitlePreference.getPreference(pickcode)
       if (currentId.value !== pickcode) {
         return []
       }
-      /** 并行获取所有来源的字幕 */
-      const results = await Promise.allSettled([
-        getFromSubtitlecat(keyword),
-        getFromThunder(filename, keyword),
-        getFromAvSubtitles(keyword),
-        getFromAiyi(keyword),
+      const cinemaQueries = (isCinema || !effectiveKeyword)
+        ? buildNonAvQueries(filename, options?.cinemaTitle)
+        : []
+      /** 并行获取所有来源的字幕（院线影视与 AV 番号源严格隔离） */
+      const tasks: Promise<Subtitle[]>[] = [
+        getFromSubtitlecat(effectiveKeyword, cinemaQueries, isCinema),
+        getFromThunder(filename, effectiveKeyword, cinemaQueries, isCinema),
         getFrom115(pickcode),
-      ])
+      ]
+      if (!isCinema && effectiveKeyword) {
+        tasks.push(
+          getFromAvSubtitles(effectiveKeyword),
+          getFromAiyi(effectiveKeyword),
+        )
+      }
+      const results = await Promise.allSettled(tasks)
 
       if (currentId.value !== pickcode) {
         return []
@@ -212,7 +294,7 @@ export function useDataSubtitles() {
       const rankedSubtitles = rankSubtitlesByRelevance(
         subtitles,
         filename,
-        keyword,
+        effectiveKeyword,
         videoDurationSeconds,
       )
 
@@ -228,13 +310,70 @@ export function useDataSubtitles() {
     },
   )
 
+  /** 手动搜索外部字幕并合并到当前列表 */
+  const searchSubtitles = async (rawQuery: string): Promise<void> => {
+    const query = rawQuery.trim()
+    const pickcode = currentId.value
+    if (!query || !pickcode || isSearching.value) {
+      return
+    }
+
+    isSearching.value = true
+    try {
+      const isCinema = currentIsCinema.value
+      const avCode = isCinema ? undefined : (getAvNumber(query) ?? undefined)
+      const tasks: Promise<Subtitle[]>[] = [
+        getFromThunder(query, avCode, isCinema ? [query] : [], isCinema),
+        getFromSubtitlecat(avCode || query, isCinema ? [query] : [], isCinema),
+      ]
+      if (!isCinema && avCode) {
+        tasks.push(getFromAvSubtitles(avCode), getFromAiyi(avCode))
+      }
+
+      const settled = await Promise.allSettled(tasks)
+      if (currentId.value !== pickcode) {
+        return
+      }
+
+      const fetched = settled
+        .filter((item): item is PromiseFulfilledResult<Subtitle[]> => item.status === 'fulfilled')
+        .flatMap(item => item.value)
+
+      if (fetched.length === 0) {
+        return
+      }
+
+      const merged = [...subtitles.state.value, ...fetched]
+      const ranked = rankSubtitlesByRelevance(
+        merged,
+        currentFilename.value || query,
+        isCinema ? undefined : (avCode || currentKeyword.value || undefined),
+        currentDurationSeconds.value,
+      )
+      const preference = await subtitlePreference.getPreference(pickcode)
+      subtitles.state.value = ranked.map(item => ({
+        ...item,
+        default: preference ? preference.id === item.id : item.default,
+      }))
+    }
+    finally {
+      isSearching.value = false
+    }
+  }
+
   const clear = () => {
-    subtitles.execute(0, '')
+    subtitles.execute(0, '', '', '')
     currentId.value = undefined
+    currentFilename.value = ''
+    currentKeyword.value = ''
+    currentDurationSeconds.value = undefined
+    currentIsCinema.value = false
   }
 
   return {
     ...subtitles,
+    isSearching,
+    searchSubtitles,
     clear,
   }
 }

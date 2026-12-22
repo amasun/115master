@@ -3,7 +3,7 @@ import type { IndexedVideo, LibraryFileItem } from './types'
 import type { MarkerDoc } from '@/utils/markers/types'
 import { normalizeAvNumber } from '@/utils/jav/avNumber'
 import { hasAdVideoKeyword } from './adVideoDetect'
-import { isLadaFileName, isLtxFileName, UNCENSORED_SUFFIX_RE } from './uncensoredDetector'
+import { AI_CRACKED_SUFFIX_RE, isLadaFileName, isLtxFileName, UNCENSORED_SUFFIX_RE } from './uncensoredDetector'
 
 export type DuplicateKind = 'sha1' | 'avNumber' | 'edition' | 'similar'
 
@@ -275,7 +275,11 @@ export function scoreFileForKeep(
     reasons.push('蓝光版')
   }
 
-  if (UNCENSORED_SUFFIX_RE.test(file.name) || /无码|無碼|破解|流出|去码|去碼|破坏版|破壞版|无修正|無修正/.test(file.name)) {
+  if (
+    UNCENSORED_SUFFIX_RE.test(file.name)
+    || AI_CRACKED_SUFFIX_RE.test(file.name)
+    || /无码|無碼|破解|流出|去码|去碼|破坏版|破壞版|无修正|無修正/.test(file.name)
+  ) {
     parts.push(100)
     reasons.push('无码/破解版')
   }

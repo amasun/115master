@@ -197,6 +197,10 @@ export interface XPlayerProps {
   onThumbnailRequest?: ThumbnailRequest
   /** 字幕改变 */
   onSubtitleChange?: (subtitle: Subtitle | null) => void
+  /** 手动搜索字幕 */
+  onSubtitleSearch?: (keyword: string) => Promise<void> | void
+  /** 手动搜索字幕加载态 */
+  subtitleSearching?: boolean
   /** 播放器可播放 */
   onCanplay?: (ctx: PlayerContext) => void
   /** 更新当前时间 */

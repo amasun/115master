@@ -6,7 +6,7 @@
     class="relative"
     :class="styles.btn.root"
     :title="subtitleTip"
-    :disabled="subtitles.loading.value || !subtitles.ready.value || subtitles.list.value?.length === 0"
+    :disabled="subtitles.loading.value || !subtitles.ready.value || (!subtitles.hasSubtitles.value && !rootProps.onSubtitleSearch)"
     @click="toggleMenu"
   >
     <!-- loading -->
@@ -34,41 +34,76 @@
     :trigger="buttonRef"
     placement="top"
   >
-    <ul v-if="subtitles.hasSubtitles.value" :class="styles.menu.root">
-      <li
-        v-for="item in menuItems"
-        :key="item.id"
+    <div class="flex min-w-72 flex-col gap-1.5">
+      <form
+        v-if="rootProps.onSubtitleSearch"
+        class="flex items-center gap-1.5 px-1.5 pt-1"
+        @submit.prevent="handleManualSearch"
+        @keydown.stop
+        @keyup.stop
+        @keypress.stop
       >
-        <a
-          :class="[
-            styles.menu.a,
-            {
-              [styles.menu.active]: item.value?.id === subtitles.current.value?.id,
-            },
-          ]"
-          :title="item.label"
-          @click="handleSubtitleSelect(item.value)"
+        <input
+          v-model="searchKeyword"
+          type="text"
+          placeholder="搜索片名 / 番号 / 关键词..."
+          class="input input-xs h-7 flex-1 border-white/15 bg-white/10 text-xs text-white placeholder:text-white/40 focus:border-primary focus:outline-none"
         >
-          <Icon v-if="item.icon" :class="styles.menu.icon" :name="item.icon" />
-          <template v-if="item.id !== -1">
-            <SubtitleDisplay
-              :label="item.label"
-              :format="item.raw?.format"
-              :source="item.value?.source"
-              :subtitle-index="item.index"
-              :total="subtitles.total.value"
-              :show-actions="true"
-              :active="item.value?.id === subtitles.current.value?.id"
-              @view="viewSubtitle(item.value!)"
-              @download="downloadSubtitle(item.value!)"
-            />
-          </template>
-          <template v-else>
-            <span :class="styles.menu.label">{{ item.label }}</span>
-          </template>
-        </a>
-      </li>
-    </ul>
+        <Button
+          type="submit"
+          color="primary"
+          variant="solid"
+          size="xs"
+          class="h-7 shrink-0 px-2.5 text-xs"
+          :disabled="Boolean(rootProps.subtitleSearching) || !searchKeyword.trim()"
+        >
+          {{ rootProps.subtitleSearching ? '搜索中' : '搜索' }}
+        </Button>
+      </form>
+
+      <ul v-if="subtitles.hasSubtitles.value" :class="styles.menu.root">
+        <li
+          v-for="item in menuItems"
+          :key="item.id"
+        >
+          <a
+            :class="[
+              styles.menu.a,
+              {
+                [styles.menu.active]: item.value?.id === subtitles.current.value?.id,
+              },
+            ]"
+            :title="item.label"
+            @click="handleSubtitleSelect(item.value)"
+          >
+            <Icon v-if="item.icon" :class="styles.menu.icon" :name="item.icon" />
+            <template v-if="item.id !== -1">
+              <SubtitleDisplay
+                :label="item.label"
+                :format="item.raw?.format"
+                :source="item.value?.source"
+                :subtitle-index="item.index"
+                :total="subtitles.total.value"
+                :show-actions="true"
+                :active="item.value?.id === subtitles.current.value?.id"
+                @view="viewSubtitle(item.value!)"
+                @download="downloadSubtitle(item.value!)"
+              />
+            </template>
+            <template v-else>
+              <span :class="styles.menu.label">{{ item.label }}</span>
+            </template>
+          </a>
+        </li>
+      </ul>
+
+      <div
+        v-else
+        class="px-3 py-3 text-center text-xs text-white/55"
+      >
+        暂无自动匹配字幕，可输入片名或英文名手动搜索
+      </div>
+    </div>
   </Popup>
 </template>
 
@@ -102,15 +137,17 @@ const styles = clsx({
   activeLine: 'bg-primary pointer-events-none absolute bottom-1 left-1/2 h-[2.5px] w-4 -translate-x-1/2 rounded-full',
 })
 
-const { subtitles, shortcuts, logger } = usePlayerContext()
+const { subtitles, shortcuts, logger, rootProps } = usePlayerContext()
 const menuVisible = shallowRef(false)
 const buttonRef = shallowRef<HTMLElement>()
+const searchKeyword = shallowRef('')
 
 const NAME = '字幕'
 
 const subtitleTip = computed(() => {
-  if (!subtitles.list.value?.length)
-    return '未找到字幕'
+  if (!subtitles.list.value?.length) {
+    return rootProps.onSubtitleSearch ? '字幕（点击手动搜索）' : '未找到字幕'
+  }
 
   const tip = shortcuts.getShortcutsTip('toggleSubtitle')
   return `${NAME}${tip}`
@@ -127,7 +164,7 @@ const menuItems = computed(() => {
       index: null,
     },
     ...(subtitles.list.value ?? []).map((item, idx) => ({
-      id: item.url,
+      id: item.id || item.url || `sub-${idx}`,
       label: item.label,
       value: item,
       icon: undefined,
@@ -188,5 +225,13 @@ function toggleMenu() {
 function handleSubtitleSelect(subtitle: Subtitle | null) {
   menuVisible.value = false
   subtitles.change(subtitle)
+}
+
+function handleManualSearch() {
+  const query = searchKeyword.value.trim()
+  if (!query || !rootProps.onSubtitleSearch) {
+    return
+  }
+  void rootProps.onSubtitleSearch(query)
 }
 </script>
