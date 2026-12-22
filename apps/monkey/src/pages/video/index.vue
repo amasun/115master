@@ -2,7 +2,7 @@
   <div
     data-video-page
     data-theme="dark"
-    :data-theatre="preferences.theatre"
+    :data-theatre="theatreModel"
     :data-fullscreen="isFullscreen"
     :class="[
       styles.container.main,
@@ -23,9 +23,12 @@
       <div
         class="flex w-full flex-col"
         :class="[
-          !props.overlay && 'video-cinema-shell video-cinema-shell--expanded',
-          !props.overlay && !isViewportFill && 'gap-2.5',
-          !props.overlay && isViewportFill && 'gap-0',
+          !props.overlay && [
+            'video-cinema-shell',
+            isViewportFill
+              ? 'video-cinema-shell--expanded gap-0'
+              : ['gap-2.5', { 'video-cinema-shell--playlist': preferences.showPlaylist }],
+          ],
         ]"
       >
         <div
@@ -91,7 +94,7 @@
             <XPlayer
               ref="xplayerRef"
               v-model:show-playlist="preferences.showPlaylist"
-              v-model:theatre="preferences.theatre"
+              v-model:theatre="theatreModel"
               v-model:volume="preferences.volume"
               v-model:muted="preferences.muted"
               v-model:playback-rate="preferences.playbackRate"
@@ -409,7 +412,7 @@ const styles = clsx({
       'relative flex w-full items-center justify-center overflow-hidden',
       'bg-black',
     ],
-    pageMainStandalone: 'min-h-screen bg-black px-2 py-5 sm:px-5 sm:py-6',
+    pageMainStandalone: 'min-h-0 bg-black px-2 py-5 sm:px-5 sm:py-6',
     pageMainOverlay: 'min-h-0 w-full bg-black p-0',
     pageMainTheatre: 'h-screen min-h-0 bg-black p-0!',
     pageMainOverlayTheatre: 'h-dvh min-h-0 w-full bg-black p-0!',
@@ -462,8 +465,21 @@ if (typeof document !== 'undefined') {
   useEventListener(document, 'mozfullscreenchange', updateFullscreenState)
   useEventListener(document, 'MSFullscreenChange', updateFullscreenState)
 }
+/** 独立播放页默认以剧院模式启动，支持用户手动切回正常模式；浮窗模式复用偏好设置 */
+const standaloneTheatre = shallowRef(true)
+const theatreModel = computed({
+  get: () => (props.overlay ? preferences.value.theatre : standaloneTheatre.value),
+  set: (value: boolean) => {
+    if (props.overlay) {
+      preferences.value.theatre = value
+    }
+    else {
+      standaloneTheatre.value = value
+    }
+  },
+})
 /** 是否铺满视口（全屏或剧院模式） */
-const isViewportFill = computed(() => isFullscreen.value || preferences.value.theatre)
+const isViewportFill = computed(() => isFullscreen.value || theatreModel.value)
 /** 播放页影片详情开关 */
 const showMovieInfo = useUserSetting('enablePlayerMovieInfo')
 /** 参数 */

@@ -1,13 +1,18 @@
 /**
  * 稳健聚合多帧得分：
  * - 有效帧不足 `minValid` 时返回 null（拒绝给出不可靠分数）
- * - 有效帧 >= `dropLowestAt` 时去掉最低 1 帧（防止单帧运动模糊/失焦拉低全片）
- * - 取剩余帧中位数，四舍五入并夹到 1–100
+ * - 指定 `topK > 0` 时取最清晰的 Top-K 帧均值（天然免疫电影景深虚化/动作模糊帧）
+ * - 否则有效帧 >= `dropLowestAt` 时去掉最低 1 帧后取中位数，四舍五入并夹到 1–100
  */
-export function aggregateScores(scores, { minValid = 3, dropLowestAt = 4 } = {}) {
+export function aggregateScores(scores, { minValid = 3, dropLowestAt = 4, topK = 0 } = {}) {
   const valid = scores.filter(s => Number.isFinite(s)).sort((a, b) => a - b)
   if (valid.length < minValid)
     return null
+  if (topK > 0) {
+    const top = valid.slice(-Math.min(topK, valid.length))
+    const mean = top.reduce((sum, v) => sum + v, 0) / top.length
+    return Math.min(100, Math.max(1, Math.round(mean)))
+  }
   const kept = valid.length >= dropLowestAt ? valid.slice(1) : valid
   const mid = Math.floor(kept.length / 2)
   const median = kept.length % 2 === 1 ? kept[mid] : (kept[mid - 1] + kept[mid]) / 2

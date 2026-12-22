@@ -96,6 +96,8 @@ export async function probeMedia(input, { headers, timeoutMs = 60_000 } = {}) {
     width: Number(stream.width) || 0,
     height: Number(stream.height) || 0,
     codec: String(stream.codec_name ?? ''),
+    colorTransfer: String(stream.color_transfer ?? ''),
+    colorPrimaries: String(stream.color_primaries ?? ''),
     bitrateKbps: json.format?.bit_rate ? Math.round(Number(json.format.bit_rate) / 1000) : undefined,
     tags: json.format?.tags ?? {},
   }
@@ -125,9 +127,21 @@ export async function extractGrayFrame(input, { t, width, height, headers, timeo
   return stdout
 }
 
-/** 抽取指定时刻的原分辨率 PNG 帧到磁盘，用于 Python 深度学习评分引擎 */
-export async function extractPngFrame(input, { t, outPath, headers, timeoutMs = 90_000 }) {
-  await runBinary('ffmpeg', [
+/** 判断视频流是否为 HDR（PQ / HLG） */
+export function isHdrStream(probe) {
+  const tr = String(probe?.colorTransfer ?? '').toLowerCase()
+  return tr === 'smpte2084' || tr === 'arib-std-b67'
+}
+
+/** 抽取指定时刻的 PNG 帧到磁盘，用于 Python 深度学习评分引擎（自动缩放到 maxWidth 并在需要时做 HDR→BT.709 色调映射） */
+export async function extractPngFrame(input, { t, outPath, headers, maxWidth = 1024, hdr = false, timeoutMs = 90_000 }) {
+  const filters = []
+  if (hdr)
+    filters.push('zscale=t=linear:npl=200,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,format=rgb24')
+  if (maxWidth > 0)
+    filters.push(`scale='min(${maxWidth},iw)':-2:flags=lanczos`)
+
+  const args = [
     '-hide_banner',
     '-loglevel',
     'error',
@@ -139,8 +153,12 @@ export async function extractPngFrame(input, { t, outPath, headers, timeoutMs = 
     input,
     '-frames:v',
     '1',
-    outPath,
-  ], { timeoutMs })
+  ]
+  if (filters.length > 0)
+    args.push('-vf', filters.join(','))
+  args.push(outPath)
+
+  await runBinary('ffmpeg', args, { timeoutMs })
   return outPath
 }
 

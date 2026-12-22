@@ -229,7 +229,7 @@ export function compareEntries(
       return -1
     if (qa !== qb)
       return (qa - qb) * factor
-    // 同分稳定兜底：体积大者在前，再落入入库时间
+    /** 同分稳定兜底：体积大者在前，再落入入库时间 */
     const sizeDiff = b.totalSize - a.totalSize
     if (sizeDiff !== 0)
       return sizeDiff

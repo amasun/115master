@@ -7,7 +7,7 @@ import { PACKAGE_ROOT, loadScoringConfig } from './lib/config.mjs'
 import { createClient, resolveAuth } from './lib/client115.mjs'
 import { mergeQualityIntoDesc } from './lib/descBlock.mjs'
 import { appendLedger, exportScores, loadLedger, summarize } from './lib/ledger.mjs'
-import { detectTopiq, scoreVideo } from './lib/scoreVideo.mjs'
+import { createTopiqWorker, detectTopiq, scoreVideo } from './lib/scoreVideo.mjs'
 import { runBinary } from './lib/frames.mjs'
 
 const HELP = `115 视频画质抽样打分工具（零外部依赖，仅需 Node >= 20 与 ffmpeg/ffprobe）
@@ -165,6 +165,11 @@ async function cmdScan(values, config) {
 
   const client = await createClient({ cookieFile: values['cookie-file'] })
   const ledger = loadLedger(ledgerPath)
+  const topiqWorker = engine === 'topiq' ? createTopiqWorker({ pythonBin }) : null
+  if (topiqWorker) {
+    const started = await topiqWorker.ensureStarted()
+    console.error(`[scan] Python TOPIQ 常驻进程已就绪 (device=${started.device})`)
+  }
   console.error(`[scan] 引擎=${engine} 并发=${concurrency} 写备注=${writeDesc ? '是' : '否（仅本地出分）'} 账本=${ledgerPath}`)
 
   const all = await client.listVideos({ cid: values.cid })
@@ -175,62 +180,68 @@ async function cmdScan(values, config) {
   console.error(`[scan] 目录内视频 ${all.length} 部，本次待评分 ${candidates.length} 部`)
 
   let done = 0
-  await pool(candidates, concurrency, async (video) => {
-    const base = { fid: video.fid, pickCode: video.pickCode, name: video.name, size: video.size, engine }
-    try {
-      await sleep(config.network.urlDelayMs)
-      const url = await client.getDirectUrl(video.pickCode)
-      const result = await scoreVideo(url, {
-        config,
-        headers: client.mediaHeaders,
-        engine,
-        frames,
-        pythonBin,
-        duration: video.duration,
-        refreshUrl: async () => {
-          await sleep(config.network.urlDelayMs)
-          return client.getDirectUrl(video.pickCode)
-        },
-      })
-      const row = {
-        ...base,
-        status: result.status,
-        q: result.q,
-        grade: result.grade,
-        width: result.width,
-        height: result.height,
-        duration: Math.round(result.duration),
-        frames: briefFrames(result.frames),
-        qAt: formatDate(),
-        written: false,
-      }
-      if (writeDesc && result.q !== null) {
-        const current = await client.getDesc(video.fid)
-        const merged = mergeQualityIntoDesc(current, { q: result.q, qAt: row.qAt })
-        if (merged.truncated) {
-          row.writeSkipped = 'desc_too_long'
+  try {
+    await pool(candidates, concurrency, async (video) => {
+      const base = { fid: video.fid, pickCode: video.pickCode, name: video.name, size: video.size, engine }
+      try {
+        await sleep(config.network.urlDelayMs)
+        const url = await client.getDirectUrl(video.pickCode)
+        const result = await scoreVideo(url, {
+          config,
+          headers: client.mediaHeaders,
+          engine,
+          frames,
+          pythonBin,
+          topiqWorker,
+          duration: video.duration,
+          refreshUrl: async () => {
+            await sleep(config.network.urlDelayMs)
+            return client.getDirectUrl(video.pickCode)
+          },
+        })
+        const row = {
+          ...base,
+          status: result.status,
+          q: result.q,
+          grade: result.grade,
+          width: result.width,
+          height: result.height,
+          duration: Math.round(result.duration),
+          frames: briefFrames(result.frames),
+          qAt: formatDate(),
+          written: false,
         }
-        else {
-          if (merged.desc !== current) {
-            await client.setDesc(video.fid, merged.desc)
-            await sleep(config.network.writeDelayMs)
+        if (writeDesc && result.q !== null) {
+          const current = await client.getDesc(video.fid)
+          const merged = mergeQualityIntoDesc(current, { q: result.q, qAt: row.qAt })
+          if (merged.truncated) {
+            row.writeSkipped = 'desc_too_long'
           }
-          row.written = true
+          else {
+            if (merged.desc !== current) {
+              await client.setDesc(video.fid, merged.desc)
+              await sleep(config.network.writeDelayMs)
+            }
+            row.written = true
+          }
         }
+        appendLedger(ledgerPath, row)
+        ledger.set(video.fid, row)
+        done += 1
+        console.error(`[${done}/${candidates.length}] ${video.name} → ${result.q ?? '—'}${result.grade ? ` (${result.grade})` : ''}${row.written ? ' ✔已写入备注' : ''}`)
       }
-      appendLedger(ledgerPath, row)
-      ledger.set(video.fid, row)
-      done += 1
-      console.error(`[${done}/${candidates.length}] ${video.name} → ${result.q ?? '—'}${result.grade ? ` (${result.grade})` : ''}${row.written ? ' ✔已写入备注' : ''}`)
-    }
-    catch (error) {
-      const row = { ...base, status: 'error', q: null, error: String(error.message).slice(0, 200), qAt: formatDate(), written: false }
-      appendLedger(ledgerPath, row)
-      ledger.set(video.fid, row)
-      done += 1
-      console.error(`[${done}/${candidates.length}] ${video.name} ✖ ${row.error}`)
-    }
-  })
+      catch (error) {
+        const row = { ...base, status: 'error', q: null, error: String(error.message).slice(0, 200), qAt: formatDate(), written: false }
+        appendLedger(ledgerPath, row)
+        ledger.set(video.fid, row)
+        done += 1
+        console.error(`[${done}/${candidates.length}] ${video.name} ✖ ${row.error}`)
+      }
+    })
+  }
+  finally {
+    topiqWorker?.close()
+  }
 
   const summary = summarize(ledger, config.grades)
   console.log(JSON.stringify({ ledger: ledgerPath, processedThisRun: candidates.length, ...summary }, null, 2))

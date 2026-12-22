@@ -1,6 +1,6 @@
 {
   "_comment": "画质评分唯一配置源：采样点、等级阈值、CPU 启发式引擎校准常量。等级阈值与 115master 影视库前端 (S>=85 / A>=75 / B>=60 / 其余 C) 保持一致。",
-  "samplePoints": [0.15, 0.35, 0.55, 0.75, 0.85],
+  "samplePoints": [0.1, 0.21, 0.32, 0.43, 0.54, 0.65, 0.76, 0.87],
   "shortVideoSamplePoints": [0.2, 0.5, 0.8],
   "shortVideoMaxSeconds": 30,
   "minValidFrames": 3,
@@ -20,6 +20,22 @@
     "d1": 0.48,
     "weightSharpness": 0.5,
     "weightNativeDetail": 0.5
+  },
+  "topiq": {
+    "_comment": "TOPIQ-NR (CFANet KonIQ-10k) 原生训练尺度为 ~1024px；使用 8 帧抽样 + Top-3 清晰帧均值免疫电影景深虚化/动作模糊，HDR 10-bit 经 mobius 色调映射并加 hdrBonus 补偿动态范围压缩。",
+    "model": "topiq_nr",
+    "maxWidth": 1024,
+    "hdrTonemap": true,
+    "hdrBonus": 10,
+    "topK": 3,
+    "calibrationAnchors": [
+      [20, 20],
+      [35, 45],
+      [44, 60],
+      [54, 75],
+      [64, 85],
+      [78, 96]
+    ]
   },
   "network": {
     "ffmpegTimeoutMs": 90000,

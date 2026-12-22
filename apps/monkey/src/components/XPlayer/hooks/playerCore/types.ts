@@ -11,6 +11,20 @@ export enum PlayerCoreType {
 }
 
 /**
+ * 统一音频轨道信息
+ */
+export interface PlayerAudioTrack {
+  /** 轨道 ID */
+  id: number
+  /** 显示名称 */
+  label: string
+  /** 语言代码 */
+  language?: string
+  /** 当前内核是否支持解码 */
+  supported: boolean
+}
+
+/**
  * 播放器核心事件
  */
 export interface PlayerCoreEvents {

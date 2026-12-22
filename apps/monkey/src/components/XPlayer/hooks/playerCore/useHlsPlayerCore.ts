@@ -1,8 +1,8 @@
 import type { HlsConfig } from 'hls.js'
-import type { PlayerCoreMethods } from './types'
+import type { PlayerAudioTrack, PlayerCoreMethods } from './types'
 import type { PlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
 import Hls from 'hls.js'
-import { shallowRef } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { PlayerCoreType } from './types'
 import { useNativePlayerCore } from './useNativePlayerCore'
 
@@ -34,6 +34,11 @@ export function useHlsPlayerCore(ctx: PlayerContext) {
    */
   const stats = shallowRef<{ bandwidth: number } | undefined>(undefined)
 
+  /** 音频轨道列表 */
+  const audioTracks = ref<PlayerAudioTrack[]>([])
+  /** 当前音频轨道 ID */
+  const audioTrackId = ref<number | null>(null)
+
   /** 继承原生驱动 */
   const videoNative = useNativePlayerCore(ctx)
 
@@ -45,14 +50,38 @@ export function useHlsPlayerCore(ctx: PlayerContext) {
     return hlsRef.value
   }
 
-  /** 绑定带宽统计事件 */
-  function bindBandwidthStats(hls: Hls) {
+  /** 绑定带宽与音轨统计事件 */
+  function bindHlsEvents(hls: Hls) {
     hls.on(Hls.Events.FRAG_LOADED, () => {
       const bitsPerSecond = hls.bandwidthEstimate || 0
       if (bitsPerSecond > 0) {
         stats.value = { bandwidth: bitsPerSecond / 8 }
       }
     })
+
+    const syncAudioTracks = () => {
+      const tracks = (hls.audioTracks ?? []).map((track, index) => ({
+        id: typeof track.id === 'number' ? track.id : index,
+        label: track.name || track.lang || `音轨 ${index + 1}`,
+        language: track.lang || undefined,
+        supported: true,
+      }))
+      audioTracks.value = tracks
+      audioTrackId.value = hls.audioTrack >= 0 ? hls.audioTrack : (tracks[0]?.id ?? null)
+    }
+
+    hls.on(Hls.Events.MANIFEST_PARSED, syncAudioTracks)
+    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, syncAudioTracks)
+    hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_event, data) => {
+      audioTrackId.value = data.id
+    })
+  }
+
+  /** 切换音轨 */
+  function setAudioTrack(id: number) {
+    const hls = getHlsRef()
+    hls.audioTrack = id
+    audioTrackId.value = id
   }
 
   /** 方法 */
@@ -68,7 +97,7 @@ export function useHlsPlayerCore(ctx: PlayerContext) {
         ...ctx.rootProps.hlsConfig,
         ...config,
       })
-      bindBandwidthStats(getHlsRef())
+      bindHlsEvents(getHlsRef())
     },
     load: (url: string, lastTime?: number) => {
       const videoElement = videoNative.getRenderElement() as HTMLVideoElement
@@ -87,6 +116,8 @@ export function useHlsPlayerCore(ctx: PlayerContext) {
         hlsRef.value = null
       }
       stats.value = undefined
+      audioTracks.value = []
+      audioTrackId.value = null
       return videoNative.destroy()
     },
   }
@@ -96,5 +127,8 @@ export function useHlsPlayerCore(ctx: PlayerContext) {
     ...methods,
     type: PlayerCoreType.Hls as const,
     stats,
+    audioTracks,
+    audioTrackId,
+    setAudioTrack,
   }
 }

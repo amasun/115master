@@ -201,11 +201,9 @@ export function useSources(ctx: PlayerContext) {
         await playerCore.value.pause()
       }
 
-      await initializeVideo(current.value, type)
+      await initializeVideo(current.value, type, currentTime)
 
       if (playerCore.value) {
-        await playerCore.value.seek(currentTime)
-
         // 恢复播放状态
         if (!wasPaused) {
           await playerCore.value.play()

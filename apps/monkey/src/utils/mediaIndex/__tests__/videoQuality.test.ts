@@ -110,19 +110,19 @@ describe('videoQuality', () => {
       f_high: { q: 92 },
     })
 
-    // 未传入 qualityByFid 时完全不影响普通用户
+    /** 未传入 qualityByFid 时完全不影响普通用户 */
     const noQuality = index.query({ ...baseFilter, qualityGrades: ['S'] })
     expect(noQuality.map(e => e.mediaKey)).toEqual(['unrated', 'low', 'mid', 'high'])
 
-    // 画质降序：高分在前，未评分恒沉底
+    /** 画质降序：高分在前，未评分恒沉底 */
     const descSorted = index.query({ ...baseFilter, sortBy: 'quality', sortAsc: false }, { qualityByFid })
     expect(descSorted.map(e => e.mediaKey)).toEqual(['high', 'mid', 'low', 'unrated'])
 
-    // 画质升序：低分在前，未评分依然沉底（Nulls Last）
+    /** 画质升序：低分在前，未评分依然沉底（Nulls Last） */
     const ascSorted = index.query({ ...baseFilter, sortBy: 'quality', sortAsc: true }, { qualityByFid })
     expect(ascSorted.map(e => e.mediaKey)).toEqual(['low', 'mid', 'high', 'unrated'])
 
-    // 多选筛选：S + unrated
+    /** 多选筛选：S + unrated */
     const filtered = index.query({ ...baseFilter, qualityGrades: ['S', 'unrated'], sortBy: 'quality', sortAsc: false }, { qualityByFid })
     expect(filtered.map(e => e.mediaKey)).toEqual(['high', 'unrated'])
   })

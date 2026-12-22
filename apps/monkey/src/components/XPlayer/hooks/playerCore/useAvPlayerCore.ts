@@ -3,7 +3,7 @@ import type AVPlayer from '@libmedia/avplayer'
 import type { AVPlayerOptions } from '@libmedia/avplayer'
 import type { AVCodecParameters, AVRational } from '@libmedia/avutil'
 import type { Data } from '@libmedia/common'
-import type { PlayerCoreMethods } from './types'
+import type { PlayerAudioTrack, PlayerCoreMethods } from './types'
 import type { PlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
 import { Events as AVPlayerEvents } from '@libmedia/avplayer'
 import { AVCodecID } from '@libmedia/avutil'
@@ -308,6 +308,16 @@ export function useAvPlayerCore(ctx: PlayerContext) {
     )
   }
 
+  /** 统一音频轨道列表 */
+  const audioTracks = computed<PlayerAudioTrack[]>(() => {
+    return audioStreams.value.map(stream => ({
+      id: stream.id,
+      label: stream.metadata.title ?? `音轨 ${stream.id}`,
+      language: stream.metadata.language,
+      supported: isSupportStream(stream),
+    }))
+  })
+
   /** 获取首选音频流 */
   const getPreferredAudioStream = (streams: Stream[]) => {
     return streams.find((stream) => {
@@ -418,6 +428,12 @@ export function useAvPlayerCore(ctx: PlayerContext) {
           if (preferredAudioStream) {
             await player.selectAudio(preferredAudioStream.id)
             audioStreamId.value = preferredAudioStream.id
+          }
+          else {
+            const fallbackAudio = audioStreams.value.find(isSupportStream)
+            if (fallbackAudio) {
+              audioStreamId.value = fallbackAudio.id
+            }
           }
 
           // 恢复收集统计信息
@@ -571,12 +587,15 @@ export function useAvPlayerCore(ctx: PlayerContext) {
     stats,
     streams,
     audioStreams,
+    audioTracks,
     videoStreams,
     audioStreamId,
+    audioTrackId: audioStreamId,
     videoStreamId,
     subtitleStreamId,
     isSupportStream,
     setAudioStream,
+    setAudioTrack: setAudioStream,
     type: PlayerCoreType.AvPlayer as const,
   }
 }

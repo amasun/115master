@@ -1,10 +1,22 @@
-import type { PlayerCoreMethods } from './types'
+import type { PlayerAudioTrack, PlayerCoreMethods } from './types'
 import type { PlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
-import { shallowRef } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { EVENTS } from '@/components/XPlayer/events'
 import { PlayerCoreType } from './types'
 import { useCatchVideoFramedDropped, useCatchVideoTrackLoss } from './useCatchVideo'
 import { usePlayerCoreState } from './usePlayerCoreState'
+
+interface NativeAudioTrackItem {
+  id?: string
+  label?: string
+  language?: string
+  enabled: boolean
+}
+
+interface NativeAudioTrackList extends EventTarget {
+  [index: number]: NativeAudioTrackItem
+  length: number
+}
 
 /**
  * 原生播放器核心
@@ -12,6 +24,13 @@ import { usePlayerCoreState } from './usePlayerCoreState'
 export function useNativePlayerCore(_ctx: PlayerContext) {
   /** 视频元素 */
   const renderElementRef = shallowRef<HTMLVideoElement>()
+  /** 音频轨道列表 */
+  const audioTracks = ref<PlayerAudioTrack[]>([])
+  /** 当前音频轨道 ID */
+  const audioTrackId = ref<number | null>(null)
+  /** 浏览器原生是否支持 audioTracks API */
+  const supportsNativeAudioTracks = shallowRef(false)
+  let cleanupAudioTrackListeners: (() => void) | null = null
 
   /** 状态 */
   const state = usePlayerCoreState()
@@ -122,6 +141,79 @@ export function useNativePlayerCore(_ctx: PlayerContext) {
     },
   }
 
+  function getNativeAudioTrackList(videoElement: HTMLVideoElement): NativeAudioTrackList | undefined {
+    return (videoElement as HTMLVideoElement & { audioTracks?: NativeAudioTrackList }).audioTracks
+  }
+
+  function syncNativeAudioTracks(videoElement: HTMLVideoElement) {
+    const trackList = getNativeAudioTrackList(videoElement)
+    if (!trackList) {
+      supportsNativeAudioTracks.value = false
+      audioTracks.value = []
+      audioTrackId.value = null
+      return
+    }
+
+    supportsNativeAudioTracks.value = true
+    const tracks: PlayerAudioTrack[] = []
+    let activeId: number | null = null
+
+    for (let i = 0; i < trackList.length; i++) {
+      const track = trackList[i]
+      if (!track)
+        continue
+      if (track.enabled && activeId === null) {
+        activeId = i
+      }
+      tracks.push({
+        id: i,
+        label: track.label || track.language || `音轨 ${i + 1}`,
+        language: track.language || undefined,
+        supported: true,
+      })
+    }
+
+    audioTracks.value = tracks
+    audioTrackId.value = activeId ?? tracks[0]?.id ?? null
+  }
+
+  function bindNativeAudioTrackListeners(videoElement: HTMLVideoElement) {
+    cleanupAudioTrackListeners?.()
+    cleanupAudioTrackListeners = null
+
+    const trackList = getNativeAudioTrackList(videoElement)
+    if (!trackList?.addEventListener)
+      return
+
+    const handleTrackChange = () => syncNativeAudioTracks(videoElement)
+    trackList.addEventListener('addtrack', handleTrackChange)
+    trackList.addEventListener('removetrack', handleTrackChange)
+    trackList.addEventListener('change', handleTrackChange)
+
+    cleanupAudioTrackListeners = () => {
+      trackList.removeEventListener('addtrack', handleTrackChange)
+      trackList.removeEventListener('removetrack', handleTrackChange)
+      trackList.removeEventListener('change', handleTrackChange)
+    }
+  }
+
+  function setAudioTrack(id: number) {
+    const videoElement = renderElementRef.value
+    if (!videoElement)
+      return
+    const trackList = getNativeAudioTrackList(videoElement)
+    if (!trackList || id < 0 || id >= trackList.length)
+      return
+
+    for (let i = 0; i < trackList.length; i++) {
+      const track = trackList[i]
+      if (track) {
+        track.enabled = i === id
+      }
+    }
+    audioTrackId.value = id
+  }
+
   function onInitEvents() {
     for (const [event, handler] of Object.entries(eventHanldes)) {
       on(event as keyof HTMLMediaElementEventMap, handler)
@@ -134,6 +226,8 @@ export function useNativePlayerCore(_ctx: PlayerContext) {
         state.duration.value = videoElement.duration
         state.videoWidth.value = videoElement.videoWidth
         state.videoHeight.value = videoElement.videoHeight
+        syncNativeAudioTracks(videoElement)
+        bindNativeAudioTrackListeners(videoElement)
 
         // 初始化播放时间
         if (lastTime !== undefined || state.currentTime.value > 0) {
@@ -291,6 +385,11 @@ export function useNativePlayerCore(_ctx: PlayerContext) {
         return Promise.resolve()
 
       offListeners()
+      cleanupAudioTrackListeners?.()
+      cleanupAudioTrackListeners = null
+      audioTracks.value = []
+      audioTrackId.value = null
+      supportsNativeAudioTracks.value = false
 
       // 停止播放并清理
       videoElement.pause()
@@ -315,6 +414,10 @@ export function useNativePlayerCore(_ctx: PlayerContext) {
     offListeners,
     loadWithPromise,
     renderElementRef,
+    audioTracks,
+    audioTrackId,
+    supportsNativeAudioTracks,
+    setAudioTrack,
     type: PlayerCoreType.Native as const,
   }
 }
