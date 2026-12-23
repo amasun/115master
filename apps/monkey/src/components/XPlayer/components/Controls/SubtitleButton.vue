@@ -47,7 +47,7 @@
           v-model="searchKeyword"
           type="text"
           placeholder="搜索片名 / 番号 / 关键词..."
-          class="input input-xs h-7 flex-1 border-white/15 bg-white/10 text-xs text-white placeholder:text-white/40 focus:border-primary focus:outline-none"
+          class="input input-xs focus:border-primary h-7 flex-1 border-white/15 bg-white/10 text-xs text-white placeholder:text-white/40 focus:outline-none"
         >
         <Button
           type="submit"
