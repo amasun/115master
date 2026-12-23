@@ -203,6 +203,7 @@
           v-for="grade in QUALITY_GRADES"
           :key="grade"
           type="button"
+          :title="`${grade} 级 · ${QUALITY_GRADE_STYLE[grade].label}（${QUALITY_GRADE_STYLE[grade].range}）`"
           class="btn btn-xs shrink-0 gap-1 rounded-full font-normal whitespace-nowrap"
           :class="store.filter.qualityGrades?.includes(grade) ? 'btn-primary font-medium' : 'btn-ghost'"
           @click="store.toggleQualityGrade(grade)"

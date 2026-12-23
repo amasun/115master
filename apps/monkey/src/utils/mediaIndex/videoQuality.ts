@@ -94,10 +94,18 @@ export function countQualityFacets(
   return counts
 }
 
-/** 等级对应的语义色（Tailwind 文本色类 + 色点背景类），双主题通用 */
-export const QUALITY_GRADE_STYLE: Readonly<Record<QualityGrade, { text: string, dot: string }>> = {
-  S: { text: 'text-emerald-500', dot: 'bg-emerald-500' },
-  A: { text: 'text-sky-500', dot: 'bg-sky-500' },
-  B: { text: 'text-amber-500', dot: 'bg-amber-500' },
-  C: { text: 'text-rose-500', dot: 'bg-rose-500' },
+export interface QualityGradeStyle {
+  label: string
+  range: string
+  badgeClass: string
+  text: string
+  dot: string
+}
+
+/** 等级对应的金属质感视觉规范（S 金 / A 银 / B 铜 / C 铁），双主题通用 */
+export const QUALITY_GRADE_STYLE: Readonly<Record<QualityGrade, QualityGradeStyle>> = {
+  S: { label: '臻享', range: '≥ 85', badgeClass: 'quality-badge-s', text: 'text-amber-300', dot: 'bg-amber-400' },
+  A: { label: '高清', range: '75–84', badgeClass: 'quality-badge-a', text: 'text-slate-200', dot: 'bg-slate-300' },
+  B: { label: '标准', range: '60–74', badgeClass: 'quality-badge-b', text: 'text-orange-300', dot: 'bg-orange-400' },
+  C: { label: '偏糊', range: '< 60', badgeClass: 'quality-badge-c', text: 'text-zinc-400', dot: 'bg-zinc-400' },
 }

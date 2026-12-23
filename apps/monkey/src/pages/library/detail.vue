@@ -425,14 +425,15 @@
                     <Icon :name="I.SORT_DATABASE" class="text-base-content/50 text-base" />
                     <span>{{ format.fileSize(entry.totalSize) }}</span>
                   </span>
-                  <span
+                  <QualityBadge
                     v-if="entryQualityBadge"
-                    class="inline-flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-0.5 text-xs"
-                    :title="entryQualityBadge.title"
-                  >
-                    <span class="size-1.5 rounded-full" :class="entryQualityBadge.dotClass" />
-                    <span>画质 {{ entryQualityBadge.score }} ({{ entryQualityBadge.grade }})</span>
-                  </span>
+                    :score="entryQualityBadge.score"
+                    :q-at="entryQualityBadge.qAt"
+                    :multi-version="entry.files.length > 1"
+                    size="md"
+                    show-tier-label
+                    placement="bottom"
+                  />
                 </div>
 
                 <!-- 独立评分展示（大字分数 + 小字「分」，无五角星、无灰底） -->
@@ -637,7 +638,6 @@ import {
   dedupeEntryDisplayTags,
   getCoverCandidates,
   getEntryQualityScore,
-  getQualityGrade,
   getUncensoredBadgeMeta,
   isSameFolderEpisodeGroup,
   loadCachedPosterThumbUrl,
@@ -645,13 +645,13 @@ import {
   needsCinemaMetaEnrichment,
   normalizeCollectionTags,
   parseCollectionMediaKey,
-  QUALITY_GRADE_STYLE,
 } from '@/utils/mediaIndex'
 import DetailActorsRow from './components/detail/DetailActorsRow.vue'
 import DetailFileListSection from './components/detail/DetailFileListSection.vue'
 import DetailMarkersAndGallery from './components/detail/DetailMarkersAndGallery.vue'
 import { sortAndGroupEpisodeFiles } from './components/detail/episodeGrouping'
 import MediaCommentsSection from './components/MediaCommentsSection.vue'
+import QualityBadge from './components/QualityBadge.vue'
 
 const route = useRoute('library-detail')
 const router = useRouter()
@@ -740,15 +740,15 @@ const entryQualityBadge = computed(() => {
   const score = getEntryQualityScore(entry.value, store.qualityByFid)
   if (score === undefined)
     return null
-  const grade = getQualityGrade(score)
-  return {
-    score,
-    grade,
-    dotClass: QUALITY_GRADE_STYLE[grade].dot,
-    title: entry.value.files.length > 1
-      ? `最佳版本无参考画质评分 ${score}（${grade} 级）`
-      : `无参考画质评分 ${score}（${grade} 级）`,
+  let qAt: string | undefined
+  for (const file of entry.value.files) {
+    if (store.qualityByFid.get(file.fid) === score) {
+      qAt = store.videoMetaMap[file.fid]?.qAt
+      if (qAt)
+        break
+    }
   }
+  return { score, qAt }
 })
 
 const compressionBadgeText = computed(() => {

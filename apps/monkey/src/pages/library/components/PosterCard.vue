@@ -87,14 +87,15 @@
           <Icon :name="I.MARKER" :filled="true" size="custom" class="lib-card-badge-icon" />
           <span>{{ entry.markerCount }}</span>
         </span>
-        <span
+        <QualityBadge
           v-if="qualityBadge"
-          :title="qualityBadge.title"
-          class="lib-card-badge gap-1 font-mono"
-        >
-          <span class="size-1.5 rounded-full" :class="qualityBadge.dotClass" />
-          <span>Q{{ qualityBadge.score }}</span>
-        </span>
+          :score="qualityBadge.score"
+          :q-at="qualityBadge.qAt"
+          :multi-version="entry.files.length > 1"
+          size="sm"
+          placement="top"
+          class="pointer-events-auto"
+        />
       </div>
 
       <!-- 右上角：无码 / 去码角标与收藏星标 -->
@@ -273,10 +274,11 @@ import { computed, onActivated, onDeactivated, onUnmounted, ref, shallowRef, wat
 import { useRouter } from 'vue-router'
 import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
+import QualityBadge from '@/pages/library/components/QualityBadge.vue'
 import { useCoStarSearch } from '@/pages/library/useCoStarSearch'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { dedupeMediaActorsCached } from '@/utils/actressNameMatcher'
-import { dedupeEntryDisplayTags, formatRelativeWatchTime, getCoverCandidates, getEntryQualityScore, getQualityGrade, getUncensoredBadgeMeta, isSameFolderEpisodeGroup, loadCachedPosterThumbUrl, QUALITY_GRADE_STYLE, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
+import { dedupeEntryDisplayTags, formatRelativeWatchTime, getCoverCandidates, getEntryQualityScore, getUncensoredBadgeMeta, isSameFolderEpisodeGroup, loadCachedPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
 
 const props = defineProps<{
   entry: LibraryEntry
@@ -348,13 +350,15 @@ const qualityBadge = computed(() => {
   const score = getEntryQualityScore(props.entry, store.qualityByFid)
   if (score === undefined)
     return null
-  const grade = getQualityGrade(score)
-  return {
-    score,
-    grade,
-    dotClass: QUALITY_GRADE_STYLE[grade].dot,
-    title: `画质评分 ${score}（${grade} 级）`,
+  let qAt: string | undefined
+  for (const file of props.entry.files) {
+    if (store.qualityByFid.get(file.fid) === score) {
+      qAt = store.videoMetaMap[file.fid]?.qAt
+      if (qAt)
+        break
+    }
   }
+  return { score, qAt }
 })
 const uncensoredBadge = computed(() => getUncensoredBadgeMeta(props.entry.uncensoredKind))
 const isAvEntry = computed(() => props.entry.kind === 'jav')

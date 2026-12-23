@@ -208,14 +208,13 @@
               <span>{{ format.fileSize(row.file.size) }}</span>
               <span v-if="row.file.duration > 0">{{ formatTime(row.file.duration) }}</span>
               <span v-if="row.file.mtime > 0">{{ format.dateTime(row.file.mtime) }}</span>
-              <span
-                v-if="getFileQualityBadge(row.file.fid)"
-                class="inline-flex items-center gap-1"
-                :title="getFileQualityBadge(row.file.fid)!.title"
-              >
-                <span class="size-1.5 rounded-full" :class="getFileQualityBadge(row.file.fid)!.dotClass" />
-                <span>Q{{ getFileQualityBadge(row.file.fid)!.score }} ({{ getFileQualityBadge(row.file.fid)!.grade }})</span>
-              </span>
+              <QualityBadge
+                v-if="getFileQualityInfo(row.file.fid)"
+                :score="getFileQualityInfo(row.file.fid)!.score"
+                :q-at="getFileQualityInfo(row.file.fid)!.qAt"
+                size="sm"
+                placement="top"
+              />
               <span
                 v-if="getFileMarkerCount(row.file.pickCode) > 0"
                 class="text-secondary inline-flex items-center gap-1"
@@ -335,6 +334,7 @@ import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
 import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
+import QualityBadge from '@/pages/library/components/QualityBadge.vue'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actionIcon } from '@/utils/action'
@@ -343,12 +343,10 @@ import { useFolderPathLabels } from '@/utils/driveFolderPath'
 import { syncMarkersAcrossFiles } from '@/utils/markers'
 import {
   detectFileUncensoredKind,
-  getQualityGrade,
   getUncensoredBadgeMeta,
   hasUniformSha1,
   isSameFolderEpisodeGroup,
   isSuspectedMultiPartGroup,
-  QUALITY_GRADE_STYLE,
   safeDeleteFiles,
   scoreEntryFilesForDedupe,
   splitMultiPartFiles,
@@ -392,16 +390,13 @@ function getFileMarkerCount(pickCode: string): number {
   return doc?.markers?.filter(m => !m.deleted).length ?? 0
 }
 
-function getFileQualityBadge(fid: string) {
+function getFileQualityInfo(fid: string) {
   const score = store.qualityByFid.get(fid)
   if (score === undefined)
     return null
-  const grade = getQualityGrade(score)
   return {
     score,
-    grade,
-    dotClass: QUALITY_GRADE_STYLE[grade].dot,
-    title: `无参考画质评分 ${score}（${grade} 级）`,
+    qAt: store.videoMetaMap[fid]?.qAt,
   }
 }
 

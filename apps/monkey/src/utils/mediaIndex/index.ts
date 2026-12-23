@@ -403,6 +403,7 @@ export type {
   QualityFacetCounts,
   QualityGrade,
   QualityGradeFilter,
+  QualityGradeStyle,
 } from './videoQuality'
 export {
   buildWatchHistoryIndex,
