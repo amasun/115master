@@ -368,7 +368,9 @@ export type {
 export {
   decodeVideoMetaFromDesc,
   encodeVideoMetaIntoDesc,
+  importQualityScoresText,
   MAX_VIDEO_DESC_LENGTH,
+  parseVideoMetaPairs,
   pullVideoMetaFromFileDesc,
   pushVideoMetaToFileDesc,
   readStoredVideoMetaMap,

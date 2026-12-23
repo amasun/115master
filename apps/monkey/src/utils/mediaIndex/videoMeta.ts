@@ -177,6 +177,26 @@ export function sanitizeVideoMetaMap(raw: unknown): VideoMetaMap {
   return result
 }
 
+/** 已知键（长键在前，避免 `encAt` 被 `enc`、`qAt` 被 `q` 抢先匹配） */
+const KNOWN_VIDEO_META_KEY_REGEX = /(skipIntro|skipOutro|updatedAt|origGB|encAt|flipX|flipY|codec|rate|keep|vmaf|rot|res|enc|qAt|br|q)=/g
+
+/**
+ * 解析块体键值对：同时兼容换行分隔、`;` 分隔，以及 115 `setFileDesc` 吞掉换行后的粘连格式
+ * （如 `q=85qAt=2026-12-23updatedAt=1798040879335`）。
+ */
+export function parseVideoMetaPairs(body: string): Array<[string, string]> {
+  const matches = Array.from(body.matchAll(KNOWN_VIDEO_META_KEY_REGEX), m => ({
+    key: m[1],
+    start: m.index ?? 0,
+    valueStart: (m.index ?? 0) + m[0].length,
+  }))
+  return matches.map((item, i) => {
+    const end = i + 1 < matches.length ? matches[i + 1].start : body.length
+    const value = body.slice(item.valueStart, end).replace(/^[\s;]+|[\s;]+$/g, '')
+    return [item.key, value] as [string, string]
+  })
+}
+
 /** 从 115 文件备注中解析 `[115M:VIDEO:v1]...[/115M]` 块 */
 export function decodeVideoMetaFromDesc(desc: string): VideoMetaRecord | null {
   if (!desc)
@@ -193,16 +213,7 @@ export function decodeVideoMetaFromDesc(desc: string): VideoMetaRecord | null {
     return null
 
   const draft: Record<string, unknown> = {}
-  const lines = body.split(/\r?\n/)
-  for (const rawLine of lines) {
-    const line = rawLine.trim()
-    if (!line)
-      continue
-    const eqIdx = line.indexOf('=')
-    if (eqIdx <= 0)
-      continue
-    const key = line.slice(0, eqIdx).trim()
-    const value = line.slice(eqIdx + 1).trim()
+  for (const [key, value] of parseVideoMetaPairs(body)) {
     if (!value)
       continue
 
@@ -253,7 +264,7 @@ export function stripVideoMetaBlock(desc: string): string {
 }
 
 function serializeVideoMetaBlock(meta: VideoMetaRecord): string {
-  const lines: string[] = [VIDEO_META_START]
+  const lines: string[] = []
   if (meta.rot !== undefined)
     lines.push(`rot=${meta.rot}`)
   if (meta.flipX)
@@ -288,8 +299,86 @@ function serializeVideoMetaBlock(meta: VideoMetaRecord): string {
     lines.push(`qAt=${meta.qAt}`)
   if (meta.updatedAt !== undefined)
     lines.push(`updatedAt=${meta.updatedAt}`)
-  lines.push(VIDEO_META_END)
-  return lines.join('\n')
+  // 115 会吞掉备注中的换行，统一用 `;` 分隔，避免键值粘连
+  return `${VIDEO_META_START}${lines.join(';')}${VIDEO_META_END}`
+}
+
+/**
+ * 批量导入画质评分（0 次网络请求）：
+ * - `cli.mjs export` 生成的 JSON 映射：`{ "<fid>": { "q": 85, "qAt": "2026-12-23" } }` 或 `{ "<fid>": 85 }`
+ * - `cli.mjs scan` 生成的 JSONL 账本：每行 `{ fid, q, qAt, status }`
+ * 只合并 q / qAt，保留同一 fid 的其它本地字段。
+ */
+export function importQualityScoresText(rawText: string): { imported: number, skipped: number } {
+  const entries: Array<{ fid: string, q: unknown, qAt?: unknown }> = []
+  const text = rawText.trim()
+  let parsedAsJson = false
+  if (text.startsWith('{')) {
+    try {
+      const obj = JSON.parse(text) as Record<string, unknown>
+      parsedAsJson = true
+      if (typeof obj.fid === 'string') {
+        entries.push({ fid: obj.fid, q: obj.q, qAt: obj.qAt })
+      }
+      else {
+        for (const [fid, value] of Object.entries(obj)) {
+          if (typeof value === 'number')
+            entries.push({ fid, q: value })
+          else if (value && typeof value === 'object')
+            entries.push({ fid, q: (value as any).q, qAt: (value as any).qAt })
+        }
+      }
+    }
+    catch {
+      parsedAsJson = false
+    }
+  }
+  if (!parsedAsJson) {
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim()
+      if (!trimmed)
+        continue
+      try {
+        const row = JSON.parse(trimmed) as Record<string, unknown>
+        if (typeof row.fid === 'string' && (row.status === undefined || row.status === 'ok'))
+          entries.push({ fid: row.fid, q: row.q, qAt: row.qAt })
+      }
+      catch {
+        // 忽略损坏行
+      }
+    }
+  }
+
+  const current = readStoredVideoMetaMap()
+  let imported = 0
+  let skipped = 0
+  const now = Date.now()
+  for (const entry of entries) {
+    const fid = entry.fid.trim()
+    const q = sanitizeQualityScore(entry.q)
+    if (!fid || fid === '0' || q === undefined) {
+      skipped += 1
+      continue
+    }
+    const merged = sanitizeVideoMeta({
+      ...(current[fid] ?? {}),
+      q,
+      qAt: typeof entry.qAt === 'string' ? entry.qAt : current[fid]?.qAt,
+      updatedAt: Math.max(current[fid]?.updatedAt ?? 0, now),
+    })
+    if (merged) {
+      current[fid] = merged
+      imported += 1
+    }
+    else {
+      skipped += 1
+    }
+  }
+  if (imported > 0) {
+    writeStoredVideoMetaMap(current)
+    dispatchVideoMetaUpdatedEvent('*', null)
+  }
+  return { imported, skipped }
 }
 
 /** 无损将 `[115M:VIDEO:v1]` 写入既有备注，完整保留 `[115M:MARKERS:v1]` 与用户手写文字 */

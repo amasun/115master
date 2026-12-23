@@ -6,6 +6,7 @@ import { decodeFolderRuleFromDesc, encodeFolderRuleIntoDesc, resolveEffectiveFol
 import {
   decodeVideoMetaFromDesc,
   encodeVideoMetaIntoDesc,
+  importQualityScoresText,
   readStoredVideoMetaMap,
   sanitizeVideoMeta,
   stripVideoMetaBlock,
@@ -49,6 +50,36 @@ describe('videoMeta [115M:VIDEO:v1]', () => {
     syncVideoMetaFromRawDesc('fid-1', desc)
     expect(readStoredVideoMetaMap()['fid-1']?.skipIntro).toBe(90)
     expect(localStorage.getItem(VIDEO_META_STORAGE_KEY)).toContain('fid-1')
+  })
+
+  it('兼容换行 / `;` / 115 吞掉换行后的粘连格式', () => {
+    const expected = { q: 85, qAt: '2026-12-23', updatedAt: 1798040879335 }
+    expect(decodeVideoMetaFromDesc('[115M:VIDEO:v1]q=85qAt=2026-12-23updatedAt=1798040879335[/115M]')).toEqual(expected)
+    expect(decodeVideoMetaFromDesc('[115M:VIDEO:v1]\nq=85\nqAt=2026-12-23\nupdatedAt=1798040879335\n[/115M]')).toEqual(expected)
+    expect(decodeVideoMetaFromDesc('[115M:VIDEO:v1]q=85;qAt=2026-12-23;updatedAt=1798040879335[/115M]')).toEqual(expected)
+    expect(decodeVideoMetaFromDesc('[115M:VIDEO:v1]codec=hevcres=2160penc=L2encAt=2026-12-20q=77[/115M]'))
+      .toMatchObject({ codec: 'hevc', res: '2160p', enc: 'L2', encAt: '2026-12-20', q: 77 })
+  })
+
+  it('新写入的块体不含换行（免疫 115 吞换行）', () => {
+    const { desc } = encodeVideoMetaIntoDesc('', { rate: 4, q: 80, qAt: '2026-12-24' })
+    expect(desc).toBe('[115M:VIDEO:v1]rate=4;q=80;qAt=2026-12-24[/115M]')
+    expect(decodeVideoMetaFromDesc(desc.replace(/;/g, ''))).toMatchObject({ rate: 4, q: 80, qAt: '2026-12-24' })
+  })
+
+  it('importQualityScoresText 支持 export JSON 与 scan JSONL，并保留既有字段', () => {
+    localStorage.setItem(VIDEO_META_STORAGE_KEY, JSON.stringify({ a: { rate: 5, keep: true } }))
+    const json = JSON.stringify({ a: { q: 88, qAt: '2026-12-23' }, b: 70, bad: { q: 0 } })
+    expect(importQualityScoresText(json)).toEqual({ imported: 2, skipped: 1 })
+    expect(readStoredVideoMetaMap().a).toMatchObject({ rate: 5, keep: true, q: 88, qAt: '2026-12-23' })
+
+    const jsonl = [
+      JSON.stringify({ fid: 'c', q: 91, qAt: '2026-12-24', status: 'ok' }),
+      JSON.stringify({ fid: 'd', q: null, status: 'error' }),
+      'not json',
+    ].join('\n')
+    expect(importQualityScoresText(jsonl)).toEqual({ imported: 1, skipped: 0 })
+    expect(readStoredVideoMetaMap().c?.q).toBe(91)
   })
 })
 

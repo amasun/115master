@@ -41,6 +41,7 @@ import {
 } from '@/utils/cloudFolderSync'
 import { folderPathResolver } from '@/utils/driveFolderPath'
 import {
+  importQualityScoresText,
   readStoredFolderLabels,
   readStoredFolderRules,
   syncDriveFolderLabels,
@@ -403,6 +404,7 @@ const PreferencesContent = defineComponent({
     const exportIncludePosterThumbs = shallowRef(false)
     const backupStatus = shallowRef<{ kind: 'success' | 'error' | 'info', text: string } | null>(null)
     const backupFileInputRef = ref<HTMLInputElement | null>(null)
+    const qualityFileInputRef = ref<HTMLInputElement | null>(null)
     const coverStats = shallowRef<VideoCoverCacheStats | null>(null)
     const coverClearing = shallowRef(false)
     const coverStatusText = shallowRef<string | null>(null)
@@ -590,6 +592,34 @@ const PreferencesContent = defineComponent({
           kind: 'error',
           text: `导入失败：${error instanceof Error ? error.message : '文件解析失败'}`,
         }
+      }
+      finally {
+        backupBusy.value = false
+      }
+    }
+
+    const handleImportQualityScores = async (event: Event) => {
+      const input = event.target as HTMLInputElement
+      const file = input.files?.[0]
+      input.value = ''
+      if (!file || backupBusy.value)
+        return
+      backupBusy.value = true
+      backupStatus.value = { kind: 'info', text: '正在导入画质评分…' }
+      try {
+        const { imported, skipped } = importQualityScoresText(await file.text())
+        try {
+          useMediaLibraryStore().reloadVideoMetaFromStorage()
+        }
+        catch {
+          // 非 Pinia 挂载上下文中忽略即时 store 刷新
+        }
+        backupStatus.value = imported > 0
+          ? { kind: 'success', text: `已导入 ${imported} 条画质评分（跳过 ${skipped} 条），海报墙与筛选栏已刷新` }
+          : { kind: 'error', text: `未识别到有效画质评分（跳过 ${skipped} 条）` }
+      }
+      catch (error) {
+        backupStatus.value = { kind: 'error', text: `导入失败：${error instanceof Error ? error.message : '文件解析失败'}` }
       }
       finally {
         backupBusy.value = false
@@ -1061,6 +1091,22 @@ const PreferencesContent = defineComponent({
                 <span>{coverClearing.value ? t('common.clearing') : t('pref.backup.clearCoverBtn')}</span>
               </button>
             </div>
+            <input
+              ref={qualityFileInputRef}
+              type="file"
+              accept=".json,.jsonl,application/json"
+              class="hidden"
+              onChange={handleImportQualityScores}
+            />
+            <button
+              type="button"
+              class="btn btn-xs pref-surface-2-interactive text-base-content w-full gap-1.5 rounded-lg border font-medium shadow-none"
+              disabled={backupBusy.value}
+              onClick={() => qualityFileInputRef.value?.click()}
+            >
+              <Icon name={I.IMPORT} size="xs" />
+              <span>导入画质评分 (.json / .jsonl)</span>
+            </button>
             {backupStatus.value && (
               <p
                 class={[
