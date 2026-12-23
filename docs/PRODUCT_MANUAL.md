@@ -277,8 +277,22 @@
 
 ## 第 12 章：独立 115 MCP 与 AI 网盘整理指南 :id=mcp
 
-> **重要前提：配合你的 AI 客户端使用**  
-> 本仓库 `tools/` 下的三套工具（`tools/mcp-115`、`tools/video-compressor`、`tools/video-quality-scorer`）均为**面向 AI Agent 的命令行/MCP 工具集**，需要配合你自己的 AI 客户端（如 **Claude Code、Cursor、Antigravity、Codex、OpenCode、DSH** 等）来驱动操作——你只需用自然语言下达需求（下文每项均附带**可直接复制的 Prompt 模板**），由 AI 自动完成自检、探测、预览清单与安全执行。
+> **重要前提：配合你的 AI 客户端使用（支持让 AI 一键自动安装与学习）**  
+> 本仓库 `tools/` 下的三套工具（`tools/mcp-115`、`tools/video-compressor`、`tools/video-quality-scorer`）均为**面向 AI Agent 的命令行/MCP 工具集**，需要配合你自己的 AI 客户端（如 **Claude Code、Cursor、Antigravity、Codex、OpenCode、DSH** 等）来驱动操作。  
+> **推荐做法**：直接把下面这段「安装与学习 Prompt」发给你的 AI，让它自动读取仓库内三份 `SKILL.md` 规范、安装 Skill、配置 MCP 并完成环境自检，无需手动复制文件或改 JSON：
+>
+> ```text
+> 请帮我拉取或进入 115master 仓库（https://github.com/amasun/115master ，分支 v2），并依次阅读与学习以下三份官方 Skill 规范，然后帮我完成本机安装与环境自检：
+> 1) MCP 整理：tools/mcp-115/skill/SKILL.md（以及 tools/mcp-115/README.md）
+> 2) 智能压片：.agents/skills/115-video-compressor/SKILL.md
+> 3) 画质评分：tools/video-quality-scorer/SKILL.md
+>
+> 请完成：
+> - 将上述 3 个 Skill 安装/复制到我当前 AI 客户端的全局 Skills 目录；
+> - 在 tools/mcp-115 安装依赖，并将 drive115 MCP（stdio -> server.mjs）注册到我的客户端 MCP 配置；
+> - 运行 tools/video-quality-scorer 的 doctor 检查，确认 Node >= 20 与 ffmpeg/ffprobe 就绪；
+> - 注意 115 多端防互踢规范：本机请使用独立槽位（如 Mac 用 alipaymini、远端服务器用 wechatmini、备用机用 tv），不要占用浏览器日常使用的 web 槽位。完成后汇报安装结果并询问我是否需要扫码登录。
+> ```
 
 `115master` 配套提供独立的本地 MCP 服务端 [`tools/mcp-115`](https://github.com/amasun/115master/tree/v2/tools/mcp-115)（脱离浏览器独立运行），让任意支持 MCP 的 AI 客户端既能直接操作 115 原生文件树，也能结合从 `.115bak` 导出的**刮削元数据（番号/演员/曾用名/性别/收藏/打点/题材）**对网盘进行语义级批量整理。
 
@@ -348,6 +362,11 @@ pnpm install
 
 ### 4. 给 AI 的实战 Prompt 模板
 
+- **安装与接入（让 AI 读取 Skill 自动配置 MCP）**
+  > ```text
+  > 请先阅读 115master 仓库中的 tools/mcp-115/skill/SKILL.md 与 tools/mcp-115/README.md，学习 115 API 避坑与安全护栏；
+  > 然后帮我在本机安装 tools/mcp-115 依赖、把 skill 复制到我的全局 Skills 目录、并将 drive115 MCP（server.mjs）注册到我的客户端配置中，最后调用 get_cookie_status 检查状态。
+  > ```
 - **场景 A：首次连接自检与扫码登录（防互踢）**
   > ```text
   > 请调用 drive115 MCP 的 get_cookie_status 检查本机登录状态、当前占用的端槽位（app/uidSlot）和刮削索引状态。
@@ -408,6 +427,11 @@ pnpm install
 
 > **配置建议**：将 `.agents/skills/115-video-compressor/` 复制到你的 AI 全局 Skills 目录（或直接在仓库内打开对话），并确认本机已通过 `tools/mcp-115/login.mjs --app <独立槽位>` 登录（避免占用 `web` 踢线）。
 
+- **安装与学习压片 Skill（首次使用发给 AI）**
+  > ```text
+  > 请阅读并学习 115master 仓库中的 .agents/skills/115-video-compressor/SKILL.md 与 tools/video-compressor/README.md，
+  > 把 115-video-compressor 整个目录安装到我的全局 Skills 目录，检查本机 ffmpeg/ffprobe 硬件编码器（NVENC / VideoToolbox）与 libvmaf 支持情况，并记住两级标准与三重强制保护原则，准备就绪后告诉我。
+  > ```
 - **场景 A：零下载探测虚胖片并出具收益账单（只读不压）**
   > ```text
   > 请按 115-video-compressor 规范，使用 tools/video-compressor 对目录 cid=<目录ID> 执行两层只读预检：
@@ -453,6 +477,11 @@ pnpm install
 
 > **配置建议**：将 `tools/video-quality-scorer/` 复制到 AI 全局 Skills 目录（它本身既是工具包也是 `SKILL.md` 技能包），并使用独立的 `--app` 槽位 Cookie（`--cookie-file` / `COOKIE_115` / `~/.115-mcp/config.json`）。
 
+- **安装与学习画质评分 Skill（首次使用发给 AI）**
+  > ```text
+  > 请阅读并学习 115master 仓库中的 tools/video-quality-scorer/SKILL.md 与 README.md，
+  > 将该技能包安装到我的全局 Skills 目录（无需 npm install），并运行 node tools/video-quality-scorer/scripts/cli.mjs doctor 检查 Node、ffmpeg/ffprobe、凭据和是否可用 GPU topiq 引擎。
+  > ```
 - **场景 A：环境自检与 10 部样片校准**
   > ```text
   > 请进入 tools/video-quality-scorer 目录并按其 SKILL.md 规范操作：
