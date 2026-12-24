@@ -27,9 +27,9 @@
         </p>
         <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-white/10 pt-1 text-[10px] opacity-75">
           <span class="inline-flex items-center gap-1"><span class="size-1.5 rounded-full bg-amber-400" />S≥85 金</span>
-          <span class="inline-flex items-center gap-1"><span class="size-1.5 rounded-full bg-slate-300" />A≥75 银</span>
-          <span class="inline-flex items-center gap-1"><span class="size-1.5 rounded-full bg-orange-400" />B≥60 铜</span>
-          <span class="inline-flex items-center gap-1"><span class="size-1.5 rounded-full bg-zinc-400" />C&lt;60 铁</span>
+          <span class="inline-flex items-center gap-1"><span class="size-1.5 rounded-full bg-sky-400" />A≥75 蓝光</span>
+          <span class="inline-flex items-center gap-1"><span class="size-1.5 rounded-full bg-slate-400" />B≥60 钢灰</span>
+          <span class="inline-flex items-center gap-1"><span class="size-1.5 rounded-full bg-zinc-600" />C&lt;60 暗灰</span>
         </div>
         <p class="text-[10px] opacity-55">
           TOPIQ-NR 无参考抽帧评估
