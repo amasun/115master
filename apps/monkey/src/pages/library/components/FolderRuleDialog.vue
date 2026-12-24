@@ -69,7 +69,7 @@
               v-model="formActor"
               type="text"
               class="input input-xs input-bordered w-full pr-7"
-              placeholder="自动探测或手动输入，如：城先梨乃"
+              placeholder="自动探测或手动输入演员名"
               @input="actorAutoDetected = false"
             >
             <button

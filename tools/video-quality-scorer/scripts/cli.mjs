@@ -31,6 +31,7 @@ const HELP = `115 视频画质抽样打分工具（零外部依赖，仅需 Node
 scan 选项:
   --cid <id>                  目录 ID（递归扫描其下全部视频；"0" 为全盘）
   --starred                   仅扫描带星标的影片
+  --labeled                   仅扫描带网盘标签的影片（与 --starred 同用表示星标或标签）
   --min-size-gb <n>           仅处理不小于该体积的影片（默认 1）
   --limit <n>                 本次最多处理几部（默认 50，作为安全上限）
   --concurrency <n>           并发数（默认 2，上限 3，防触发 115 风控）
@@ -165,6 +166,7 @@ async function cmdScan(values, config) {
   const writeDesc = Boolean(values['write-desc'])
 
   const starredOnly = Boolean(values.starred)
+  const labeledOnly = Boolean(values.labeled)
 
   const client = await createClient({ cookieFile: values['cookie-file'] })
   const ledger = loadLedger(ledgerPath)
@@ -173,12 +175,15 @@ async function cmdScan(values, config) {
     const started = await topiqWorker.ensureStarted()
     console.error(`[scan] Python TOPIQ 常驻进程已就绪 (device=${started.device})`)
   }
-  console.error(`[scan] 引擎=${engine} 并发=${concurrency} 仅星标=${starredOnly ? '是' : '否'} 写备注=${writeDesc ? '是' : '否（仅本地出分）'} 账本=${ledgerPath}`)
+  const scopeLabel = starredOnly && labeledOnly ? '星标或标签' : starredOnly ? '仅星标' : labeledOnly ? '仅标签' : '全部'
+  console.error(`[scan] 引擎=${engine} 并发=${concurrency} 范围=${scopeLabel} 写备注=${writeDesc ? '是' : '否（仅本地出分）'} 账本=${ledgerPath}`)
 
   const all = await client.listVideos({ cid: values.cid })
   const candidates = all
     .filter(v => v.size >= minSizeBytes && !v.name.includes('.__hevc_'))
-    .filter(v => !starredOnly || v.starred)
+    .filter(v => (!starredOnly && !labeledOnly)
+      || (starredOnly && v.starred)
+      || (labeledOnly && v.labels.length > 0))
     .filter(v => values.rescore || ledger.get(v.fid)?.status !== 'ok')
     .slice(0, limit)
   console.error(`[scan] 目录内视频 ${all.length} 部，本次待评分 ${candidates.length} 部`)
@@ -279,6 +284,7 @@ async function main() {
       'cookie-file': { type: 'string' },
       'min-size-gb': { type: 'string' },
       'starred': { type: 'boolean', default: false },
+      'labeled': { type: 'boolean', default: false },
       'limit': { type: 'string' },
       'concurrency': { type: 'string' },
       'ledger': { type: 'string' },

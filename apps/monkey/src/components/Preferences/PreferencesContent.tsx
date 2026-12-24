@@ -1,13 +1,6 @@
 import type { PropType } from 'vue'
 import type { IconValue } from '@/icons'
 import type { VideoCoverCacheStats } from '@/utils/cache/videoCoverCache'
-import type {
-  FolderCompressPolicy,
-  FolderDedupePolicy,
-  FolderMetaRule,
-  FolderRuleMode,
-  FolderRulesMap,
-} from '@/utils/mediaIndex'
 import type { IndexRootCategory, LocaleSetting, PlayerOpenMode } from '@/utils/userSettings'
 import { GM_info } from '$'
 import { format } from '@115master/utils'
@@ -39,13 +32,9 @@ import {
   pushCloudFolderSync,
   readLastCloudSyncAt,
 } from '@/utils/cloudFolderSync'
-import { folderPathResolver } from '@/utils/driveFolderPath'
 import {
-  importQualityScoresText,
   readStoredFolderLabels,
-  readStoredFolderRules,
   syncDriveFolderLabels,
-  writeFolderRuleToDrive,
 } from '@/utils/mediaIndex'
 import {
   getIndexFoldersByCategory,
@@ -212,23 +201,9 @@ const PreferencesContent = defineComponent({
     const cloudSyncStatus = shallowRef<{ kind: 'info' | 'success' | 'error', text: string } | null>(null)
     const folderLabelSyncBusy = shallowRef(false)
     const folderLabelCount = shallowRef(Object.keys(readStoredFolderLabels()).length)
-    const folderRulesMap = ref<FolderRulesMap>(readStoredFolderRules())
-    const editingRuleCid = shallowRef('')
-    const editingRuleName = shallowRef('')
-    const editingRuleMode = shallowRef<FolderRuleMode | ''>('')
-    const editingRuleNotJunk = shallowRef(false)
-    const editingRuleActor = shallowRef('')
-    const editingRuleTitle = shallowRef('')
-    const editingRuleOverview = shallowRef('')
-    const editingRuleDedupe = shallowRef<FolderDedupePolicy | ''>('')
-    const editingRuleRot = shallowRef<string>('')
-    const editingRuleSkipIntro = shallowRef<string>('')
-    const editingRuleCompress = shallowRef<FolderCompressPolicy | ''>('')
-    const editingRuleSaving = shallowRef(false)
 
     const refreshCloudFolderMetaState = () => {
       folderLabelCount.value = Object.keys(readStoredFolderLabels()).length
-      folderRulesMap.value = readStoredFolderRules()
       cloudSyncLastAt.value = readLastCloudSyncAt()
     }
 
@@ -320,91 +295,11 @@ const PreferencesContent = defineComponent({
         folderLabelSyncBusy.value = false
       }
     }
-
-    const loadFolderRuleIntoEditor = (cid: string, name?: string) => {
-      const existing = folderRulesMap.value[cid]
-      editingRuleCid.value = cid
-      editingRuleName.value = name || folderPathResolver.getCached(cid)?.name || `目录 #${cid}`
-      editingRuleMode.value = existing?.mode ?? ''
-      editingRuleNotJunk.value = Boolean(existing?.notJunk)
-      editingRuleActor.value = existing?.actor ?? ''
-      editingRuleTitle.value = existing?.title ?? ''
-      editingRuleOverview.value = existing?.overview ?? ''
-      editingRuleDedupe.value = existing?.dedupe ?? ''
-      editingRuleRot.value = existing?.rot !== undefined ? String(existing.rot) : ''
-      editingRuleSkipIntro.value = existing?.skipIntro !== undefined ? String(existing.skipIntro) : ''
-      editingRuleCompress.value = existing?.compress ?? ''
-    }
-
-    const handlePickFolderForRule = async () => {
-      const picked = await openIndexFolderPicker({
-        title: '选择要配置备注规则的 115 文件夹',
-        description: '仅将首个选中的目录用于规则编辑，规则会无损写入该文件夹的 115 原生备注。',
-        initialFolders: [],
-        fixedCategory: 'jav',
-        selectedLabel: '待配置目录',
-        emptyHint: '请勾选一个目标文件夹后确定',
-        clearText: '清空选择',
-      })
-      if (!picked || picked.length === 0)
-        return
-      const target = picked[0]
-      if (!target?.cid || target.cid === '0')
-        return
-      loadFolderRuleIntoEditor(target.cid, target.name)
-    }
-
-    const handleSaveFolderRule = async (clear = false) => {
-      const cid = editingRuleCid.value.trim()
-      if (!cid || editingRuleSaving.value)
-        return
-      editingRuleSaving.value = true
-      const parsedRot = editingRuleRot.value ? Number(editingRuleRot.value) : undefined
-      const parsedSkipIntro = editingRuleSkipIntro.value.trim() ? Number(editingRuleSkipIntro.value.trim()) : undefined
-      const nextRule: FolderMetaRule | null = clear
-        ? null
-        : {
-            ...(editingRuleMode.value ? { mode: editingRuleMode.value } : {}),
-            ...(editingRuleNotJunk.value ? { notJunk: true } : {}),
-            ...(editingRuleActor.value.trim() ? { actor: editingRuleActor.value.trim() } : {}),
-            ...(editingRuleTitle.value.trim() ? { title: editingRuleTitle.value.trim() } : {}),
-            ...(editingRuleOverview.value.trim() ? { overview: editingRuleOverview.value.trim() } : {}),
-            ...(editingRuleDedupe.value ? { dedupe: editingRuleDedupe.value } : {}),
-            ...(parsedRot !== undefined && Number.isFinite(parsedRot) && parsedRot !== 0 ? { rot: parsedRot } : {}),
-            ...(parsedSkipIntro !== undefined && Number.isFinite(parsedSkipIntro) && parsedSkipIntro > 0 ? { skipIntro: Math.round(parsedSkipIntro) } : {}),
-            ...(editingRuleCompress.value ? { compress: editingRuleCompress.value } : {}),
-          }
-      try {
-        try {
-          await useMediaLibraryStore().saveFolderRule(cid, nextRule)
-        }
-        catch {
-          await writeFolderRuleToDrive(cid, nextRule)
-        }
-        refreshCloudFolderMetaState()
-        if (clear || !nextRule || (!nextRule.mode && !nextRule.notJunk && !nextRule.actor && !nextRule.title && !nextRule.overview))
-          editingRuleCid.value = ''
-        cloudSyncStatus.value = {
-          kind: 'success',
-          text: clear ? `已清除目录「${editingRuleName.value}」的规则备注` : `已写入目录「${editingRuleName.value}」的 115 备注规则`,
-        }
-      }
-      catch (error) {
-        cloudSyncStatus.value = {
-          kind: 'error',
-          text: `保存目录规则失败：${error instanceof Error ? error.message : '未知错误'}`,
-        }
-      }
-      finally {
-        editingRuleSaving.value = false
-      }
-    }
     const backupBusy = shallowRef(false)
     const exportIncludeCustomMedia = shallowRef(true)
     const exportIncludePosterThumbs = shallowRef(false)
     const backupStatus = shallowRef<{ kind: 'success' | 'error' | 'info', text: string } | null>(null)
     const backupFileInputRef = ref<HTMLInputElement | null>(null)
-    const qualityFileInputRef = ref<HTMLInputElement | null>(null)
     const coverStats = shallowRef<VideoCoverCacheStats | null>(null)
     const coverClearing = shallowRef(false)
     const coverStatusText = shallowRef<string | null>(null)
@@ -592,34 +487,6 @@ const PreferencesContent = defineComponent({
           kind: 'error',
           text: `导入失败：${error instanceof Error ? error.message : '文件解析失败'}`,
         }
-      }
-      finally {
-        backupBusy.value = false
-      }
-    }
-
-    const handleImportQualityScores = async (event: Event) => {
-      const input = event.target as HTMLInputElement
-      const file = input.files?.[0]
-      input.value = ''
-      if (!file || backupBusy.value)
-        return
-      backupBusy.value = true
-      backupStatus.value = { kind: 'info', text: '正在导入画质评分…' }
-      try {
-        const { imported, skipped } = importQualityScoresText(await file.text())
-        try {
-          useMediaLibraryStore().reloadVideoMetaFromStorage()
-        }
-        catch {
-          // 非 Pinia 挂载上下文中忽略即时 store 刷新
-        }
-        backupStatus.value = imported > 0
-          ? { kind: 'success', text: `已导入 ${imported} 条画质评分（跳过 ${skipped} 条），海报墙与筛选栏已刷新` }
-          : { kind: 'error', text: `未识别到有效画质评分（跳过 ${skipped} 条）` }
-      }
-      catch (error) {
-        backupStatus.value = { kind: 'error', text: `导入失败：${error instanceof Error ? error.message : '文件解析失败'}` }
       }
       finally {
         backupBusy.value = false
@@ -1091,22 +958,6 @@ const PreferencesContent = defineComponent({
                 <span>{coverClearing.value ? t('common.clearing') : t('pref.backup.clearCoverBtn')}</span>
               </button>
             </div>
-            <input
-              ref={qualityFileInputRef}
-              type="file"
-              accept=".json,.jsonl,application/json"
-              class="hidden"
-              onChange={handleImportQualityScores}
-            />
-            <button
-              type="button"
-              class="btn btn-xs pref-surface-2-interactive text-base-content w-full gap-1.5 rounded-lg border font-medium shadow-none"
-              disabled={backupBusy.value}
-              onClick={() => qualityFileInputRef.value?.click()}
-            >
-              <Icon name={I.IMPORT} size="xs" />
-              <span>导入画质评分 (.json / .jsonl)</span>
-            </button>
             {backupStatus.value && (
               <p
                 class={[
@@ -1171,204 +1022,7 @@ const PreferencesContent = defineComponent({
                       : `同步文件夹标签 (${folderLabelCount.value})`}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  class="btn btn-xs pref-surface-3-interactive text-base-content gap-1.5 rounded-lg border font-medium shadow-none"
-                  onClick={handlePickFolderForRule}
-                >
-                  <Icon name={I.FOLDER_OPEN} size="xs" />
-                  <span>配置目录规则备注</span>
-                </button>
               </div>
-
-              {Object.keys(folderRulesMap.value).length > 0 && (
-                <div class="flex flex-wrap gap-1.5">
-                  {Object.entries(folderRulesMap.value).map(([cid, rule]) => {
-                    const name = folderPathResolver.getCached(cid)?.name || `#${cid}`
-                    const tags: string[] = []
-                    if (rule.mode)
-                      tags.push(rule.mode)
-                    if (rule.notJunk)
-                      tags.push('白名单')
-                    if (rule.dedupe === 'protect')
-                      tags.push('保护区')
-                    else if (rule.dedupe === 'prefer')
-                      tags.push('优先保留')
-                    else if (rule.dedupe === 'temp')
-                      tags.push('临时区')
-                    if (rule.rot !== undefined)
-                      tags.push(`${rule.rot}°`)
-                    if (rule.skipIntro !== undefined)
-                      tags.push(`跳片头${rule.skipIntro}s`)
-                    if (rule.compress)
-                      tags.push(`压片:${rule.compress}`)
-                    if (rule.actor)
-                      tags.push(rule.actor)
-                    return (
-                      <button
-                        key={cid}
-                        type="button"
-                        class="pref-surface-3 text-base-content inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] hover:opacity-85"
-                        onClick={() => loadFolderRuleIntoEditor(cid, name)}
-                      >
-                        <span class="max-w-28 truncate font-medium">{name}</span>
-                        {tags.length > 0 && (
-                          <span class="pref-text-subtle text-[10px]">
-                            (
-                            {tags.join(' · ')}
-                            )
-                          </span>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-
-              {editingRuleCid.value && (
-                <div class="pref-surface-3 flex flex-col gap-2 rounded-lg border p-2.5 text-xs">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-base-content truncate font-medium">
-                      编辑目录规则：
-                      {editingRuleName.value}
-                    </span>
-                    <button
-                      type="button"
-                      class="pref-text-subtle hover:text-base-content text-[11px]"
-                      onClick={() => { editingRuleCid.value = '' }}
-                    >
-                      收起
-                    </button>
-                  </div>
-                  <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <label class="flex flex-col gap-1">
-                      <span class="pref-text-subtle text-[11px]">刮削 / 归类模式</span>
-                      <select
-                        class="select select-xs select-bordered w-full"
-                        value={editingRuleMode.value}
-                        onChange={event => editingRuleMode.value = (event.target as HTMLSelectElement).value as FolderRuleMode | ''}
-                      >
-                        <option value="">默认（继承系统配置）</option>
-                        <option value="cinema">院线影视（cinema）</option>
-                        <option value="av">番号影视（av）</option>
-                        <option value="collection">强制归拢为合集（collection）</option>
-                        <option value="ignore">忽略索引（ignore）</option>
-                      </select>
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span class="pref-text-subtle text-[11px]">关联演员（可选）</span>
-                      <input
-                        type="text"
-                        class="input input-xs input-bordered w-full"
-                        placeholder="如：城先梨乃"
-                        value={editingRuleActor.value}
-                        onInput={event => editingRuleActor.value = (event.target as HTMLInputElement).value}
-                      />
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span class="pref-text-subtle text-[11px]">合集标题（可选）</span>
-                      <input
-                        type="text"
-                        class="input input-xs input-bordered w-full"
-                        placeholder="留空则使用目录原名"
-                        value={editingRuleTitle.value}
-                        onInput={event => editingRuleTitle.value = (event.target as HTMLInputElement).value}
-                      />
-                    </label>
-                    <label class="flex items-center gap-2 self-end pb-1">
-                      <input
-                        type="checkbox"
-                        class="checkbox checkbox-xs checkbox-primary"
-                        checked={editingRuleNotJunk.value}
-                        onChange={event => editingRuleNotJunk.value = (event.target as HTMLInputElement).checked}
-                      />
-                      <span class="text-base-content text-[11px]">加入清理白名单（notJunk）</span>
-                    </label>
-                  </div>
-                  <label class="flex flex-col gap-1">
-                    <span class="pref-text-subtle text-[11px]">合集简介（可选）</span>
-                    <input
-                      type="text"
-                      class="input input-xs input-bordered w-full"
-                      placeholder="写入 115 文件夹备注（无损保留原手写文字）"
-                      value={editingRuleOverview.value}
-                      onInput={event => editingRuleOverview.value = (event.target as HTMLInputElement).value}
-                    />
-                  </label>
-                  <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <label class="flex flex-col gap-1">
-                      <span class="pref-text-subtle text-[11px]">去重区域策略</span>
-                      <select
-                        class="select select-xs select-bordered w-full"
-                        value={editingRuleDedupe.value}
-                        onChange={event => editingRuleDedupe.value = (event.target as HTMLSelectElement).value as FolderDedupePolicy | ''}
-                      >
-                        <option value="">默认（按体积与时间评分）</option>
-                        <option value="protect">保护区（永不自动勾选删除）</option>
-                        <option value="prefer">优先保留（同组优先保留）</option>
-                        <option value="temp">临时区（同组优先淘汰）</option>
-                      </select>
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span class="pref-text-subtle text-[11px]">压片策略（video-compressor）</span>
-                      <select
-                        class="select select-xs select-bordered w-full"
-                        value={editingRuleCompress.value}
-                        onChange={event => editingRuleCompress.value = (event.target as HTMLSelectElement).value as FolderCompressPolicy | ''}
-                      >
-                        <option value="">默认（跟随全局预设）</option>
-                        <option value="skip">跳过压制（原盘典藏）</option>
-                        <option value="L1">L1 平衡压制</option>
-                        <option value="L2">L2 紧凑压制</option>
-                      </select>
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span class="pref-text-subtle text-[11px]">目录默认旋转角度</span>
-                      <select
-                        class="select select-xs select-bordered w-full"
-                        value={editingRuleRot.value}
-                        onChange={event => editingRuleRot.value = (event.target as HTMLSelectElement).value}
-                      >
-                        <option value="">默认（0°）</option>
-                        <option value="90">顺时针 90°</option>
-                        <option value="180">旋转 180°</option>
-                        <option value="270">顺时针 270°</option>
-                        <option value="-90">逆时针 90°（-90°）</option>
-                      </select>
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span class="pref-text-subtle text-[11px]">自动跳过片头（秒，可选）</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="7200"
-                        class="input input-xs input-bordered w-full"
-                        placeholder="0 表示不跳过"
-                        value={editingRuleSkipIntro.value}
-                        onInput={event => editingRuleSkipIntro.value = (event.target as HTMLInputElement).value}
-                      />
-                    </label>
-                  </div>
-                  <div class="flex items-center justify-end gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      class="btn btn-xs btn-ghost text-error"
-                      disabled={editingRuleSaving.value}
-                      onClick={() => handleSaveFolderRule(true)}
-                    >
-                      清除规则
-                    </button>
-                    <button
-                      type="button"
-                      class="btn btn-xs btn-primary"
-                      disabled={editingRuleSaving.value}
-                      onClick={() => handleSaveFolderRule(false)}
-                    >
-                      {editingRuleSaving.value ? '写入中…' : '保存并写入 115 备注'}
-                    </button>
-                  </div>
-                </div>
-              )}
 
               {cloudSyncStatus.value && (
                 <p
