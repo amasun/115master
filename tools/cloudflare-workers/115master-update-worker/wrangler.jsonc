@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "115master-update-worker",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-10-02",
+  "workers_dev": true,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "115masterfusion-tmdb-img.xyzpark.com/releases/*",
+      "zone_name": "xyzpark.com"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "115master-update-stats",
+      "database_id": "b5266b1f-d761-49b6-a0c7-828fb94ded9c"
+    }
+  ]
+}

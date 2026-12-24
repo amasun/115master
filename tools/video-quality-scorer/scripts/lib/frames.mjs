@@ -1,4 +1,7 @@
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 /** 构造 ffmpeg/ffprobe 的 `-user_agent` 与 `-headers` 参数（115 直链必须带与取链一致的 Cookie 与 User-Agent） */
 export function buildMediaInputArgs(headers) {
@@ -16,9 +19,9 @@ export function buildMediaInputArgs(headers) {
   return args
 }
 
-export function runBinary(cmd, args, { timeoutMs = 90_000, maxBuffer = 256 * 1024 * 1024 } = {}) {
+export function runBinary(cmd, args, { timeoutMs = 90_000, maxBuffer = 256 * 1024 * 1024, cwd } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...(cwd ? { cwd } : {}) })
     const out = []
     let outSize = 0
     let err = ''
@@ -162,11 +165,68 @@ export async function extractPngFrame(input, { t, outPath, headers, maxWidth = 1
   return outPath
 }
 
-/** 计算采样时间点（短视频使用更少的采样点，避开片头片尾） */
+/** 计算采样时间点（短视频使用更少的采样点，避开片头片尾；若指定 --frames 大于默认点数则在 8%–92% 均匀采样） */
 export function computeSampleTimes(duration, config, maxFrames) {
-  const points = duration > 0 && duration < config.shortVideoMaxSeconds
-    ? config.shortVideoSamplePoints
-    : config.samplePoints
-  const used = typeof maxFrames === 'number' && maxFrames > 0 ? points.slice(0, maxFrames) : points
+  const isShort = duration > 0 && duration < config.shortVideoMaxSeconds
+  const basePoints = isShort ? config.shortVideoSamplePoints : config.samplePoints
+  let used = basePoints
+  if (typeof maxFrames === 'number' && maxFrames > 0) {
+    if (maxFrames <= basePoints.length) {
+      used = basePoints.slice(0, maxFrames)
+    }
+    else {
+      const count = Math.round(maxFrames)
+      used = Array.from({ length: count }, (_, i) => (count === 1 ? 0.5 : 0.08 + (0.84 * i) / (count - 1)))
+    }
+  }
   return used.map(p => Math.max(0, Math.floor(duration * p * 100) / 100))
+}
+
+/**
+ * 复用已抽出的 PNG 帧，单次调用 ffmpeg `libvmaf=feature=name=cambi` 计算无参考暗场色带均值。
+ * 若环境中的 ffmpeg 未编译 libvmaf 或执行失败，静默返回 null（不影响主流程）。
+ */
+export async function measureFramesCambi(framePaths, { timeoutMs = 30_000 } = {}) {
+  if (!Array.isArray(framePaths) || framePaths.length === 0)
+    return null
+  const seqDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vqs-cambi-'))
+  try {
+    framePaths.forEach((src, i) => {
+      fs.copyFileSync(src, path.join(seqDir, `cambi_seq_${i}.png`))
+    })
+    await runBinary('ffmpeg', [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-start_number',
+      '0',
+      '-i',
+      'cambi_seq_%d.png',
+      '-start_number',
+      '0',
+      '-i',
+      'cambi_seq_%d.png',
+      '-lavfi',
+      'libvmaf=feature=name=cambi:log_fmt=json:log_path=cambi.json',
+      '-f',
+      'null',
+      '-',
+    ], { timeoutMs, cwd: seqDir })
+    const logFile = path.join(seqDir, 'cambi.json')
+    if (!fs.existsSync(logFile))
+      return null
+    const parsed = JSON.parse(fs.readFileSync(logFile, 'utf8'))
+    const vals = (parsed.frames ?? [])
+      .map(f => f?.metrics?.cambi)
+      .filter(v => typeof v === 'number' && Number.isFinite(v))
+    if (vals.length === 0)
+      return null
+    return Math.round((vals.reduce((sum, v) => sum + v, 0) / vals.length) * 100) / 100
+  }
+  catch {
+    return null
+  }
+  finally {
+    fs.rmSync(seqDir, { recursive: true, force: true })
+  }
 }

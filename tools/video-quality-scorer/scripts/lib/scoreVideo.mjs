@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { PACKAGE_ROOT } from './config.mjs'
 import { aggregateScores, gradeOf } from './aggregate.mjs'
 import { scoreGrayFrame } from './cpuScorer.mjs'
-import { computeSampleTimes, extractGrayFrame, extractPngFrame, isHdrStream, probeMedia } from './frames.mjs'
+import { computeSampleTimes, extractGrayFrame, extractPngFrame, isHdrStream, measureFramesCambi, probeMedia } from './frames.mjs'
 
 function runPython(pythonBin, payload, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -232,6 +232,16 @@ export function calibrateScore(rawScore, anchors, bonus = 0) {
   return Math.max(0, Math.min(100, Math.round((mapped + bonus) * 100) / 100))
 }
 
+/** 叠加 CAMBI 无参考色带扣分：惩罚低码暗场涂抹/色带，真高清原盘 (CAMBI≈0) 不扣分 */
+export function applyCambiPenalty(score, avgCambi, cambiCfg) {
+  if (score === null || score === undefined || avgCambi === null || avgCambi === undefined || cambiCfg?.enabled === false)
+    return score
+  const alpha = cambiCfg?.alpha ?? 1.5
+  const maxPenalty = cambiCfg?.maxPenalty ?? 8
+  const penalty = Math.min(maxPenalty, Math.max(0, avgCambi * alpha))
+  return Math.min(100, Math.max(1, Math.round(score - penalty)))
+}
+
 /**
  * 对单个视频（本地文件或 HTTP 直链）抽帧打分。
  * @returns {{ q: number|null, grade?: string, engine: string, status: string, frames: object[], width: number, height: number, duration: number }}
@@ -260,6 +270,7 @@ export async function scoreVideo(input, { config, headers, engine = 'cpu', frame
     }
   }
 
+  let avgCambi = null
   if (engine === 'topiq') {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vqs-'))
     const topiqCfg = config.topiq ?? {}
@@ -289,6 +300,8 @@ export async function scoreVideo(input, { config, headers, engine = 'cpu', frame
           const calibrated = calibrateScore(raw, anchors, hdrBonus)
           frameResults.push({ t: f.t, valid: true, score: calibrated, raw })
         })
+        if (topiqCfg.cambi?.enabled !== false)
+          avgCambi = await measureFramesCambi(files.map(f => f.file))
       }
     }
     finally {
@@ -308,7 +321,7 @@ export async function scoreVideo(input, { config, headers, engine = 'cpu', frame
     }
   }
 
-  const q = aggregateScores(
+  const rawQ = aggregateScores(
     frameResults.filter(f => f.valid).map(f => f.score),
     {
       minValid: config.minValidFrames,
@@ -316,9 +329,11 @@ export async function scoreVideo(input, { config, headers, engine = 'cpu', frame
       topK: engine === 'topiq' ? (config.topiq?.topK ?? 3) : 0,
     },
   )
+  const q = engine === 'topiq' ? applyCambiPenalty(rawQ, avgCambi, config.topiq?.cambi) : rawQ
   return {
     q,
     ...(q !== null ? { grade: gradeOf(q, config.grades) } : {}),
+    ...(avgCambi !== null ? { cambi: avgCambi } : {}),
     engine,
     status: q !== null ? 'ok' : 'insufficient_frames',
     frames: frameResults,

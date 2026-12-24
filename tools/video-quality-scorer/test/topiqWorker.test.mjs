@@ -6,7 +6,7 @@ import process from 'node:process'
 import test from 'node:test'
 import { aggregateScores } from '../scripts/lib/aggregate.mjs'
 import { isHdrStream } from '../scripts/lib/frames.mjs'
-import { calibrateScore, createTopiqWorker } from '../scripts/lib/scoreVideo.mjs'
+import { applyCambiPenalty, calibrateScore, createTopiqWorker } from '../scripts/lib/scoreVideo.mjs'
 
 test('createTopiqWorker: 常驻进程握手、串行队列与关闭', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vqs-worker-'))
@@ -67,4 +67,14 @@ test('isHdrStream: 识别 PQ / HLG 为 HDR，BT.709 为非 HDR', () => {
   assert.equal(isHdrStream({ colorTransfer: 'arib-std-b67' }), true)
   assert.equal(isHdrStream({ colorTransfer: 'bt709' }), false)
   assert.equal(isHdrStream({}), false)
+})
+
+test('applyCambiPenalty: 0 色带不扣分，高色带按 alpha 扣分且封顶 maxPenalty', () => {
+  const cfg = { enabled: true, alpha: 1.5, maxPenalty: 8 }
+  assert.equal(applyCambiPenalty(90, 0, cfg), 90)
+  assert.equal(applyCambiPenalty(80, 3.68, cfg), 74)
+  assert.equal(applyCambiPenalty(80, 10, cfg), 72)
+  assert.equal(applyCambiPenalty(80, 5, { enabled: false, alpha: 1.5, maxPenalty: 8 }), 80)
+  assert.equal(applyCambiPenalty(80, null, cfg), 80)
+  assert.equal(applyCambiPenalty(null, 3, cfg), null)
 })
