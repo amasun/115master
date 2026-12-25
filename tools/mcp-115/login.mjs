@@ -158,18 +158,18 @@ async function main() {
   if (lastState !== 'confirmed' && Date.now() >= deadline)
     throw new Error('扫码等待超时（5 分钟），请重新运行命令')
 
-  const { cookie, uidSlot } = await exchangeQrCodeForCookie(token.uid, app)
+  const { cookie, uidSlot, userAgent } = await exchangeQrCodeForCookie(token.uid, app)
   fs.mkdirSync(path.dirname(opts.config), { recursive: true })
   fs.writeFileSync(
     opts.config,
-    JSON.stringify({ cookie, app, uidSlot, updatedAt: Date.now() }, null, 2),
+    JSON.stringify({ cookie, app, uidSlot, userAgent, updatedAt: Date.now() }, null, 2),
     { encoding: 'utf8', mode: 0o600 },
   )
 
   let verified = null
   let verifyError = null
   if (opts.verify) {
-    const check = await verifyCookie(cookie)
+    const check = await verifyCookie(cookie, fetch, { app, userAgent })
     verified = check.ok
     verifyError = check.error
   }

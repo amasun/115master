@@ -4,11 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const storedSnapshot = vi.hoisted(() => ({ current: null as VideoIndexSnapshot | null }))
 const getFilesWithFallbackMock = vi.hoisted(() => vi.fn())
+const getBehaviorDetailMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/utils/drive115Instance', () => ({
   drive115: {
     file: {
       getFilesWithFallback: getFilesWithFallbackMock,
+      getBehaviorDetail: getBehaviorDetailMock,
     },
   },
 }))
@@ -40,6 +42,8 @@ describe('syncDriveVideoIndex', () => {
   beforeEach(() => {
     storedSnapshot.current = null
     getFilesWithFallbackMock.mockReset()
+    getBehaviorDetailMock.mockReset()
+    getBehaviorDetailMock.mockResolvedValue({ state: true, data: { list: [], next_page: false } })
   })
 
   it('全量同步使用 show_dir=0 & type=4 扁平拉取并自动提取番号', async () => {
@@ -493,5 +497,76 @@ describe('toIndexedVideo', () => {
       tu: 1700000900,
     })
     expect(fallbackTuOnly?.mtime).toBe(1700000900)
+  })
+
+  it('增量同步通过 behavior/detail 重放外部删除、重命名（重提番号）与移动事件', async () => {
+    storedSnapshot.current = {
+      schemaVersion: 1,
+      rootCids: ['0'],
+      lastFullSyncAt: 1700000000 * 1000,
+      lastSyncAt: 1700001000 * 1000,
+      items: [
+        {
+          fid: 'f_del',
+          cid: 'dir1',
+          pickCode: 'pc_del',
+          name: 'OLD-001.mp4',
+          avNumber: 'OLD-001',
+          size: 1024,
+          duration: 3600,
+          mtime: 1700000500,
+        },
+        {
+          fid: 'f_ren',
+          cid: 'dir1',
+          pickCode: 'pc_ren',
+          name: '未命名视频.mp4',
+          avNumber: null,
+          size: 2048,
+          duration: 3600,
+          mtime: 1700000400,
+        },
+        {
+          fid: 'f_old_evt',
+          cid: 'dir1',
+          pickCode: 'pc_old',
+          name: 'KEEP-001.mp4',
+          avNumber: 'KEEP-001',
+          size: 1024,
+          duration: 3600,
+          mtime: 1700000300,
+        },
+      ],
+    }
+
+    getFilesWithFallbackMock.mockResolvedValueOnce({
+      state: true,
+      count: 0,
+      data: [],
+    })
+
+    // 注意：返回倒序，函数内部需按正序重放；且早于 cutoffSec (1700001000 - 300 = 1700000700) 的事件应被忽略
+    getBehaviorDetailMock.mockResolvedValueOnce({
+      state: true,
+      data: {
+        next_page: false,
+        list: [
+          { type: 6, file_id: 'f_ren', parent_id: 'dir2', update_time: 1700001020 },
+          { type: 24, file_id: 'f_ren', file_name: 'ABP-888.mp4', update_time: 1700001010 },
+          { type: 22, file_id: 'f_del', update_time: 1700001005 },
+          { type: 22, file_id: 'f_old_evt', update_time: 1700000600 },
+        ],
+      },
+    })
+
+    const snap = await syncDriveVideoIndex({ mode: 'incremental', pageDelayMs: 0 })
+
+    expect(snap.items.find(i => i.fid === 'f_del')).toBeUndefined()
+    expect(snap.items.find(i => i.fid === 'f_old_evt')).toBeDefined()
+
+    const renamed = snap.items.find(i => i.fid === 'f_ren')
+    expect(renamed?.name).toBe('ABP-888.mp4')
+    expect(renamed?.avNumber).toBe('ABP-888')
+    expect(renamed?.cid).toBe('dir2')
   })
 })

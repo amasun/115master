@@ -395,3 +395,44 @@ export function listFavoriteActors(index) {
     favoriteActors: items,
   }
 }
+
+export const LIFE_BEHAVIOR_TYPE_LABELS = {
+  1: 'upload_image_file',
+  2: 'upload_file',
+  3: 'star_image',
+  4: 'star_file',
+  5: 'move_image_file',
+  6: 'move_file',
+  7: 'browse_image',
+  8: 'browse_video',
+  9: 'browse_audio',
+  10: 'browse_document',
+  14: 'receive_files',
+  17: 'new_folder',
+  18: 'copy_folder',
+  19: 'folder_label',
+  20: 'folder_rename',
+  22: 'delete_file',
+  23: 'copy_file',
+  24: 'file_rename',
+}
+
+/** 规范化 115 behavior/detail 单条操作事件 */
+export function normalizeLifeEvent(item = {}) {
+  const type = Number(item.type ?? 0)
+  return {
+    id: item.id !== undefined ? String(item.id) : '',
+    type,
+    typeName: LIFE_BEHAVIOR_TYPE_LABELS[type] ?? `unknown_${type}`,
+    fileId: item.file_id !== undefined ? String(item.file_id) : '',
+    parentId: item.parent_id !== undefined ? String(item.parent_id) : '',
+    parentName: item.parent_name ? String(item.parent_name) : '',
+    fileName: item.file_name ? String(item.file_name) : '',
+    size: item.file_size !== undefined ? Number(item.file_size) : undefined,
+    pickCode: item.pick_code ? String(item.pick_code) : '',
+    sha1: item.sha1 ? String(item.sha1) : '',
+    ext: item.ico ? String(item.ico) : '',
+    updateTime: item.update_time !== undefined ? Number(item.update_time) : undefined,
+    source: item.source ? String(item.source) : '',
+  }
+}

@@ -7,6 +7,7 @@ import { describe, it } from 'node:test'
 import { deflateSync } from 'node:zlib'
 import {
   canAutoOpenGui,
+  classify115ApiFailure,
   decodePngToTerminalQr,
   exchangeQrCodeForCookie,
   extractUidSlot,
@@ -16,6 +17,7 @@ import {
   pollQrStatus,
   readSavedQrApp,
   requestQrToken,
+  resolveUserAgentForApp,
   shouldPreserveIndependentSlot,
   verifyCookie,
 } from '../qr-login.mjs'
@@ -152,10 +154,14 @@ describe('mcp-115 独立扫码登录', () => {
     const exchanged = await exchangeQrCodeForCookie(token.uid, 'alipaymini', mockFetch)
     assert.equal(exchanged.app, 'alipaymini')
     assert.equal(exchanged.uidSlot, 'H1')
+    assert.match(exchanged.userAgent, /AliApp/)
     assert.match(exchanged.cookie, /SEID=s-1/)
 
-    const verified = await verifyCookie(exchanged.cookie, mockFetch)
-    assert.deepEqual(verified, { ok: true, error: null })
+    const verified = await verifyCookie(exchanged.cookie, mockFetch, {
+      app: exchanged.app,
+      userAgent: exchanged.userAgent,
+    })
+    assert.deepEqual(verified, { ok: true, error: null, kind: null })
   })
 
   it('decodePngToTerminalQr 可将真实 PNG 二维码渲染为 Unicode 半块字符图', () => {
@@ -277,6 +283,39 @@ describe('mcp-115 独立扫码登录', () => {
     assert.equal(
       shouldPreserveIndependentSlot({ hasCookie: true, app: 'alipaymini', uidSlot: 'R2' }, r1Cookie),
       false,
+    )
+  })
+
+  it('resolveUserAgentForApp 按槽位返回稳定 UA 并支持显式覆写', () => {
+    const alipayUa = resolveUserAgentForApp('alipaymini')
+    const wechatUa = resolveUserAgentForApp('wechatmini')
+    const tvUa = resolveUserAgentForApp('tv')
+    const webUa = resolveUserAgentForApp('web')
+
+    assert.match(alipayUa, /AliApp/)
+    assert.match(wechatUa, /MicroMessenger/)
+    assert.match(tvUa, /115TV/)
+    assert.notEqual(alipayUa, wechatUa)
+    assert.notEqual(tvUa, webUa)
+    assert.equal(resolveUserAgentForApp('alipaymini', 'CustomUA/1.0'), 'CustomUA/1.0')
+  })
+
+  it('classify115ApiFailure 准确区分真掉线、临时频控与业务错误', () => {
+    assert.deepEqual(
+      classify115ApiFailure({ state: false, errno: 99, noLogin: true, error: '登录超时，请重新登录。' }),
+      { kind: 'auth_expired', retryable: false, code: 99, message: '登录超时，请重新登录。' },
+    )
+    assert.deepEqual(
+      classify115ApiFailure(null, 429),
+      { kind: 'rate_limited', retryable: true, code: 429, message: 'HTTP 429' },
+    )
+    assert.deepEqual(
+      classify115ApiFailure({ state: false, errno: 911, error: '操作过于频繁' }),
+      { kind: 'rate_limited', retryable: true, code: 911, message: '操作过于频繁' },
+    )
+    assert.deepEqual(
+      classify115ApiFailure({ state: false, errno: 20004, error: '文件已存在' }),
+      { kind: 'api_error', retryable: false, code: 20004, message: '文件已存在' },
     )
   })
 })

@@ -8,6 +8,7 @@ import {
   buildStarForm,
   buildTrashForm,
   listFavoriteActors,
+  normalizeLifeEvent,
   queryLibraryByActor,
   searchLibraryIndex,
 } from '../helpers.mjs'
@@ -141,5 +142,30 @@ describe('mcp-115 刮削索引查询', () => {
       markedCount: 1,
       totalSizeBytes: 2_500_000_000,
     })
+  })
+
+  it('normalizeLifeEvent 准确映射 115 操作事件类型码与字段', () => {
+    const ev = normalizeLifeEvent({
+      id: 'evt-1',
+      type: 22,
+      file_id: '101',
+      parent_id: '10',
+      parent_name: '目录A',
+      file_name: 'SSIS-001.mp4',
+      file_size: 123456,
+      pick_code: 'pc101',
+      sha1: 'SHA1',
+      ico: 'mp4',
+      update_time: 1798000000,
+      source: '115浏览器',
+    })
+    assert.equal(ev.typeName, 'delete_file')
+    assert.equal(ev.fileId, '101')
+    assert.equal(ev.parentId, '10')
+    assert.equal(ev.fileName, 'SSIS-001.mp4')
+    assert.equal(ev.size, 123456)
+    assert.equal(normalizeLifeEvent({ type: 24 }).typeName, 'file_rename')
+    assert.equal(normalizeLifeEvent({ type: 6 }).typeName, 'move_file')
+    assert.equal(normalizeLifeEvent({ type: 2 }).typeName, 'upload_file')
   })
 })

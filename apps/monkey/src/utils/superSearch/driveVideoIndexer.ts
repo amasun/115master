@@ -193,6 +193,122 @@ function hasSameRootCids(a: ReadonlyArray<string>, b: ReadonlyArray<string>): bo
   return a.every(cid => setB.has(cid))
 }
 
+const BEHAVIOR_DELETE_FILE = 22
+const BEHAVIOR_MOVE_FILE = 6
+const BEHAVIOR_FILE_RENAME = 24
+const BEHAVIOR_PAGE_SIZE = 200
+const BEHAVIOR_MAX_PAGES = 2
+
+/** 增量同步时通过 115 操作事件流同步外部删除、改名与移动，避免旧索引残留 */
+async function applyIncrementalBehaviorEvents(
+  byFid: Map<string, IndexedVideo>,
+  fetchedFids: ReadonlySet<string>,
+  cutoffSec: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (cutoffSec <= 0 || typeof drive115.file?.getBehaviorDetail !== 'function')
+    return
+
+  try {
+    const recentEvents: Array<{
+      type: number
+      fileId: string
+      parentId: string
+      fileName: string
+      updateTime: number
+    }> = []
+
+    for (let page = 0; page < BEHAVIOR_MAX_PAGES; page++) {
+      if (signal?.aborted)
+        return
+      const res = await drive115.file.getBehaviorDetail(
+        { limit: BEHAVIOR_PAGE_SIZE, offset: page * BEHAVIOR_PAGE_SIZE },
+        signal,
+      )
+      if (!res?.state)
+        break
+      const list = Array.isArray(res.data?.list) ? res.data.list : []
+      if (list.length === 0)
+        break
+
+      let reachedOlder = false
+      for (const raw of list) {
+        const updateTime = Number(raw?.update_time ?? 0)
+        if (updateTime > 0 && updateTime < cutoffSec) {
+          reachedOlder = true
+          break
+        }
+        const fileId = raw?.file_id !== undefined ? String(raw.file_id).trim() : ''
+        if (!fileId)
+          continue
+        recentEvents.push({
+          type: Number(raw?.type ?? 0),
+          fileId,
+          parentId: raw?.parent_id !== undefined ? String(raw.parent_id).trim() : '',
+          fileName: typeof raw?.file_name === 'string' ? raw.file_name.trim() : '',
+          updateTime,
+        })
+      }
+
+      if (reachedOlder || !res.data?.next_page)
+        break
+    }
+
+    if (recentEvents.length === 0)
+      return
+
+    let deletedCount = 0
+    let renamedCount = 0
+    let movedCount = 0
+
+    // 按时间正序重放，确保同一文件多次操作以最新状态为准
+    for (const ev of recentEvents.reverse()) {
+      const existing = byFid.get(ev.fileId)
+      if (!existing)
+        continue
+
+      if (ev.type === BEHAVIOR_DELETE_FILE) {
+        if (!fetchedFids.has(ev.fileId)) {
+          byFid.delete(ev.fileId)
+          deletedCount += 1
+        }
+        continue
+      }
+
+      if (ev.type === BEHAVIOR_FILE_RENAME && ev.fileName && ev.fileName !== existing.name) {
+        const isCinema = existing.libraryCategory === 'cinema'
+        const isPlainMode = existing.customScrapeMode === 'none' || existing.customScrapeMode === 'folder_collection'
+        const identity = isCinema || isPlainMode
+          ? { avNumber: null, platform: 'unknown' as const, creator: undefined }
+          : parseMediaIdentity(ev.fileName)
+        byFid.set(ev.fileId, {
+          ...existing,
+          name: ev.fileName,
+          avNumber: identity.avNumber,
+          platform: identity.platform !== 'unknown' ? identity.platform : undefined,
+          creator: identity.creator,
+        })
+        renamedCount += 1
+        continue
+      }
+
+      if (ev.type === BEHAVIOR_MOVE_FILE && ev.parentId && ev.parentId !== existing.cid) {
+        byFid.set(ev.fileId, {
+          ...existing,
+          cid: ev.parentId,
+        })
+        movedCount += 1
+      }
+    }
+
+    if (deletedCount > 0 || renamedCount > 0 || movedCount > 0)
+      logger.info('增量事件流已同步外部文件变动', { deletedCount, renamedCount, movedCount })
+  }
+  catch (err) {
+    logger.warn('增量事件流拉取失败，跳过外部变动同步', err)
+  }
+}
+
 /**
  * 同步 115 网盘视频索引
  * @description 使用 show_dir=0 & type=4 穿透任意层级子目录，扁平分页拉取视频文件。
@@ -327,6 +443,9 @@ export async function syncDriveVideoIndex(
       await sleep(delayMs, options.signal)
     }
   }
+
+  if (mode === 'incremental' && cutoffSec > 0)
+    await applyIncrementalBehaviorEvents(byFid, fetchedFids, cutoffSec, options.signal)
 
   const now = Date.now()
   const rawItems = Array.from(byFid.values())

@@ -28,6 +28,83 @@ const WEB_API_ORIGIN = 'https://webapi.115.com'
 const DEFAULT_USER_AGENT
   = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
 
+export const APP_USER_AGENTS = {
+  web: DEFAULT_USER_AGENT,
+  windows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) 115Browser/27.0.6.1 Chrome/118.0.0.0 Safari/537.36',
+  mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) 115Browser/27.0.6.1 Chrome/118.0.0.0 Safari/537.36',
+  linux: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) 115Browser/27.0.6.1 Chrome/118.0.0.0 Safari/537.36',
+  alipaymini: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21G80 Ariver/1.1.0 AliApp(AP/10.6.30.6000) Nebula WK RVKType(0) AlipayDefined(nt:WIFI,ws:390|844|3.0) AlipayClient/10.6.30.6000 Language/zh-Hans',
+  wechatmini: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21G80 MicroMessenger/8.0.50(0x1800323d) NetType/WIFI Language/zh_CN miniProgram/wx70a5c88a2e6d1d0c',
+  tv: 'Mozilla/5.0 (Linux; Android 12; 115TV Build/STTE.230319.008; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/118.0.0.0 Safari/537.36',
+  harmony: 'Mozilla/5.0 (OpenHarmony 5.0; HarmonyOS) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 ArkWeb/4.1.6.1 Mobile Safari/537.36',
+  ipad: 'Mozilla/5.0 (iPad; CPU OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 115Disk/35.2.0',
+  ios: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 115Disk/35.2.0',
+  android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240805.005; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36 115Disk/35.2.0',
+  qandroid: 'Mozilla/5.0 (Linux; Android 13; 2211133C Build/TKQ1.220905.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/116.0.0.0 Mobile Safari/537.36 115Disk/32.1.0',
+}
+
+/** 按客户端槽位解析一致的 User-Agent（显式传入时优先保留） */
+export function resolveUserAgentForApp(app, explicitUa) {
+  if (typeof explicitUa === 'string' && explicitUa.trim())
+    return explicitUa.trim()
+  const key = typeof app === 'string' ? app.trim().toLowerCase() : ''
+  if (key && SUPPORTED_QR_APPS.includes(key))
+    return APP_USER_AGENTS[key] ?? DEFAULT_USER_AGENT
+  return DEFAULT_USER_AGENT
+}
+
+const AUTH_EXPIRED_CODES = new Set([99, 990001, 40101010, 40101032])
+const RATE_LIMITED_CODES = new Set([911, 405, 429, 990002])
+const RETRYABLE_HTTP_STATUSES = new Set([405, 429, 502, 503, 504])
+
+/** 区分 115 接口失败原因：auth_expired（真掉线）、rate_limited（临时频控/风控）或 api_error（业务错误） */
+export function classify115ApiFailure(data, httpStatus = 200) {
+  if (RETRYABLE_HTTP_STATUSES.has(Number(httpStatus))) {
+    return {
+      kind: 'rate_limited',
+      retryable: true,
+      code: Number(httpStatus),
+      message: `HTTP ${httpStatus}`,
+    }
+  }
+
+  const rawCode = Number(data?.errno ?? data?.errNo ?? data?.code ?? data?.err_code ?? 0)
+  const code = Number.isFinite(rawCode) && rawCode !== 0 ? rawCode : null
+  const message = String(data?.error ?? data?.message ?? data?.err_msg ?? '').trim()
+
+  if (
+    Boolean(data?.noLogin)
+    || (code !== null && AUTH_EXPIRED_CODES.has(code))
+    || /登录超时|重新登录|未登录|请登录|not\s*login|login\s*expired/i.test(message)
+  ) {
+    return {
+      kind: 'auth_expired',
+      retryable: false,
+      code,
+      message,
+    }
+  }
+
+  if (
+    (code !== null && RATE_LIMITED_CODES.has(code))
+    || /频繁|限流|频控|风控|验证码|captcha|too\s*many|rate\s*limit/i.test(message)
+  ) {
+    return {
+      kind: 'rate_limited',
+      retryable: true,
+      code,
+      message,
+    }
+  }
+
+  return {
+    kind: 'api_error',
+    retryable: false,
+    code,
+    message,
+  }
+}
+
 /** 校验并规范化 115 扫码客户端类型标识 */
 export function normalizeQrApp(app) {
   if (app === undefined || app === null || String(app).trim() === '')
@@ -174,6 +251,7 @@ export async function pollQrStatus(token, fetchImpl = fetch) {
 /** 扫码确认后按指定客户端槽位换取独立 Cookie */
 export async function exchangeQrCodeForCookie(uid, app, fetchImpl = fetch) {
   const normalizedApp = normalizeQrApp(app)
+  const userAgent = resolveUserAgentForApp(normalizedApp)
   const url = new URL(`/app/1.0/${normalizedApp}/1.0/login/qrcode`, PASSPORT_API_ORIGIN).href
   const body = new URLSearchParams({
     account: String(uid),
@@ -186,6 +264,7 @@ export async function exchangeQrCodeForCookie(uid, app, fetchImpl = fetch) {
     {
       method: 'POST',
       headers: {
+        'user-agent': userAgent,
         'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
         'referer': 'https://115.com/',
         'origin': 'https://115.com',
@@ -206,15 +285,17 @@ export async function exchangeQrCodeForCookie(uid, app, fetchImpl = fetch) {
     cookie,
     app: normalizedApp,
     uidSlot: extractUidSlot(cookie),
+    userAgent,
   }
 }
 
 /** 验证获取到的 Cookie 是否可正常调用 115 /files 接口 */
-export async function verifyCookie(cookie, fetchImpl = fetch) {
+export async function verifyCookie(cookie, fetchImpl = fetch, options = {}) {
   const url = new URL('/files', WEB_API_ORIGIN)
   url.searchParams.set('cid', '0')
   url.searchParams.set('limit', '1')
   url.searchParams.set('format', 'json')
+  const userAgent = resolveUserAgentForApp(options?.app, options?.userAgent)
 
   try {
     const data = await fetchJsonWithTimeout(
@@ -224,18 +305,24 @@ export async function verifyCookie(cookie, fetchImpl = fetch) {
         method: 'GET',
         headers: {
           cookie,
-          referer: 'https://115.com/',
-          origin: 'https://115.com',
+          'user-agent': userAgent,
+          'referer': 'https://115.com/',
+          'origin': 'https://115.com',
         },
       },
       15_000,
     )
     if (data?.state)
-      return { ok: true, error: null }
-    return { ok: false, error: String(data?.error ?? data?.message ?? '登录态校验失败') }
+      return { ok: true, error: null, kind: null }
+    const classified = classify115ApiFailure(data)
+    return {
+      ok: false,
+      error: classified.message || '登录态校验失败',
+      kind: classified.kind,
+    }
   }
   catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    return { ok: false, error: err instanceof Error ? err.message : String(err), kind: 'api_error' }
   }
 }
 

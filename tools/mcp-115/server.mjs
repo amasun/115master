@@ -31,6 +31,7 @@ import {
   buildStarForm,
   buildTrashForm,
   listFavoriteActors,
+  normalizeLifeEvent,
   queryLibraryByActor,
   searchLibraryIndex,
 } from './helpers.mjs'
@@ -38,6 +39,7 @@ import {
   DEFAULT_QR_APP,
   SUPPORTED_QR_APPS,
   canAutoOpenGui,
+  classify115ApiFailure,
   exchangeQrCodeForCookie,
   extractUidSlot,
   fetchTerminalQr,
@@ -46,6 +48,7 @@ import {
   pollQrStatus,
   readSavedQrApp,
   requestQrToken,
+  resolveUserAgentForApp,
   shouldPreserveIndependentSlot,
   verifyCookie,
 } from './qr-login.mjs'
@@ -57,6 +60,8 @@ const REPLACED_MIGRATIONS_PATH = process.env.MCP_115_REPLACED_MIGRATIONS_PATH
   ?? path.join(os.homedir(), 'Library', 'Caches', 'dev-builds', 'video-compressor', 'replaced-migrations.json')
 const BRIDGE_PORT = Number(process.env.MCP_115_BRIDGE_PORT ?? 26315)
 const FILES_API = 'https://webapi.115.com/files'
+const APS_FILES_API = 'https://aps.115.com/natsort/files.php'
+const BEHAVIOR_DETAIL_API = 'https://webapi.115.com/behavior/detail'
 const WEB_API_ORIGIN = 'https://webapi.115.com'
 const TASK_TIMEOUT_MS = 30_000
 
@@ -90,15 +95,24 @@ function enqueueTask(url, { method = 'GET', body } = {}) {
   })
 }
 
-function loadCookie() {
+function loadCookieRecord() {
   try {
     const raw = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))
     const cookie = String(raw.cookie ?? '').trim()
-    return cookie || null
+    if (!cookie)
+      return null
+    const app = raw.app ? String(raw.app) : null
+    const uidSlot = raw.uidSlot ? String(raw.uidSlot) : extractUidSlot(cookie)
+    const userAgent = resolveUserAgentForApp(app, raw.userAgent)
+    return { cookie, app, uidSlot, userAgent }
   }
   catch {
     return null
   }
+}
+
+function loadCookie() {
+  return loadCookieRecord()?.cookie ?? null
 }
 
 function loadCookieMeta() {
@@ -106,26 +120,30 @@ function loadCookieMeta() {
     const raw = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))
     const cookie = String(raw.cookie ?? '').trim()
     if (!cookie)
-      return { hasCookie: false, app: null, uidSlot: null, updatedAt: null }
+      return { hasCookie: false, app: null, uidSlot: null, userAgent: null, updatedAt: null }
+    const app = raw.app ? String(raw.app) : null
     return {
       hasCookie: true,
-      app: raw.app ? String(raw.app) : null,
+      app,
       uidSlot: raw.uidSlot ? String(raw.uidSlot) : extractUidSlot(cookie),
+      userAgent: raw.userAgent ? String(raw.userAgent).trim() : null,
       updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : null,
     }
   }
   catch {
-    return { hasCookie: false, app: null, uidSlot: null, updatedAt: null }
+    return { hasCookie: false, app: null, uidSlot: null, userAgent: null, updatedAt: null }
   }
 }
 
 function saveCookie(cookie, meta = {}) {
   fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true })
   const uidSlot = meta.uidSlot ?? extractUidSlot(cookie)
+  const userAgent = resolveUserAgentForApp(meta.app, meta.userAgent)
   const payload = {
     cookie,
     ...(meta.app ? { app: meta.app } : {}),
     ...(uidSlot ? { uidSlot } : {}),
+    userAgent,
     updatedAt: Date.now(),
   }
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 })
@@ -145,23 +163,62 @@ function assertCookieOrBridge(cookie) {
   }
 }
 
+function format115FailureError(data) {
+  const classified = classify115ApiFailure(data)
+  const detail = JSON.stringify({
+    state: data?.state ?? false,
+    errno: classified.code,
+    error: classified.message || null,
+    noLogin: data?.noLogin ?? null,
+  })
+  if (classified.kind === 'auth_expired')
+    return new Error(`115 登录态已失效（请调用 start_qr_login 自动弹出登录二维码重新授权）: ${detail}`)
+  if (classified.kind === 'rate_limited')
+    return new Error(`115 接口触发临时频控/风控（非掉线，已自动退避重试仍受限，请稍后再试）: ${detail}`)
+  return new Error(`115 API 业务错误: ${detail}`)
+}
+
+async function fetchWithAuth(url, auth, options = {}) {
+  return auth ? directFetch(url, auth, options) : proxyFetchJson(url.href, options)
+}
+
 async function call115(params) {
-  const url = new URL(FILES_API)
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== null && v !== '')
-      url.searchParams.set(k, String(v))
+  const buildUrl = (base) => {
+    const url = new URL(base)
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== null && v !== '')
+        url.searchParams.set(k, String(v))
+    }
+    return url
   }
-  const cookie = loadCookie()
-  assertCookieOrBridge(cookie)
-  const data = cookie ? await directFetch(url, cookie) : await proxyFetchJson(url.href)
-  if (!data.state) {
-    throw new Error(`115 API 返回失败（可能是登录态失效，请调用 start_qr_login 自动弹出登录二维码重新授权）: ${JSON.stringify({
-      state: data.state,
-      error: data.error ?? data.message ?? null,
-      noLogin: data.noLogin ?? null,
-    })}`)
+  const auth = loadCookieRecord()
+  assertCookieOrBridge(auth?.cookie)
+  const canApsFallback = !params.search_value
+
+  let primaryError = null
+  try {
+    const data = await fetchWithAuth(buildUrl(FILES_API), auth)
+    if (data?.state)
+      return data
+    if (classify115ApiFailure(data).kind === 'auth_expired' || !canApsFallback)
+      throw format115FailureError(data)
+    primaryError = format115FailureError(data)
   }
-  return data
+  catch (err) {
+    if (!canApsFallback || /登录态已失效|start_qr_login/.test(err instanceof Error ? err.message : ''))
+      throw err
+    primaryError = err
+  }
+
+  try {
+    const fallbackData = await fetchWithAuth(buildUrl(APS_FILES_API), auth)
+    if (fallbackData?.state)
+      return fallbackData
+    throw format115FailureError(fallbackData)
+  }
+  catch (fallbackErr) {
+    throw fallbackErr instanceof Error ? fallbackErr : primaryError
+  }
 }
 
 async function call115Post(endpoint, formFields) {
@@ -172,41 +229,93 @@ async function call115Post(endpoint, formFields) {
       form.set(k, String(v))
   }
   const body = form.toString()
-  const cookie = loadCookie()
-  assertCookieOrBridge(cookie)
-  const data = cookie
-    ? await directFetch(url, cookie, { method: 'POST', body })
+  const auth = loadCookieRecord()
+  assertCookieOrBridge(auth?.cookie)
+  const data = auth
+    ? await directFetch(url, auth, { method: 'POST', body })
     : await proxyFetchJson(url.href, { method: 'POST', body })
-  if (!data.state) {
-    throw new Error(`115 API 返回失败（如为登录态失效请调用 start_qr_login 自动弹出登录二维码重新授权）: ${JSON.stringify({
-      state: data.state,
-      errno: data.errno ?? null,
-      error: data.error ?? data.message ?? null,
-      noLogin: data.noLogin ?? null,
-    })}`)
-  }
+  if (!data.state)
+    throw format115FailureError(data)
   return data
 }
 
-async function directFetch(url, cookie, { method = 'GET', body } = {}) {
+const MIN_REQUEST_INTERVAL_MS = Math.max(0, Number(process.env.MCP_115_MIN_INTERVAL_MS ?? 250) || 0)
+let paceChain = Promise.resolve()
+let lastDirectRequestAt = 0
+
+function paceDirectRequest() {
+  if (MIN_REQUEST_INTERVAL_MS <= 0)
+    return Promise.resolve()
+  const run = paceChain.then(async () => {
+    const elapsed = Date.now() - lastDirectRequestAt
+    if (elapsed < MIN_REQUEST_INTERVAL_MS)
+      await new Promise(resolve => setTimeout(resolve, MIN_REQUEST_INTERVAL_MS - elapsed))
+    lastDirectRequestAt = Date.now()
+  })
+  paceChain = run.catch(() => {})
+  return run
+}
+
+async function directFetch(url, auth, { method = 'GET', body, maxRetries = 2 } = {}) {
+  const cookie = typeof auth === 'string' ? auth : auth?.cookie
+  const userAgent = typeof auth === 'string'
+    ? resolveUserAgentForApp(null)
+    : resolveUserAgentForApp(auth?.app, auth?.userAgent)
+
   const headers = {
     cookie,
-    'user-agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+    'user-agent': userAgent,
     'referer': 'https://115.com/',
     'origin': 'https://115.com',
   }
   if (method === 'POST')
     headers['content-type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
 
-  const res = await fetch(url, {
-    method,
-    headers,
-    ...(body !== undefined ? { body } : {}),
-  })
-  if (!res.ok)
-    throw new Error(`115 API HTTP ${res.status}`)
-  return res.json()
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    await paceDirectRequest()
+    let res
+    try {
+      res = await fetch(url, {
+        method,
+        headers,
+        ...(body !== undefined ? { body } : {}),
+        signal: AbortSignal.timeout(20_000),
+      })
+    }
+    catch (err) {
+      if (method === 'GET' && attempt < maxRetries) {
+        const delayMs = 800 * (2 ** attempt) + Math.floor(Math.random() * 200)
+        await new Promise(resolve => setTimeout(resolve, delayMs))
+        continue
+      }
+      throw err
+    }
+
+    if (!res.ok) {
+      const httpFailure = classify115ApiFailure(null, res.status)
+      if (httpFailure.retryable && attempt < maxRetries) {
+        const delayMs = 800 * (2 ** attempt) + Math.floor(Math.random() * 200)
+        await new Promise(resolve => setTimeout(resolve, delayMs))
+        continue
+      }
+      throw new Error(
+        httpFailure.kind === 'rate_limited'
+          ? `115 接口触发临时频控/风控（HTTP ${res.status}，非掉线，请稍后再试）`
+          : `115 API HTTP ${res.status}`,
+      )
+    }
+
+    const data = await res.json()
+    if (!data?.state && method === 'GET' && attempt < maxRetries) {
+      const failure = classify115ApiFailure(data, res.status)
+      if (failure.retryable) {
+        const delayMs = 800 * (2 ** attempt) + Math.floor(Math.random() * 200)
+        await new Promise(resolve => setTimeout(resolve, delayMs))
+        continue
+      }
+    }
+    return data
+  }
 }
 
 /** 通过油猴脚本代理：GM_xmlhttpRequest 自动携带浏览器登录态（含 httpOnly） */
@@ -275,6 +384,58 @@ server.registerTool(
       search_value,
     })
     return { content: [{ type: 'text', text: JSON.stringify(summarize(data, offset), null, 2) }] }
+  },
+)
+
+server.registerTool(
+  'list_life_events',
+  {
+    title: 'List recent 115 drive activity events',
+    description:
+      '快速拉取 115 网盘近期操作事件流（上传/删除/移动/重命名/新建目录/接收分享/视频浏览），适合秒级发现网盘近期变动，无需全盘扫目录。',
+    inputSchema: {
+      type: z
+        .enum([
+          'all',
+          'upload_file',
+          'delete_file',
+          'move_file',
+          'file_rename',
+          'new_folder',
+          'receive_files',
+          'copy_file',
+          'browse_video',
+        ])
+        .default('all')
+        .describe('操作类型过滤，默认 all'),
+      limit: z.number().int().min(1).max(200).default(50).describe('返回条数（1-200）'),
+      offset: z.number().int().min(0).default(0).describe('分页偏移'),
+    },
+  },
+  async ({ type, limit, offset }) => {
+    const url = new URL(BEHAVIOR_DETAIL_API)
+    url.searchParams.set('limit', String(limit))
+    url.searchParams.set('offset', String(offset))
+    if (type !== 'all')
+      url.searchParams.set('type', type)
+
+    const auth = loadCookieRecord()
+    assertCookieOrBridge(auth?.cookie)
+    const data = await fetchWithAuth(url, auth)
+    if (!data?.state)
+      throw format115FailureError(data)
+
+    const list = Array.isArray(data.data?.list) ? data.data.list : []
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          count: Number(data.data?.count ?? list.length),
+          nextPage: Boolean(data.data?.next_page),
+          events: list.map(normalizeLifeEvent),
+        }, null, 2),
+      }],
+    }
   },
 )
 
@@ -393,9 +554,9 @@ server.registerTool(
     while (Date.now() < deadline) {
       lastStatus = await pollQrStatus(session.token)
       if (lastStatus.state === 'confirmed') {
-        const { cookie, app, uidSlot } = await exchangeQrCodeForCookie(session.token.uid, session.app)
-        saveCookie(cookie, { app, uidSlot })
-        const check = await verifyCookie(cookie)
+        const { cookie, app, uidSlot, userAgent } = await exchangeQrCodeForCookie(session.token.uid, session.app)
+        saveCookie(cookie, { app, uidSlot, userAgent })
+        const check = await verifyCookie(cookie, fetch, { app, userAgent })
         qrSessions.delete(session_id)
         return {
           content: [{

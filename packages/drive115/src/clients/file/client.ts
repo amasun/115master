@@ -4,6 +4,26 @@ import { Drive115Error, Drive115ErrorCode } from '../../core/error.ts'
 import { URL_115 } from '../../share/constant.ts'
 import { BaseApiClient } from '../base.ts'
 
+export interface BehaviorDetailItem {
+  id?: string | number
+  type?: number | string
+  file_id?: string | number
+  parent_id?: string | number
+  file_name?: string
+  update_time?: number | string
+}
+
+export interface BehaviorDetailResponse {
+  state: boolean
+  code?: number
+  message?: string
+  data?: {
+    count?: number
+    next_page?: boolean
+    list?: BehaviorDetailItem[]
+  }
+}
+
 /**
  * 文件相关 API
  */
@@ -283,6 +303,18 @@ export class FileApiClient extends BaseApiClient {
         },
       ).then(r => r.json()),
     )
+  }
+
+  /** 拉取 115 近期操作事件流（上传/删除/移动/重命名等） */
+  async getBehaviorDetail(
+    params: { limit?: number, offset?: number, type?: string } = {},
+    signal?: AbortSignal,
+  ): Promise<BehaviorDetailResponse> {
+    const response = await this.fetchRequest.get(
+      new URL('/behavior/detail', URL_115.WEB_API).href,
+      { params, signal },
+    )
+    return this.parseJsonResponse(response) as Promise<BehaviorDetailResponse>
   }
 
   private async parseJsonResponse<T>(response: Response): Promise<T> {
