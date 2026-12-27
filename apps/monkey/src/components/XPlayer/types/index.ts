@@ -13,6 +13,13 @@ export type ThumbnailFrame
   = | {
     /** 缩略图 */
     img: ImageBitmap
+    /** 可选裁剪区域（用于雪碧图单帧切片） */
+    crop?: {
+      x: number
+      y: number
+      width: number
+      height: number
+    }
     /** 请求时间 */
     seekTime: number
     /** 经过模糊处理的时间 */
@@ -48,6 +55,8 @@ export interface VideoSource {
   name: string
   /** 地址 */
   url: string
+  /** 115 原画下载认证 Cookie（用于 Range 探测等） */
+  authCookie?: string
   /** 海报 */
   poster?: string
   /** 类型 */

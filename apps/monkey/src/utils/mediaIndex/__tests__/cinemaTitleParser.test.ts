@@ -189,6 +189,12 @@ describe('cinemaTitleParser', () => {
     expect(isEpisodicSeriesFilename('绝命毒师.第二季.2009.EP02.BD1080P.mp4')).toBe(true)
     expect(isEpisodicSeriesFilename('无耻家庭.shameless.us.s04e01.mkv')).toBe(true)
     expect(isEpisodicSeriesFilename('SSIS-001.mp4')).toBe(false)
+    expect(isEpisodicSeriesFilename('[456k.me]soe-746.mp4')).toBe(false)
+    expect(isEpisodicSeriesFilename('[456k.me]soe-746-2.mp4')).toBe(false)
+    expect(isEpisodicSeriesFilename('[456k.me]soe-746-02.mp4')).toBe(false)
+    expect(isEpisodicSeriesFilename('[456k.me]soe-746 - 2.mp4')).toBe(false)
+    expect(isEpisodicSeriesFilename('[456k.me]soe-746[2].mp4')).toBe(false)
+    expect(isEpisodicSeriesFilename('SSIS-001 [1080p].mp4')).toBe(false)
   })
 })
 

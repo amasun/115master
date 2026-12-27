@@ -1,6 +1,6 @@
 import type { Share } from '@115master/drive115'
 import type { ActionMenuGroup } from '@115master/ui'
-import type { EntriesMovePlan } from './moveEntriesPlan'
+import type { EntriesMovePlan, EntryMoveSubfolderGroup } from './moveEntriesPlan'
 import type { FileTagChange } from '@/utils/fileTag'
 import type { IndexedVideoLabel, LibraryEntry, LibraryFileItem, MediaPlaylist } from '@/utils/mediaIndex'
 import type { CustomScrapeMode } from '@/utils/userSettings'
@@ -23,7 +23,12 @@ import { folderPathResolver } from '@/utils/driveFolderPath'
 import { recordWatchHistoryToStorage, safeDeleteFiles } from '@/utils/mediaIndex'
 import { goToPlayer } from '@/utils/route'
 import { buildNativeFolderUrl } from '@/utils/userSettings'
-import { inferSectionScrapeMode, planEntriesMove, sanitizeFolderName } from './moveEntriesPlan'
+import {
+  canReuseExistingSubfolder,
+  inferSectionScrapeMode,
+  planEntriesMove,
+  sanitizeFolderName,
+} from './moveEntriesPlan'
 
 /** 将影视库文件项映射为 useDriveAction 兼容的最小文件结构 */
 function toDriveFileItem(file: LibraryFileItem): Share.Entity.FileItem {
@@ -260,37 +265,69 @@ export function useLibraryFileActions() {
     return null
   }
 
-  async function ensureTargetSubfolder(parentCid: string, folderName: string): Promise<string | null> {
-    try {
-      const addRes = await drive115.file.addFolder({ pid: parentCid, cname: folderName })
-      if (addRes.state) {
-        const directCid = extractCreatedFolderCid(addRes)
-        if (directCid)
-          return directCid
-      }
-    }
-    catch {
-      // 目录可能已存在或接口未直接返回 cid，降级查询父目录
-    }
+  async function ensureTargetSubfolder(
+    parentCid: string,
+    target: string | EntryMoveSubfolderGroup,
+  ): Promise<string | null> {
+    const baseName = typeof target === 'string' ? target : target.folderName
+    const maxAttempts = typeof target === 'string' ? 1 : 20
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const candidateName = attempt === 0
+        ? baseName
+        : sanitizeFolderName(`${baseName} (${attempt + 1})`) || `${baseName}_${attempt + 1}`
 
-    try {
-      const listRes = await drive115.file.getFilesWithFallback({
-        aid: 1,
-        cid: parentCid,
-        show_dir: 1,
-        limit: 200,
-        offset: 0,
-      })
-      const items = listRes.data ?? []
-      const matched = items.find((item) => {
-        const isFile = 'fid' in item && Boolean(item.fid)
-        return !isFile && item.n === folderName && 'cid' in item && Boolean(item.cid)
-      })
-      if (matched && 'cid' in matched && matched.cid)
-        return String(matched.cid)
-    }
-    catch {
-      return null
+      try {
+        const addRes = await drive115.file.addFolder({ pid: parentCid, cname: candidateName })
+        if (addRes.state) {
+          const directCid = extractCreatedFolderCid(addRes)
+          if (directCid)
+            return directCid
+        }
+      }
+      catch {
+        // 目录可能已存在或接口未直接返回 cid，继续检查或尝试递增后缀
+      }
+
+      if (attempt === 0) {
+        try {
+          const listRes = await drive115.file.getFilesWithFallback({
+            aid: 1,
+            cid: parentCid,
+            show_dir: 1,
+            limit: 200,
+            offset: 0,
+          })
+          const items = listRes.data ?? []
+          const matched = items.find((item) => {
+            const isFile = 'fid' in item && Boolean(item.fid)
+            return !isFile && item.n === candidateName && 'cid' in item && Boolean(item.cid)
+          })
+          if (matched && 'cid' in matched && matched.cid) {
+            const existingCid = String(matched.cid)
+            if (typeof target === 'string')
+              return existingCid
+            const childrenRes = await drive115.file.getFilesWithFallback({
+              aid: 1,
+              cid: existingCid,
+              show_dir: 1,
+              limit: 50,
+              offset: 0,
+            })
+            const children = childrenRes.data ?? []
+            const hasSubdir = children.some(child => !('fid' in child && Boolean(child.fid)))
+            if (!hasSubdir) {
+              const existingFileNames = children
+                .map(child => child.n)
+                .filter((name): name is string => Boolean(name))
+              if (canReuseExistingSubfolder({ folderName: candidateName, existingFileNames, group: target }))
+                return existingCid
+            }
+          }
+        }
+        catch {
+          // 查询失败时继续尝试递增后缀创建全新子目录
+        }
+      }
     }
     return null
   }
@@ -316,7 +353,7 @@ export function useLibraryFileActions() {
     }
 
     for (const group of plan.subfolderGroups) {
-      const subCid = await ensureTargetSubfolder(destCid, group.folderName)
+      const subCid = await ensureTargetSubfolder(destCid, group)
       if (!subCid) {
         failedGroups += 1
         continue

@@ -855,4 +855,17 @@ describe('libraryAggregator auto collection', () => {
       index.query({ ...baseFilter, actor: '三上悠亚' }, { includeKeys, playlistOrderMap }).map(e => e.mediaKey),
     ).toEqual(['jav:SSIS001'])
   })
+
+  it('merges bracketed site-domain multi-part AV files ([456k.me]soe-746 & soe-746-2) into one jav entry', () => {
+    const videos = [
+      makeVideo({ fid: '7461', cid: 'dir-soe', name: '[456k.me]soe-746.mp4', mtime: 1000 }),
+      makeVideo({ fid: '7462', cid: 'dir-soe', name: '[456k.me]soe-746-2.mp4', mtime: 1001 }),
+    ]
+    const entries = aggregateLibraryEntries(videos, new Map(), {})
+    expect(entries).toHaveLength(1)
+    expect(entries[0]?.mediaKey).toBe('jav:SOE746')
+    expect(entries[0]?.kind).toBe('jav')
+    expect(entries[0]?.externalId).toBe('SOE-746')
+    expect(entries[0]?.files.map(f => f.name)).toEqual(['[456k.me]soe-746-2.mp4', '[456k.me]soe-746.mp4'])
+  })
 })

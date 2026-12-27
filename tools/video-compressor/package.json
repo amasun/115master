@@ -10,6 +10,7 @@
   "scripts": {
     "probe": "node src/cli.mjs",
     "ledger": "node src/ledgerCli.mjs",
+    "embed-sprite": "node src/embedSprite.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

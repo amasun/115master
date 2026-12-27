@@ -81,8 +81,8 @@ export function buildEntrySubfolderName(entry: LibraryEntry): string {
   return sanitizeFolderName(candidate) || '未命名合集'
 }
 
-const PART_SUFFIX_STRIP_RE = /(?:\b(?:cd|part|disc|ep|e)[\s._-]*\d+|\bs\d{1,2}e\d{1,3}|第\s*\d{1,3}\s*[集话話期回]|上集|下集|\(\d+\)|[-_\s][A-F])$/i
-const HAS_PART_MARKER_RE = /(?:\b(?:cd|part|disc|ep|e)[\s._-]*\d+|\bs\d{1,2}e\d{1,3}|第\s*\d{1,3}\s*[集话話期回]|上集|下集|\(\d+\)|[-_\s][A-F])$/i
+const PART_SUFFIX_STRIP_RE = /(?:\b(?:cd|part|disc|ep|e)[\s._-]*\d+|\bs\d{1,2}e\d{1,3}|第\s*\d{1,3}\s*[集话話期回]|[上下中][集部篇卷]|[(（[【]\s*[上下中]\s*[)）\]】]|[-_\s]+[上下中]|\(\d+\)|[-_\s][A-F])$/i
+const HAS_PART_MARKER_RE = PART_SUFFIX_STRIP_RE
 
 interface RelationGroupRef {
   groupId: string
@@ -151,6 +151,35 @@ function resolveBatchSeriesKey(entry: LibraryEntry): { key: string, label: strin
     label: sanitizeFolderName(parsed.baseRaw) || parsed.baseRaw,
     minStemLen: parsed.normalized.length,
   }
+}
+
+function normalizeWorkIdentity(raw?: string | null): string {
+  return (raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+}
+
+/** 判断目标目录中已存在的同名子文件夹是否属于同一作品，避免不同作品混杂 */
+export function canReuseExistingSubfolder(params: {
+  folderName: string
+  existingFileNames: readonly string[]
+  group: EntryMoveSubfolderGroup
+}): boolean {
+  const { folderName, existingFileNames, group } = params
+  if (existingFileNames.length === 0)
+    return true
+  if (folderName === '未命名合集')
+    return false
+
+  const extId = normalizeWorkIdentity(group.entry.externalId)
+  if (extId.length >= 4) {
+    return existingFileNames.every(name => normalizeWorkIdentity(name).includes(extId))
+  }
+
+  const groupStem = group.files[0]?.name ? extractLoosePartBaseStem(group.files[0].name)?.normalized : undefined
+  if (groupStem) {
+    return existingFileNames.every(name => extractLoosePartBaseStem(name)?.normalized === groupStem)
+  }
+
+  return false
 }
 
 /** 将待移动作品拆分为「单文件直接移入」与「多文件/多集/疑似重复自动归入子目录移入」计划 */

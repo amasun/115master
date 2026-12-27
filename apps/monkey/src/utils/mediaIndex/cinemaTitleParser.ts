@@ -29,6 +29,7 @@ const SE_EPISODE_RE = /\bS(\d{1,2})\s*E(\d{1,3})\b/i
 const CN_EPISODE_RE = /第\s*(\d{1,3})\s*[集话話]/
 const EP_EPISODE_RE = /(?:^|[\s._-])EP?(\d{1,3})(?=$|[\s._-])/i
 const CN_SEASON_RE = /第\s*([一二三四五六七八九十\d]+)\s*季/
+const STRICT_AV_FILENAME_RE = /^(?:fc2[\s._-]*(?:ppv[\s._-]*)?\d{5,8}|heyzo[\s._-]*(?:(?:fhd|uhd|hd|sd|bd|lt|1080p|720p)[\s._-]*)?\d{4}|(?:\d{3})?[a-z]{2,6}[-_.]\d{2,5})(?=$|[\s._\-[【(（])/i
 
 const CN_NUMERAL_MAP: Record<string, number> = {
   一: 1,
@@ -77,12 +78,15 @@ export function isEpisodicSeriesFilename(filename: string): boolean {
   }
 
   const withoutExt = normalized.replace(/\.(?!\d{4}$)[^./\\]{2,5}$/, '').trim()
-  const hadLeadingBracket = stripLeadingBracketTags(withoutExt) !== withoutExt
   const noLeading = stripLeadingBracketTags(withoutExt)
+  const leadingRemoved = withoutExt.slice(0, withoutExt.length - noLeading.length).trim()
+  const hadLeadingFansubBracket = Boolean(leadingRemoved) && leadingRemoved.replace(DOMAIN_BRACKET_RE, '').trim().length > 0
   const { text: strippedTrailing, stripped: hadTrailingTechBracket } = stripTrailingTechBrackets(noLeading)
+  if (STRICT_AV_FILENAME_RE.test(strippedTrailing))
+    return false
   if (BRACKET_EPISODE_RE.test(strippedTrailing) || DASH_EPISODE_RE.test(strippedTrailing))
     return true
-  return (hadLeadingBracket || hadTrailingTechBracket) && TRAILING_ANIME_EPISODE_RE.test(strippedTrailing)
+  return (hadLeadingFansubBracket || hadTrailingTechBracket) && TRAILING_ANIME_EPISODE_RE.test(strippedTrailing)
 }
 
 function normalizeCinemaKey(title: string): string {

@@ -281,8 +281,9 @@ function useRenderThumbnail(
 
     // 如果缩略图存在且渲染时间与最新Hover时间相同，则绘制缩略图
     if (renderImage && renderTime === lastHoverTime) {
-      const imgWidth = renderImage.img.width
-      const imgHeight = renderImage.img.height
+      const crop = renderImage.crop
+      const imgWidth = crop?.width ?? renderImage.img.width
+      const imgHeight = crop?.height ?? renderImage.img.height
       const { width: resizeWidth, height: resizeHeight } = imageUtil.resize(
         imgWidth,
         imgHeight,
@@ -292,13 +293,28 @@ function useRenderThumbnail(
       const dx = (DEFAULT_WIDTH - resizeWidth) / 2
       const dy = (DEFAULT_HEIGHT - resizeHeight) / 2
       ctx.value.fillStyle = '#000'
-      ctx.value.drawImage(
-        renderImage.img,
-        dx,
-        dy,
-        resizeWidth,
-        resizeHeight,
-      )
+      if (crop) {
+        ctx.value.drawImage(
+          renderImage.img,
+          crop.x,
+          crop.y,
+          crop.width,
+          crop.height,
+          dx,
+          dy,
+          resizeWidth,
+          resizeHeight,
+        )
+      }
+      else {
+        ctx.value.drawImage(
+          renderImage.img,
+          dx,
+          dy,
+          resizeWidth,
+          resizeHeight,
+        )
+      }
     }
   }
 

@@ -2,6 +2,7 @@ import type { LibraryEntry, LibraryFileItem } from '@/utils/mediaIndex/types'
 import { describe, expect, it } from 'vitest'
 import {
   buildEntrySubfolderName,
+  canReuseExistingSubfolder,
   inferSectionScrapeMode,
   planEntriesMove,
   sanitizeFolderName,
@@ -211,5 +212,75 @@ describe('moveEntriesPlan', () => {
     }))).toEqual([
       { folderName: 'DemoMovie', fids: ['cd1', 'cd2'] },
     ])
+  })
+
+  it('识别中文上下部/篇/卷分段命名并归入同一个子文件夹', () => {
+    const cases: Array<[string, string, string]> = [
+      ['某作品上部.mp4', '某作品下部.mp4', '某作品'],
+      ['某作品(上).mp4', '某作品(下).mp4', '某作品'],
+      ['某作品【上】.mp4', '某作品【下】.mp4', '某作品'],
+      ['某作品_上.mp4', '某作品_下.mp4', '某作品'],
+    ]
+    for (const [nameA, nameB, expectedFolder] of cases) {
+      const a = makeEntry({ mediaKey: `file:${nameA}`, kind: 'unknown', files: [makeFile('a', nameA)] })
+      const b = makeEntry({ mediaKey: `file:${nameB}`, kind: 'unknown', files: [makeFile('b', nameB)] })
+      const plan = planEntriesMove([a, b])
+      expect(plan.directFiles).toEqual([])
+      expect(plan.subfolderGroups).toHaveLength(1)
+      expect(plan.subfolderGroups[0]?.folderName).toBe(expectedFolder)
+      expect(plan.subfolderGroups[0]?.files.map(f => f.fid)).toEqual(['a', 'b'])
+    }
+  })
+
+  it('仅在已有同名子文件夹为空或同作品时才允许复用，避免混杂其他作品', () => {
+    const javGroup = {
+      entry: makeEntry({
+        mediaKey: 'jav:SSIS001',
+        externalId: 'SSIS-001',
+        files: [makeFile('f1', 'SSIS-001-cd1.mp4')],
+      }),
+      folderName: 'SSIS-001',
+      files: [makeFile('f1', 'SSIS-001-cd1.mp4')],
+    }
+    expect(canReuseExistingSubfolder({
+      folderName: 'SSIS-001',
+      existingFileNames: [],
+      group: javGroup,
+    })).toBe(true)
+    expect(canReuseExistingSubfolder({
+      folderName: 'SSIS-001',
+      existingFileNames: ['SSIS-001-cd2.mp4'],
+      group: javGroup,
+    })).toBe(true)
+    expect(canReuseExistingSubfolder({
+      folderName: 'SSIS-001',
+      existingFileNames: ['SSIS-001-cd2.mp4', 'ABP-123.mp4'],
+      group: javGroup,
+    })).toBe(false)
+
+    const partGroup = {
+      entry: makeEntry({
+        mediaKey: 'file:p1',
+        kind: 'unknown',
+        files: [makeFile('p1', '深夜访谈_上.mp4')],
+      }),
+      folderName: '深夜访谈',
+      files: [makeFile('p1', '深夜访谈_上.mp4')],
+    }
+    expect(canReuseExistingSubfolder({
+      folderName: '深夜访谈',
+      existingFileNames: ['深夜访谈_下.mp4'],
+      group: partGroup,
+    })).toBe(true)
+    expect(canReuseExistingSubfolder({
+      folderName: '深夜访谈',
+      existingFileNames: ['其他作品.mp4'],
+      group: partGroup,
+    })).toBe(false)
+    expect(canReuseExistingSubfolder({
+      folderName: '未命名合集',
+      existingFileNames: ['任意文件.mp4'],
+      group: partGroup,
+    })).toBe(false)
   })
 })

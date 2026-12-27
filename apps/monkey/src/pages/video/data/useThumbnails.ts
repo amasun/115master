@@ -3,6 +3,7 @@ import type {
   ThumbnailFrame,
   VideoSource,
 } from '@/components/XPlayer/types'
+import type { Mp4EmbeddedSpriteSession } from '@/utils/mp4Sprite'
 import type { LaneConfig } from '@/utils/scheduler'
 import { array, image as imageUtil, time as timeUtil } from '@115master/utils'
 import { tryOnUnmounted } from '@vueuse/core'
@@ -11,6 +12,7 @@ import { shallowRef } from 'vue'
 import { FRIENDLY_ERROR_MESSAGE } from '@/constants'
 import { M3U8ClipperNew } from '@/utils/clipper/m3u8Clipper'
 import { appLogger } from '@/utils/logger'
+import { loadMp4EmbeddedSprite } from '@/utils/mp4Sprite'
 import {
   Scheduler,
   SchedulerError,
@@ -110,7 +112,16 @@ export function useDataThumbnails(
   const currentId = shallowRef<string | undefined>(undefined)
 
   /** 缩略图生成器 */
-  let clipper: M3U8ClipperNew
+  let clipper: M3U8ClipperNew | undefined
+
+  /** MP4 内嵌雪碧图会话（命中后 0ms 预览，无需 HLS 抽帧） */
+  let spriteSession: Mp4EmbeddedSpriteSession | null = null
+
+  /** 获取当前活跃的雪碧图会话（避免跨 await 控制流收窄为 null） */
+  const getActiveSpriteSession = (): Mp4EmbeddedSpriteSession | null => spriteSession
+
+  /** MP4 内嵌雪碧图探测取消控制器 */
+  let spriteAbortController: AbortController | null = null
 
   /** 初始化缩略图生成器 Promise */
   let initializePromise: ReturnType<typeof initializeImpl>
@@ -158,6 +169,18 @@ export function useDataThumbnails(
     return lowestQuality
   }
 
+  /** 找到适合探测内嵌雪碧图的 MP4 直链源 */
+  const findDirectMp4Source = (sources: VideoSource[]): VideoSource | null => {
+    for (const source of sources) {
+      if (source.type !== 'auto' || !source.url)
+        continue
+      const ext = source.extension.toLowerCase()
+      if (ext === 'mp4' || ext === 'm4v' || ext === 'mov' || ext === 'unknown')
+        return source
+    }
+    return null
+  }
+
   /**
    * 动态计算采样间隔
    * @description 根据视频时长和传入的间隔，动态调整采样间隔，确保生成的缩略图数量不会太少
@@ -181,8 +204,42 @@ export function useDataThumbnails(
    */
   const initializeImpl = async (id: string, sources: VideoSource[], interval: number) => {
     currentId.value = id
+    state.value.error = undefined
+    spriteAbortController?.abort()
+    spriteAbortController = null
+    spriteSession?.destroy()
+    spriteSession = null
+
     try {
       isInited.value = false
+
+      /** 1. 优先尝试读取 MP4 末尾内嵌雪碧图（仅 2 次 Range 请求，不依赖 115 云端转码） */
+      const directSource = findDirectMp4Source(sources)
+      if (directSource) {
+        spriteAbortController = new AbortController()
+        const session = await loadMp4EmbeddedSprite({
+          url: directSource.url,
+          authCookie: directSource.authCookie,
+          signal: spriteAbortController.signal,
+        })
+        if (currentId.value !== id) {
+          session?.destroy()
+          return
+        }
+        if (session) {
+          spriteSession = session
+          samplingInterval.value = session.meta.interval
+          logger.info('已加载 MP4 内嵌雪碧图，启用 0ms 瞬时预览', {
+            count: session.meta.count,
+            interval: session.meta.interval,
+            size: `${session.meta.thumbWidth}x${session.meta.thumbHeight}`,
+          })
+          isInited.value = true
+          return
+        }
+      }
+
+      /** 2. 未命中内嵌雪碧图时，回退原有 HLS 低画质流抽帧管线 */
       const source = findLowestQualityHLS(sources)
       if (!source) {
         throw FRIENDLY_ERROR_MESSAGE.CANNOT_VIDEO_COVER_WITHOUT_TRANSCODING
@@ -244,6 +301,9 @@ export function useDataThumbnails(
     try {
       if (!isInited.value && initializePromise) {
         await initializePromise
+      }
+      if (!clipper) {
+        return undefined
       }
       const result = await clipper.seek(seekBlurTime, false, samplingInterval.value, subLogger)
       if (!result) {
@@ -325,6 +385,30 @@ export function useDataThumbnails(
       throw state.value.error
     }
 
+    /** 命中 MP4 内嵌雪碧图时，0ms 同步返回切片帧（无论 isLast 与否均瞬时预览） */
+    const activeSprite = getActiveSpriteSession()
+    if (activeSprite) {
+      return activeSprite.getFrame(time)
+    }
+
+    if (!isInited.value && initializePromise) {
+      if (!isLast) {
+        return undefined
+      }
+      await initializePromise
+      if (state.value.error) {
+        throw state.value.error
+      }
+      const loadedSprite = getActiveSpriteSession()
+      if (loadedSprite) {
+        return loadedSprite.getFrame(time)
+      }
+    }
+
+    if (!clipper) {
+      return undefined
+    }
+
     /** 计算请求时间 */
     const seekBlurTime = timeUtil.blurTime(
       time,
@@ -370,8 +454,14 @@ export function useDataThumbnails(
       await initializePromise
     }
 
+    // 已命中 MP4 内嵌雪碧图或无 HLS clipper 时，无需后台抽帧缓冲
+    if (spriteSession || !clipper) {
+      return
+    }
+
+    const activeClipper = clipper
     /** 获取所有缩略图时间点 */
-    const times = chain(array.intervalArray(0, clipper.hlsIo.duration, samplingInterval.value))
+    const times = chain(array.intervalArray(0, activeClipper.hlsIo.duration, samplingInterval.value))
       .filter(time => !hasCache(time))
       .shuffle()
       .value()
@@ -384,7 +474,7 @@ export function useDataThumbnails(
             const seekTime = timeUtil.blurTime(
               time,
               samplingInterval.value,
-              clipper.hlsIo.duration,
+              activeClipper.hlsIo.duration,
             )
             // 如果缓存中存在，则不请求
             if (hasCache(seekTime)) {
@@ -410,9 +500,15 @@ export function useDataThumbnails(
 
   /** clear */
   const destory = () => {
+    spriteAbortController?.abort()
+    spriteAbortController = null
+    spriteSession?.destroy()
+    spriteSession = null
     clipper?.destroy()
+    clipper = undefined
     scheduler.clear()
     releaseCache()
+    state.value.error = undefined
     isInited.value = false
     isAutoBufferExecuted.value = false
   }

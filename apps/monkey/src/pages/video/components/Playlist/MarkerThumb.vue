@@ -74,9 +74,26 @@ watch(
       const ctx = canvas.getContext('2d')
       if (!ctx)
         return
-      canvas.width = frame.img.width
-      canvas.height = frame.img.height
-      ctx.drawImage(frame.img, 0, 0)
+      if (frame.crop) {
+        canvas.width = frame.crop.width
+        canvas.height = frame.crop.height
+        ctx.drawImage(
+          frame.img,
+          frame.crop.x,
+          frame.crop.y,
+          frame.crop.width,
+          frame.crop.height,
+          0,
+          0,
+          frame.crop.width,
+          frame.crop.height,
+        )
+      }
+      else {
+        canvas.width = frame.img.width
+        canvas.height = frame.img.height
+        ctx.drawImage(frame.img, 0, 0)
+      }
       loaded.value = true
     }
     catch {

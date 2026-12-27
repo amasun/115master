@@ -48,9 +48,14 @@ export function useDataVideoSources() {
         = file.getFileExtensionByUrl(download.value.url.url)
           ?? VIDEO_SOURCE_EXTENSION.unknown
 
+      const authCookie = download.value.url.auth_cookie
+        ? `${download.value.url.auth_cookie.name}=${download.value.url.auth_cookie.value}`
+        : undefined
+
       list.value.unshift({
         name: 'Ultra',
         url: download.value.url.url,
+        authCookie,
         type: 'auto',
         extension,
         quality: 99999,
