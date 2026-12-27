@@ -69,7 +69,7 @@
 import type { Ref } from 'vue'
 import type { ThumbnailFrame } from '@/components/XPlayer/types'
 import { StatusFeedback } from '@115master/ui'
-import { image as imageUtil, number } from '@115master/utils'
+import { number } from '@115master/utils'
 import { refManualReset } from '@vueuse/core'
 import { computed, onUnmounted, shallowRef, toValue, watch } from 'vue'
 import { usePlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
@@ -284,15 +284,14 @@ function useRenderThumbnail(
       const crop = renderImage.crop
       const imgWidth = crop?.width ?? renderImage.img.width
       const imgHeight = crop?.height ?? renderImage.img.height
-      const { width: resizeWidth, height: resizeHeight } = imageUtil.resize(
-        imgWidth,
-        imgHeight,
-        width,
-        height,
-      )
-      const dx = (DEFAULT_WIDTH - resizeWidth) / 2
-      const dy = (DEFAULT_HEIGHT - resizeHeight) / 2
+      const scale = Math.min(width / imgWidth, height / imgHeight)
+      const resizeWidth = Math.round(imgWidth * scale)
+      const resizeHeight = Math.round(imgHeight * scale)
+      const dx = (width - resizeWidth) / 2
+      const dy = (height - resizeHeight) / 2
       ctx.value.fillStyle = '#000'
+      ctx.value.imageSmoothingEnabled = true
+      ctx.value.imageSmoothingQuality = 'high'
       if (crop) {
         ctx.value.drawImage(
           renderImage.img,
