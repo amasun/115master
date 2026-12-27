@@ -561,4 +561,93 @@ describe('actorWorksFetcher', () => {
     expect(result.entry.avNumbers).toEqual(['ABP123'])
     expect(result.entry.workTitles).toEqual({ ABP123: '直连作品名' })
   })
+
+  it('javBus 同时返回有码与无码双主页时合并拉取全量作品并携带 existmag/dv cookie', async () => {
+    const { store } = createMemoryStore()
+    const seenCookies: Array<string | undefined> = []
+    const request: IRequest = {
+      async get(url, options) {
+        seenCookies.push(options?.cookie)
+        if (url.includes('/searchstar/')) {
+          return new Response(`
+            <a class="avatar-box" href="https://www.javbus.com/star/nun"><img title="神尾舞"></a>
+            <a class="avatar-box" href="https://www.javbus.com/uncensored/star/kor"><img title="神尾舞"></a>
+          `, { status: 200 })
+        }
+        if (url === 'https://www.javbus.com/star/nun') {
+          return new Response(`
+            <div class="movie-box"><date>CJOB-060</date><date>2020-03-21</date></div>
+          `, { status: 200 })
+        }
+        if (url === 'https://www.javbus.com/uncensored/star/kor') {
+          return new Response(`
+            <div class="movie-box"><date>102720_001</date><date>2020-10-27</date></div>
+            <div class="movie-box"><date>HEYZO-2034</date><date>2019-07-13</date></div>
+          `, { status: 200 })
+        }
+        return new Response('', { status: 404 })
+      },
+      async post() {
+        return new Response('', { status: 404 })
+      },
+      async request() {
+        return new Response('', { status: 404 })
+      },
+    }
+
+    const result = await fetchActorWorks('神尾舞', {
+      request,
+      sleep: instantSleep,
+      now: () => 20_000,
+      store,
+    })
+
+    expect(result.entry.source).toBe('javbus')
+    expect(result.entry.avNumbers).toEqual(['CJOB060', '102720001', 'HEYZO2034'])
+    expect(result.entry.cacheVersion).toBe(2)
+    expect(seenCookies.every(c => c === 'existmag=all; dv=1')).toBe(true)
+  })
+
+  it('javDB 无码主页触发登录墙时自动跳过并保留有码主页作品', async () => {
+    const { store } = createMemoryStore()
+    const { request } = createMockRequest((url) => {
+      if (url.includes('javbus.com'))
+        return { body: '<div class="empty">none</div>' }
+      if (url.includes('javdb.com/search')) {
+        return {
+          body: `
+            <div class="box actor-box"><a href="/actors/xpdB" title="神尾舞"><span class="info">無碼</span><strong>神尾舞</strong></a></div>
+            <div class="box actor-box"><a href="/actors/WrY7" title="神尾舞"><strong>神尾舞</strong></a></div>
+          `,
+        }
+      }
+      if (url === 'https://javdb.com/actors/xpdB') {
+        return { body: '<title>登入 | JavDB</title><form action="/users/sign_in">請先登入</form>' }
+      }
+      if (url === 'https://javdb.com/actors/WrY7') {
+        return {
+          body: `
+            <div class="movie-list"><div class="item"><div class="video-title"><strong>PGD-778</strong> 作品</div></div></div>
+          `,
+        }
+      }
+      return { status: 404, body: '' }
+    })
+
+    const result = await fetchActorWorks('神尾舞', {
+      request,
+      sleep: instantSleep,
+      now: () => 21_000,
+      store,
+    })
+
+    expect(result.entry.source).toBe('javdb')
+    expect(result.entry.profileUrl).toBe('https://javdb.com/actors/WrY7')
+    expect(result.entry.avNumbers).toEqual(['PGD778'])
+  })
+
+  it('isBlockedResponse 可识别 JavBus 年龄验证页', () => {
+    expect(isBlockedResponse(200, '<div id="ageVerify">Age Verification</div>', 'javbus')).toBe(true)
+    expect(isBlockedResponse(200, '<link rel="canonical" href="https://www.javbus.com/doc/driver-verify" />', 'javbus')).toBe(true)
+  })
 })

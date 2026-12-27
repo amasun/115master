@@ -11,6 +11,9 @@ const logger = appLogger.sub('ActorWorksCache')
 /** 演员作品缓存有效期（7 天） */
 export const ACTOR_WORKS_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
+/** 演员作品缓存版本（v2：合并有码 + 无码多主页结果） */
+export const ACTOR_WORKS_CACHE_VERSION = 2
+
 class ActorWorksCache extends CacheCore<ActorWorksCacheEntry> {
   constructor() {
     super({
@@ -46,6 +49,9 @@ export async function getCachedActorWorks(
     await cache.remove(key)
     return null
   }
+
+  if ((cached.value.cacheVersion ?? 1) < ACTOR_WORKS_CACHE_VERSION)
+    return null
 
   return cached.value
 }

@@ -121,6 +121,8 @@ export type ActorWorksSource = 'javbus' | 'javdb'
 
 /** 演员作品表缓存条目 */
 export interface ActorWorksCacheEntry {
+  /** 缓存结构版本号（用于旧单主页缓存自动升级为有码+无码合并缓存） */
+  cacheVersion?: number
   /** 规范化演员键（主键） */
   actorKey: string
   /** 演员展示名 */

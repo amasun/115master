@@ -9,7 +9,12 @@ import { getAvNumber } from '@/utils/getNumber'
 import { normalizeAvNumber } from '@/utils/jav/jav'
 import { appLogger } from '@/utils/logger'
 import { GMRequest } from '@/utils/request/gmRequest'
-import { getCachedActorWorks, normalizeActorKey, saveActorWorks } from './actorWorksStore'
+import {
+  ACTOR_WORKS_CACHE_VERSION,
+  getCachedActorWorks,
+  normalizeActorKey,
+  saveActorWorks,
+} from './actorWorksStore'
 
 const logger = appLogger.sub('ActorWorksFetcher')
 
@@ -26,6 +31,9 @@ export const SOURCE_COOLDOWN_MS = 5 * 60 * 1000
 
 const JAVBUS_BASE_URL = 'https://www.javbus.com'
 const JAVDB_BASE_URL = 'https://javdb.com'
+const JAVBUS_PROFILE_URL_PATTERN = /javbus\.com\/(?:uncensored\/)?star\//i
+const JAVBUS_AGE_GATE_PATTERN = /id=["']ageVerify["']|\/doc\/driver-verify/i
+const JAVBUS_REQUEST_COOKIE = 'existmag=all; dv=1'
 
 const BLOCKED_STATUSES = new Set([403, 429, 503])
 const ANTI_BOT_HTML_PATTERN = /just a moment|cf-challenge|challenge-platform|attention required!\s*\|\s*cloudflare/i
@@ -74,6 +82,8 @@ export interface FetchActorWorksOptions {
   existingEntry?: ActorWorksCacheEntry | null
   /** 已知演员主页链接（传入时可跳过搜索页直接翻页反查） */
   profileUrl?: string
+  /** 搜索页未命中时的兜底演员主页链接（不跳过搜索页） */
+  fallbackProfileUrl?: string
   /** 取消信号 */
   signal?: AbortSignal
   /** 抓取进度回调 */
@@ -92,6 +102,7 @@ interface ActorCandidate {
   name: string
   aliases: string[]
   url: string
+  isUncensored?: boolean
 }
 
 interface SourcePageResult {
@@ -149,6 +160,8 @@ export function isBlockedResponse(status: number, html: string, source: ActorWor
   if (BLOCKED_STATUSES.has(status))
     return true
   if (ANTI_BOT_HTML_PATTERN.test(html))
+    return true
+  if (source === 'javbus' && JAVBUS_AGE_GATE_PATTERN.test(html))
     return true
   if (source === 'javdb' && JAVDB_LOGIN_WALL_PATTERN.test(html))
     return !/\b(?:actor-box|movie-list)\b/.test(html)
@@ -223,22 +236,40 @@ function cleanWorkTitle(rawTitle: string, rawAvText: string, normalizedAv: strin
   return title
 }
 
-function pickBestActorCandidate(candidates: ActorCandidate[], queryName: string): ActorCandidate | null {
+function dedupeCandidatesByUrl(candidates: ActorCandidate[], maxCount = 3): ActorCandidate[] {
+  const seen = new Set<string>()
+  const result: ActorCandidate[] = []
+  for (const candidate of candidates) {
+    if (!candidate.url || seen.has(candidate.url))
+      continue
+    seen.add(candidate.url)
+    result.push(candidate)
+    if (result.length >= maxCount)
+      break
+  }
+  return result
+}
+
+function orderCandidatesRegularFirst(candidates: ActorCandidate[]): ActorCandidate[] {
+  return [...candidates].sort((a, b) => Number(Boolean(a.isUncensored)) - Number(Boolean(b.isUncensored)))
+}
+
+function pickMatchingActorCandidates(candidates: ActorCandidate[], queryName: string): ActorCandidate[] {
   if (candidates.length === 0)
-    return null
+    return []
 
   const target = normalizeActressName(queryName)
   if (!target)
-    return candidates.length === 1 ? candidates[0]! : null
+    return candidates.length === 1 ? [candidates[0]!] : []
 
-  const exact = candidates.find(candidate =>
+  const exact = candidates.filter(candidate =>
     normalizeActressName(candidate.name) === target
     || candidate.aliases.some(alias => normalizeActressName(alias) === target),
   )
-  if (exact)
-    return exact
+  if (exact.length > 0)
+    return dedupeCandidatesByUrl(orderCandidatesRegularFirst(exact), 3)
 
-  const fuzzy = candidates.find((candidate) => {
+  const fuzzy = candidates.filter((candidate) => {
     const normalizedName = normalizeActressName(candidate.name)
     return normalizedName.includes(target)
       || target.includes(normalizedName)
@@ -247,10 +278,10 @@ function pickBestActorCandidate(candidates: ActorCandidate[], queryName: string)
         return normalizedAlias.includes(target) || target.includes(normalizedAlias)
       })
   })
-  if (fuzzy)
-    return fuzzy
+  if (fuzzy.length > 0)
+    return dedupeCandidatesByUrl(orderCandidatesRegularFirst(fuzzy), 2)
 
-  return candidates.length === 1 ? candidates[0]! : null
+  return candidates.length === 1 ? [candidates[0]!] : []
 }
 
 /** 提取中文译名的纯汉字前缀作为日文假名兜底检索词 */
@@ -309,10 +340,12 @@ function parseJavBusCandidates(html: string): ActorCandidate[] {
     )
     if (!rawName)
       return []
+    const fullUrl = new URL(href, JAVBUS_BASE_URL).href
     return [{
       name: rawName,
       aliases: splitAliases(rawName),
-      url: new URL(href, JAVBUS_BASE_URL).href,
+      url: fullUrl,
+      isUncensored: /\/uncensored\/star\//i.test(fullUrl),
     }]
   })
 }
@@ -408,10 +441,12 @@ function parseJavDBCandidates(html: string): ActorCandidate[] {
     const rawText = extractCleanElementText(link)
     if (!primary && !rawText)
       return []
+    const infoText = link.querySelector('.info')?.textContent ?? ''
     return [{
       name: primary || rawText,
       aliases: splitAliases(rawText || primary),
       url: new URL(href, JAVDB_BASE_URL).href,
+      isUncensored: /無碼|无码/i.test(infoText),
     }]
   })
 }
@@ -494,7 +529,11 @@ async function fetchHtml(
   signal?: AbortSignal,
 ): Promise<string | null> {
   throwIfAborted(signal)
-  const response = await request.get(url, { redirect: 'follow', signal })
+  const response = await request.get(url, {
+    redirect: 'follow',
+    signal,
+    ...(source === 'javbus' ? { cookie: JAVBUS_REQUEST_COOKIE } : {}),
+  })
   const html = await response.text()
 
   if (isBlockedResponse(response.status, html, source))
@@ -607,6 +646,7 @@ async function fetchFromSource(params: {
   source: ActorWorksSource
   actorName: string
   directProfileUrl?: string
+  fallbackProfileUrl?: string
   startPage: number
   endPage: number
   request: IRequest
@@ -615,7 +655,7 @@ async function fetchFromSource(params: {
   signal?: AbortSignal
   onProgress?: (progress: ActorFetchProgress) => void
 }): Promise<ActorWorksCacheEntry | null> {
-  if (params.source === 'javbus' && params.directProfileUrl && /javbus\.com\/star\//i.test(params.directProfileUrl)) {
+  if (params.source === 'javbus' && params.directProfileUrl && JAVBUS_PROFILE_URL_PATTERN.test(params.directProfileUrl)) {
     const directPaged = await paginateActorWorks({
       source: params.source,
       profileUrl: params.directProfileUrl,
@@ -634,6 +674,7 @@ async function fetchFromSource(params: {
         ...directPaged.profileAliases,
       ])
       return {
+        cacheVersion: ACTOR_WORKS_CACHE_VERSION,
         actorKey: normalizeActorKey(params.actorName),
         name: params.actorName,
         aliases,
@@ -662,11 +703,11 @@ async function fetchFromSource(params: {
     params.source,
     params.signal,
   )
-  let candidate = searchHtml
-    ? pickBestActorCandidate(parseSourceSearchCandidates(params.source, searchHtml), params.actorName)
-    : null
+  let matchedCandidates = searchHtml
+    ? pickMatchingActorCandidates(parseSourceSearchCandidates(params.source, searchHtml), params.actorName)
+    : []
 
-  if (!candidate) {
+  if (matchedCandidates.length === 0) {
     const prefix = buildHanPrefixFallback(params.actorName)
     if (prefix) {
       await params.sleep(nextPageDelayMs(), params.signal)
@@ -677,49 +718,105 @@ async function fetchFromSource(params: {
         params.signal,
       )
       if (fallbackHtml) {
-        candidate = pickPrefixFallbackCandidate(
+        const prefixCandidate = pickPrefixFallbackCandidate(
           parseSourceSearchCandidates(params.source, fallbackHtml),
           prefix,
         )
+        if (prefixCandidate)
+          matchedCandidates = [prefixCandidate]
       }
     }
   }
 
-  if (!candidate)
+  if (
+    matchedCandidates.length === 0
+    && params.source === 'javbus'
+    && params.fallbackProfileUrl
+    && JAVBUS_PROFILE_URL_PATTERN.test(params.fallbackProfileUrl)
+  ) {
+    matchedCandidates = [{
+      name: params.actorName,
+      aliases: [],
+      url: params.fallbackProfileUrl,
+      isUncensored: /\/uncensored\/star\//i.test(params.fallbackProfileUrl),
+    }]
+  }
+
+  if (matchedCandidates.length === 0)
     return null
 
-  const paged = await paginateActorWorks({
-    source: params.source,
-    profileUrl: candidate.url,
-    startPage: params.startPage,
-    endPage: params.endPage,
-    initialAvNumbers: [],
-    sleepBeforeFirstPage: true,
-    request: params.request,
-    sleep: params.sleep,
-    signal: params.signal,
-    onProgress: params.onProgress,
-  })
+  const avSet = new Set<string>()
+  const workTitles: Record<string, string> = {}
+  const collectedAliases: string[] = [params.actorName]
+  let primaryCandidate: ActorCandidate | null = null
+  let maxFetchedPages = 0
+  let anyHasMore = false
+  let blockedError: ActorSourceBlockedError | null = null
+  let lastOtherError: unknown = null
 
-  if (paged.avNumbers.length === 0)
+  for (const [idx, candidate] of matchedCandidates.entries()) {
+    throwIfAborted(params.signal)
+    try {
+      const paged = await paginateActorWorks({
+        source: params.source,
+        profileUrl: candidate.url,
+        startPage: params.startPage,
+        endPage: params.endPage,
+        initialAvNumbers: [],
+        sleepBeforeFirstPage: idx === 0,
+        request: params.request,
+        sleep: params.sleep,
+        signal: params.signal,
+        onProgress: params.onProgress,
+      })
+      if (paged.avNumbers.length === 0)
+        continue
+
+      if (!primaryCandidate)
+        primaryCandidate = candidate
+      for (const av of paged.avNumbers)
+        avSet.add(av)
+      for (const [av, title] of Object.entries(paged.workTitles)) {
+        if (title && !workTitles[av])
+          workTitles[av] = title
+      }
+      collectedAliases.push(candidate.name, ...candidate.aliases, ...paged.profileAliases)
+      maxFetchedPages = Math.max(maxFetchedPages, paged.fetchedPages)
+      anyHasMore = anyHasMore || paged.hasMore
+    }
+    catch (error) {
+      if (isAbortError(error) || params.signal?.aborted)
+        throw error
+      if (error instanceof ActorSourceBlockedError) {
+        blockedError = error
+        logger.warn(`${sourceLabel(params.source)} 候选主页受限已跳过: ${candidate.url}`)
+        continue
+      }
+      lastOtherError = error
+      logger.warn(`${sourceLabel(params.source)} 候选主页抓取失败已跳过: ${candidate.url}`, error)
+    }
+  }
+
+  if (avSet.size === 0) {
+    if (blockedError)
+      throw blockedError
+    if (lastOtherError)
+      throw lastOtherError
     return null
+  }
 
-  const aliases = collectUniqueAliases([
-    params.actorName,
-    candidate.name,
-    ...candidate.aliases,
-    ...paged.profileAliases,
-  ])
+  const chosen = primaryCandidate ?? matchedCandidates[0]!
   return {
-    actorKey: normalizeActorKey(params.actorName) || normalizeActorKey(candidate.name),
-    name: candidate.name || params.actorName,
-    aliases,
+    cacheVersion: ACTOR_WORKS_CACHE_VERSION,
+    actorKey: normalizeActorKey(params.actorName) || normalizeActorKey(chosen.name),
+    name: chosen.name || params.actorName,
+    aliases: collectUniqueAliases(collectedAliases),
     source: params.source,
-    profileUrl: candidate.url,
-    avNumbers: paged.avNumbers,
-    ...(Object.keys(paged.workTitles).length > 0 ? { workTitles: paged.workTitles } : {}),
-    fetchedPages: paged.fetchedPages,
-    hasMore: paged.hasMore,
+    profileUrl: chosen.url,
+    avNumbers: Array.from(avSet),
+    ...(Object.keys(workTitles).length > 0 ? { workTitles } : {}),
+    fetchedPages: maxFetchedPages,
+    hasMore: anyHasMore,
     cachedAt: params.now(),
   }
 }
@@ -788,6 +885,7 @@ export async function fetchActorWorks(
 
       const updated: ActorWorksCacheEntry = {
         ...existing,
+        cacheVersion: existing.cacheVersion ?? ACTOR_WORKS_CACHE_VERSION,
         avNumbers: paged.avNumbers,
         ...(Object.keys(paged.workTitles).length > 0 ? { workTitles: paged.workTitles } : {}),
         fetchedPages: Math.max(existing.fetchedPages, paged.fetchedPages),
@@ -829,6 +927,7 @@ export async function fetchActorWorks(
         source,
         actorName: trimmedName,
         directProfileUrl: options.profileUrl,
+        fallbackProfileUrl: options.fallbackProfileUrl,
         startPage,
         endPage,
         request,

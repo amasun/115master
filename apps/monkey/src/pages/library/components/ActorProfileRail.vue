@@ -923,7 +923,7 @@ function handleActorMerged(canonicalName: string) {
 const knownProfileUrl = computed(() => {
   for (const entry of actorEntries.value) {
     const matched = entry.meta?.actors.find(actor =>
-      normalizeActressName(actor.name) === normalizedName.value && actor.url && /javbus\.com\/star\//i.test(actor.url),
+      normalizeActressName(actor.name) === normalizedName.value && actor.url && /javbus\.com\/(?:uncensored\/)?star\//i.test(actor.url),
     )
     if (matched?.url)
       return matched.url
@@ -1053,7 +1053,7 @@ async function syncActorWorks(options: { forceRefresh?: boolean, loadMore?: bool
     try {
       primaryResult = await fetchActorWorks(targetName, {
         forceRefresh: options.forceRefresh,
-        profileUrl: knownProfileUrl.value,
+        fallbackProfileUrl: knownProfileUrl.value,
         signal: controller.signal,
         onProgress,
       })
