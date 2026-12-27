@@ -467,8 +467,8 @@ if (typeof document !== 'undefined') {
   useEventListener(document, 'mozfullscreenchange', updateFullscreenState)
   useEventListener(document, 'MSFullscreenChange', updateFullscreenState)
 }
-/** 独立播放页默认以剧院模式启动，支持用户手动切回正常模式；浮窗模式复用偏好设置 */
-const standaloneTheatre = shallowRef(true)
+/** 独立播放页默认以正常模式启动，支持用户手动切换剧院模式；浮窗模式复用偏好设置 */
+const standaloneTheatre = shallowRef(false)
 const theatreModel = computed({
   get: () => (props.overlay ? preferences.value.theatre : standaloneTheatre.value),
   set: (value: boolean) => {

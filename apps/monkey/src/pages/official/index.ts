@@ -159,6 +159,10 @@ class OfficialPage {
         letter-spacing: 0;
       }
 
+      :host([hidden]) {
+        display: none !important;
+      }
+
       :host([data-placement="toolbar"]) {
         display: inline-flex;
         position: relative;
@@ -168,25 +172,10 @@ class OfficialPage {
         vertical-align: middle;
       }
 
-      :host([data-placement="floating"]) {
-        position: fixed;
-        z-index: 2147483646;
-        right: max(16px, env(safe-area-inset-right));
-        bottom: max(16px, env(safe-area-inset-bottom));
-      }
-
       .controls {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-      }
-
-      :host([data-placement="floating"]) .controls {
-        padding: 5px;
-        border: 1px solid #e3e8ef;
-        border-radius: 6px;
-        background: #fff;
-        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
       }
 
       .control {
@@ -297,16 +286,6 @@ class OfficialPage {
         transform: translateY(-4px);
         transition: opacity 150ms ease, transform 150ms ease, visibility 150ms ease;
         z-index: 2147483647;
-      }
-
-      :host([data-placement="floating"]) .menu-dropdown {
-        top: auto;
-        bottom: 100%;
-        left: auto;
-        right: 0;
-        padding-top: 0;
-        padding-bottom: 6px;
-        transform: translateY(4px);
       }
 
       .menu-wrap:hover .menu-dropdown,
@@ -1027,21 +1006,21 @@ class OfficialPage {
     return null
   }
 
-  /** 选择文件后原生操作条覆盖工具栏时，把插件工具组整体右移到操作条之后；放不下则改为浮动。 */
+  /** 选择文件后原生操作条覆盖工具栏时，把插件工具组整体右移到操作条之后；放不下则临时隐藏。 */
   private resolveSelectionOverlap(): void {
     const host = this.host
     if (!host)
       return
 
     const placement = host.getAttribute('data-placement')
-    const bar = placement === 'floating' || placement === 'legacy-hidden' ? null : this.findSelectionBar()
+    const bar = placement === 'hidden' || placement === 'legacy-hidden' ? null : this.findSelectionBar()
 
     if (!bar) {
       if (host.style.transform)
         host.style.transform = ''
-      if (host.dataset.selectionFloating) {
-        delete host.dataset.selectionFloating
-        this.scheduleAttach()
+      if (host.dataset.selectionHidden) {
+        delete host.dataset.selectionHidden
+        host.hidden = false
       }
       return
     }
@@ -1064,11 +1043,9 @@ class OfficialPage {
       return
     }
 
-    /** 右侧放不下：临时浮动到右下角，选择结束后由 attach 恢复到工具栏。 */
-    host.dataset.selectionFloating = '1'
-    host.setAttribute('data-placement', 'floating')
-    if (host.parentElement !== document.body)
-      document.body.append(host)
+    /** 右侧放不下：临时隐藏，选择结束后自动恢复到工具栏。 */
+    host.dataset.selectionHidden = '1'
+    host.hidden = true
   }
 
   /** 浮动回退后低频复查工具栏，覆盖 115 首屏无后续 DOM 变化的情况。 */
@@ -1429,6 +1406,8 @@ class OfficialPage {
       this.toolbarRetryId = null
       this.toolbarRetryAttempts = 0
       this.host.setAttribute('data-placement', 'toolbar')
+      delete this.host.dataset.selectionHidden
+      this.host.hidden = false
       this.toolbarMount = mount
       if (this.host.ownerDocument !== mount.ownerDocument)
         mount.ownerDocument.adoptNode(this.host)
@@ -1476,10 +1455,9 @@ class OfficialPage {
       return
     }
 
-    this.logger.info('当前页面工具栏挂载点选择完成，使用浮动回退')
-    this.host.setAttribute('data-placement', 'floating')
-    if (this.host.parentElement !== document.body)
-      document.body.append(this.host)
+    this.logger.info('当前页面未找到顶层工具栏，隐藏工具组（不渲染右下角悬浮菜单）')
+    this.host.remove()
+    this.host.setAttribute('data-placement', 'hidden')
     this.attachSidebarLibrary()
     this.scheduleToolbarRetry()
   }

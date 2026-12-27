@@ -446,7 +446,7 @@ function parseJavDBCandidates(html: string): ActorCandidate[] {
       name: primary || rawText,
       aliases: splitAliases(rawText || primary),
       url: new URL(href, JAVDB_BASE_URL).href,
-      isUncensored: /無碼|无码/i.test(infoText),
+      isUncensored: /無碼|无码/.test(infoText),
     }]
   })
 }
