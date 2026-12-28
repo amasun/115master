@@ -210,11 +210,19 @@ export function createLibraryMutations(ctx: LibraryMutationsContext) {
   async function applyMovedFiles(moves: Array<{ fid: string, targetCid: string }>) {
     if (moves.length === 0)
       return
-    const moveMap = new Map(moves.map(item => [item.fid, item.targetCid]))
+    const moveMap = new Map<string, string>()
+    for (const item of moves) {
+      const fid = String(item.fid ?? '').trim()
+      const targetCid = String(item.targetCid ?? '').trim()
+      if (fid && targetCid)
+        moveMap.set(fid, targetCid)
+    }
+    if (moveMap.size === 0)
+      return
     let changed = false
     const next = ctx.videos.value.map((video) => {
-      const targetCid = moveMap.get(video.fid)
-      if (!targetCid || video.cid === targetCid)
+      const targetCid = moveMap.get(String(video.fid ?? '').trim())
+      if (!targetCid || String(video.cid ?? '').trim() === targetCid)
         return video
       changed = true
       return { ...video, cid: targetCid }

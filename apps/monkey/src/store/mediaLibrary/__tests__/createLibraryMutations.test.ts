@@ -115,4 +115,23 @@ describe('createLibraryMutations', () => {
     await mutations.applyFilesStar(['f2'], true, { skipBroadcast: true })
     expect(setItem).toHaveBeenCalledTimes(1)
   })
+
+  it('applyMovedFiles 归一化 fid/targetCid 后立即更新目录并重建索引', async () => {
+    const videos = shallowRef([makeVideo('f1'), makeVideo('f2')])
+    const rebuildEntries = vi.fn()
+    const mutations = createLibraryMutations({
+      videos,
+      snapshotMeta: shallowRef({ rootCids: ['0'], lastFullSyncAt: 1000, lastSyncAt: 1000 }),
+      duplicateGroups: shallowRef([]),
+      duplicateAnalyzedAt: shallowRef(0),
+      duplicateStale: shallowRef(false),
+      duplicateAnalyzing: shallowRef(false),
+      rebuildEntries,
+      logger: { warn: vi.fn() },
+    })
+
+    await mutations.applyMovedFiles([{ fid: ' f1 ', targetCid: ' 88 ' }])
+    expect(videos.value.find(v => v.fid === 'f1')?.cid).toBe('88')
+    expect(rebuildEntries).toHaveBeenCalledTimes(1)
+  })
 })

@@ -337,15 +337,17 @@ export function useLibraryFileActions() {
     plan: EntriesMovePlan,
   ): Promise<{ movedItems: Array<{ fid: string, targetCid: string }>, failedDirect: boolean, failedGroups: number }> {
     const movedItems: Array<{ fid: string, targetCid: string }> = []
-    const createdSubCids: string[] = []
     let failedDirect = false
     let failedGroups = 0
 
     if (plan.directFiles.length > 0) {
       const ok = await moveAction.moveCore(destCid, plan.directFiles.map(toDriveFileItem))
       if (ok) {
-        for (const file of plan.directFiles)
-          movedItems.push({ fid: file.fid, targetCid: destCid })
+        const batch = plan.directFiles.map(file => ({ fid: file.fid, targetCid: destCid }))
+        movedItems.push(...batch)
+        await store.applyMovedFiles(batch)
+        if (!folderPathResolver.getCached(destCid))
+          folderPathResolver.prefetch([destCid])
       }
       else {
         failedDirect = true
@@ -358,21 +360,17 @@ export function useLibraryFileActions() {
         failedGroups += 1
         continue
       }
-      createdSubCids.push(subCid)
       const ok = await moveAction.moveCore(subCid, group.files.map(toDriveFileItem))
       if (ok) {
-        for (const file of group.files)
-          movedItems.push({ fid: file.fid, targetCid: subCid })
+        const batch = group.files.map(file => ({ fid: file.fid, targetCid: subCid }))
+        movedItems.push(...batch)
+        await store.applyMovedFiles(batch)
+        void folderPathResolver.syncCids([subCid]).catch(() => {})
       }
       else {
         failedGroups += 1
       }
     }
-
-    if (movedItems.length > 0)
-      await store.applyMovedFiles(movedItems)
-    if (createdSubCids.length > 0)
-      void folderPathResolver.syncCids(createdSubCids).catch(() => {})
 
     return {
       movedItems,

@@ -27,8 +27,8 @@ export function useMoveAction() {
     const res = await drive115.file.getFilesMoveProgress({
       move_proid,
     })
-    if (res.progress === 100)
-      return res.progress
+    if (Number(res.progress) >= 100)
+      return 100
     const delayMs = retries > 117 ? 1200 : 2500
     await promise.promiseDelay(delayMs)
     return moveGetProgress(move_proid, retries - 1)

@@ -240,4 +240,15 @@ describe('getNumber', () => {
     expect(getAvNumber('Merci Beaucoup 16 (MCBD-16) 180mins.mp4')).toBe('MCBD-16')
     expect(getAvNumber('Part 01 [SSIS-001].mp4')).toBe('SSIS-001')
   })
+
+  it('不误删紧凑番号后紧跟点号与工具/模型后缀（如 .kiyo-ltx-v1.2.decensored / .ai / .ch）', () => {
+    expect(getAvNumber('DD302.kiyo-ltx-v1.2.decensored')).toBe('DD-302')
+    expect(getAvNumber('DD302.kiyo-ltx-v1.2.decensored.mp4')).toBe('DD-302')
+    expect(getAvNumber('MIDD246.kiyo-ltx-v1.2.decensored.mp4')).toBe('MIDD-246')
+    expect(getAvNumber('MIDD246.ai.mp4')).toBe('MIDD-246')
+    expect(getAvNumber('MIDD-246.ch.mp4')).toBe('MIDD-246')
+    expect(getAvNumber('hjd2048.com@MIDD246.mp4')).toBe('MIDD-246')
+    expect(getAvNumber('[activehlj.com]@SONE-263.mp4')).toBe('SONE-263')
+    expect(getAvNumber('www.98T.la@DD302.kiyo-ltx-v1.2.decensored.mp4')).toBe('DD-302')
+  })
 })

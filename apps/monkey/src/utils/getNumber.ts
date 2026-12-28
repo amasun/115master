@@ -241,6 +241,12 @@ export function isExplicitOnlyFansFilename(normalizedName: string): boolean {
     || /(?:^|[\s([【（])@[a-z][\w.]{2,29}(?=$|[\s)\]】）])/i.test(cleaned)
 }
 
+/** 易与视频后缀混淆的短 ccTLD/新通用后缀（当左侧是标准番号且无 @ / www / http 时保留） */
+const VIDEO_SUFFIX_TLD_RE = /^(?:ai|ch|uc|hd|sd|bd|tv|me|jp|tw|hk|in|es|it|de|fr|ru|us|uk)$/i
+
+/** 标准紧凑/带连字符番号主体（用于防止将 MIDD246.ai / MIDD-246.ch 误判为域名） */
+const AV_STEM_BEFORE_DOT_RE = /^[a-z]{2,6}-?\d{2,5}$/i
+
 /**
  * 提取番号
  * @param filename 文件名
@@ -292,12 +298,20 @@ export function getAvNumber(filename: string): string | null {
     .replace(/\[\/?url(?:=[^\]]+)?\]/gi, '')
     // 先移除文件扩展名(.mp4)，避免 011015_780.mp4 被域名正则误删
     .replace(/\.\w+$/, '')
-  // 清楚域名(hjd2048.com)
-    .replace(/^\[?(\w+\.)+[A-Z]+\]?@?/gi, '')
+    // 仅清理带方括号或 @ 边界的前导站点标签（避免误删 DD302.kiyo / MIDD246.kiyo 等番号前缀）
+    .replace(/^\[(?:[\w-]+\.)+[a-z]{2,}\]@?/i, '')
+    .replace(/^(?:[\w-]+\.)+[a-z]{2,}@/i, '')
   // 清除嵌套在中文站点前缀后的域名（如 [电影天堂www.dytt89.com] -> DYTT-89）
     .replace(
-      /(?<![a-z0-9])(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|cn|tv|cc|la|me|xyz|top|vip|info|pw|io|gg|app|co|jp|uk|tw|hk|club|site|online|live|pro|biz|fun|icu|work|shop|store|mobi|asia|wang|xin|pub|ink|red|kim|blue|run|ltd|link|space|tech|wiki|dev|ai|so|to|be|de|fr|ru|eu|us|ca|au|kr|in|ch|nl|se|no|fi|dk|es|it|pl|cz|tr|br|mx|sg|my|th|vn|id|ph|ws|bz|vc|ag|fm|am|im|sh|cx|sx|gs|ms|tc|vg|ac|st|nu|tk|ml|ga|cf|gq)(?:\.[a-z]{2})?(?![a-z0-9])@?/gi,
-      ' | ',
+      /(?<![a-z0-9])(https?:\/\/|www\.)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+)(com|net|org|cn|tv|cc|la|me|xyz|top|vip|info|pw|io|gg|app|co|jp|uk|tw|hk|club|site|online|live|pro|biz|fun|icu|work|shop|store|mobi|asia|wang|xin|pub|ink|red|kim|blue|run|ltd|link|space|tech|wiki|dev|ai|so|to|be|de|fr|ru|eu|us|ca|au|kr|in|ch|nl|se|no|fi|dk|es|it|pl|cz|tr|br|mx|sg|my|th|vn|id|ph|ws|bz|vc|ag|fm|am|im|sh|cx|sx|gs|ms|tc|vg|ac|st|nu|tk|ml|ga|cf|gq)(\.[a-z]{2})?(?![a-z0-9])(@)?/gi,
+      (full, scheme: string | undefined, hostDots: string, tld: string, secondTld: string | undefined, atSign: string | undefined) => {
+        if (!scheme && !atSign && !secondTld && VIDEO_SUFFIX_TLD_RE.test(tld)) {
+          const host = hostDots.slice(0, -1)
+          if (AV_STEM_BEFORE_DOT_RE.test(host))
+            return full
+        }
+        return ' | '
+      },
     )
   // 清除恢复工具和转码工具追加的来源尾标，避免 prob43、iris31 被当成番号。
     .replace(/[._-](?:re)?stored\d*(?:[._-].*)?$/i, '')
@@ -315,8 +329,8 @@ export function getAvNumber(filename: string): string | null {
     .replace(/@\w+@/, '')
   // 清除 share_db86f06fdfbf31573ca6828ac0716d22
     .replace(/share_\w{32}/, '')
-  // 清除站点域名后附带的四位发布批次，如 0629mide661
-    .replace(/^[-_.]?\d{4}(?=[a-z]{2,5}\d{2,5}(?:[^a-z0-9]|$))/i, '')
+  // 清除站点域名后附带的四位发布批次，如 0629mide661（兼容域名替换为 | 后的前导分隔符）
+    .replace(/^[\s|]*[-_.]?\d{4}(?=[a-z]{2,5}\d{2,5}(?:[^a-z0-9]|$))/i, '')
 
   /**
    * ================================================================================
