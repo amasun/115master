@@ -1,7 +1,7 @@
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
     <!-- 顶部搜索与分段切换 -->
-    <div class="shrink-0 border-b border-white/[0.06] px-3 pt-3 pb-2.5">
+    <div class="shrink-0 border-b border-white/[0.06] px-3 pt-3.5 pb-2.5">
       <div class="flex items-center gap-1.5">
         <div class="relative min-w-0 flex-1">
           <Icon
@@ -234,7 +234,7 @@ function isActorSelected(actor: ActorFacetStat): boolean {
 
 function handleSelectActor(actor: ActorFacetStat) {
   const nextName = isActorSelected(actor) ? undefined : actor.name
-  store.selectActor(nextName)
+  store.selectActor(nextName, { filterOnly: true })
   if (route.name !== 'library')
     void router.push({ name: 'library' })
   if (props.mobile)

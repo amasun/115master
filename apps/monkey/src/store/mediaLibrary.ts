@@ -390,6 +390,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   const actorRailOpen = useStorage<boolean>('115master:library:actor-rail-open', false)
   const wallSelectionMode = shallowRef(false)
   const breadcrumbOrigin = shallowRef<'default' | 'actors'>('default')
+  const actorFilterOnly = shallowRef(false)
   const actorAvatars = shallowRef<Record<string, string>>({})
   const customCoverKeys = shallowRef<Set<string>>(new Set())
   const customCoverVersions = shallowRef<Record<string, number>>({})
@@ -1036,15 +1037,23 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     breadcrumbOrigin.value = origin
   }
 
-  function selectActor(name?: string) {
+  function selectActor(name?: string, options?: { filterOnly?: boolean }) {
     filter.actor = !name || filter.actor === name ? undefined : name
-    if (!filter.actor)
+    if (!filter.actor) {
       breadcrumbOrigin.value = 'default'
+      actorFilterOnly.value = false
+    }
+    else {
+      actorFilterOnly.value = Boolean(options?.filterOnly)
+      if (options?.filterOnly)
+        breadcrumbOrigin.value = 'default'
+    }
   }
 
-  function setActorFilter(name: string, options?: { fromActorsWall?: boolean }) {
+  function setActorFilter(name: string, options?: { fromActorsWall?: boolean, filterOnly?: boolean }) {
     resetFilters()
     filter.actor = name
+    actorFilterOnly.value = Boolean(options?.filterOnly)
     breadcrumbOrigin.value = options?.fromActorsWall ? 'actors' : 'default'
   }
 
@@ -1163,6 +1172,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     const wasHistory = prevView === 'history'
     if (view === 'cinema' || prevView === 'cinema' || view.startsWith('section:') || isPlaylist || wasPlaylist || isHistory || wasHistory) {
       filter.actor = undefined
+      actorFilterOnly.value = false
       filter.keyword = ''
       resetSubFilters()
     }
@@ -1208,6 +1218,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     filter.view = 'all'
     filter.keyword = ''
     filter.actor = undefined
+    actorFilterOnly.value = false
     breadcrumbOrigin.value = 'default'
     resetSubFilters()
   }
@@ -1961,6 +1972,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     selectActor,
     setActorFilter,
     breadcrumbOrigin,
+    actorFilterOnly,
     setBreadcrumbOrigin,
     selectGenre,
     selectGenreGlobal,

@@ -3,7 +3,7 @@
   <aside
     v-if="isVisible && !isMobile"
     aria-label="演员列表"
-    class="ui-glass-panel ui-z-header sticky top-2 my-2 ml-2 flex h-[calc(100dvh-1rem)] w-60 shrink-0 flex-col overflow-hidden rounded-2xl max-sm:hidden"
+    class="ui-z-header sticky top-0 ml-2 flex h-dvh w-60 shrink-0 flex-col overflow-hidden border-r border-white/[0.06] bg-[#121215] max-sm:hidden"
   >
     <LibraryActorRailBody />
   </aside>

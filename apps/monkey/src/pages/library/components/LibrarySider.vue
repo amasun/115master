@@ -152,41 +152,46 @@
             >{{ store.playlistCounts[playlist.id] ?? 0 }}</span>
           </button>
         </li>
-        <li class="group/actor-nav flex items-center gap-0.5">
+        <li
+          class="flex h-9 w-full items-center rounded-lg px-3 text-sm transition-colors"
+          :class="isActorsActive
+            ? 'bg-[#18181B] font-semibold text-[#F4F4F5]'
+            : 'text-[#A1A1AA] hover:bg-white/[0.05] hover:text-[#F4F4F5]'"
+        >
           <button
             type="button"
-            class="flex h-9 min-w-0 flex-1 items-center justify-between rounded-lg px-3 text-sm transition-colors"
-            :class="isActorsActive
-              ? 'bg-[#18181B] font-semibold text-[#F4F4F5]'
-              : 'text-[#A1A1AA] hover:bg-white/[0.05] hover:text-[#F4F4F5]'"
+            class="flex h-9 shrink-0 cursor-pointer items-center gap-2.5"
             @click="openActorsWall"
           >
-            <span class="flex items-center gap-2.5">
-              <Icon
-                :name="I.PEOPLE"
-                :filled="isActorsActive"
-                class="text-lg"
-                :class="isActorsActive ? 'text-[#B6F508]' : ''"
-              />
-              <span>{{ t('nav.actors') }}</span>
-            </span>
-            <span
-              class="text-xs tabular-nums"
-              :class="isActorsActive ? 'text-[#B6F508]' : 'text-[#71717A]'"
-            >{{ visibleActorCount }}</span>
+            <Icon
+              :name="I.PEOPLE"
+              :filled="isActorsActive"
+              class="text-lg"
+              :class="isActorsActive ? 'text-[#B6F508]' : ''"
+            />
+            <span>{{ t('nav.actors') }}</span>
           </button>
           <button
             type="button"
             :aria-label="store.actorRailOpen ? '收起演员快捷列表' : '展开演员快捷列表'"
             :aria-expanded="store.actorRailOpen"
             :title="store.actorRailOpen ? '收起演员快捷列表' : '展开演员快捷列表'"
-            class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors"
+            class="ml-1.5 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors"
             :class="store.actorRailOpen
-              ? 'bg-[#18181B] text-[#B6F508]'
-              : 'text-[#71717A] hover:bg-white/[0.05] hover:text-[#F4F4F5]'"
+              ? 'bg-white/[0.1] text-[#B6F508]'
+              : 'text-[#71717A] hover:bg-white/[0.08] hover:text-[#F4F4F5]'"
             @click="toggleActorRail"
           >
-            <Icon :name="I.LIST" class="text-sm" />
+            <Icon :name="I.LIST" class="text-[13px]" />
+          </button>
+          <button
+            type="button"
+            :aria-label="t('nav.actors')"
+            class="flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-end text-xs tabular-nums"
+            :class="isActorsActive ? 'text-[#B6F508]' : 'text-[#71717A]'"
+            @click="openActorsWall"
+          >
+            {{ visibleActorCount }}
           </button>
         </li>
         <li>
