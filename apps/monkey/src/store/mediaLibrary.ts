@@ -591,9 +591,15 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     }
   }
 
+  function buildIndexOptions() {
+    return {
+      folderPathLookup: (cid: string) => folderPathResolver.getCached(cid) ?? undefined,
+    }
+  }
+
   function commitEntries(nextEntries: LibraryEntry[], options: { preserveDuplicates?: boolean } = {}) {
     const enrichedEntries = applyManualEntryActors(nextEntries, manualEntryActorsMap.value)
-    const nextIndex = buildLibraryIndex(enrichedEntries, actorWorks.value, customActorMerges.value)
+    const nextIndex = buildLibraryIndex(enrichedEntries, actorWorks.value, customActorMerges.value, buildIndexOptions())
     entries.value = enrichedEntries
     libraryIndex.value = nextIndex
     if (!options.preserveDuplicates) {
@@ -679,7 +685,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     clearDeferredIndexTimer()
     if (entries.value.length === 0)
       return
-    libraryIndex.value = buildLibraryIndex(entries.value, actorWorks.value, customActorMerges.value)
+    libraryIndex.value = buildLibraryIndex(entries.value, actorWorks.value, customActorMerges.value, buildIndexOptions())
   }
 
   function upsertActorWorks(entry: ActorWorksCacheEntry) {
@@ -820,6 +826,9 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
             scheduleFolderRebuild(450, true)
           else
             scheduleFolderRebuild(3000, false)
+        }
+        else if (entries.value.length > 0) {
+          rebuildIndexOnly()
         }
       }, 800)
     },
@@ -1038,16 +1047,27 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   }
 
   function selectActor(name?: string, options?: { filterOnly?: boolean }) {
-    filter.actor = !name || filter.actor === name ? undefined : name
-    if (!filter.actor) {
+    const nextFilterOnly = Boolean(options?.filterOnly)
+    if (!name) {
+      filter.actor = undefined
       breadcrumbOrigin.value = 'default'
       actorFilterOnly.value = false
+      return
     }
-    else {
-      actorFilterOnly.value = Boolean(options?.filterOnly)
-      if (options?.filterOnly)
-        breadcrumbOrigin.value = 'default'
+    if (filter.actor === name) {
+      if (actorFilterOnly.value && !nextFilterOnly) {
+        actorFilterOnly.value = false
+        return
+      }
+      filter.actor = undefined
+      breadcrumbOrigin.value = 'default'
+      actorFilterOnly.value = false
+      return
     }
+    filter.actor = name
+    actorFilterOnly.value = nextFilterOnly
+    if (nextFilterOnly)
+      breadcrumbOrigin.value = 'default'
   }
 
   function setActorFilter(name: string, options?: { fromActorsWall?: boolean, filterOnly?: boolean }) {

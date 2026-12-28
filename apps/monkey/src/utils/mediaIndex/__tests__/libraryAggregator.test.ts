@@ -869,3 +869,60 @@ describe('libraryAggregator auto collection', () => {
     expect(entries[0]?.files.map(f => f.name)).toEqual(['[456k.me]soe-746-2.mp4', '[456k.me]soe-746.mp4'])
   })
 })
+
+describe('buildLibraryIndex unscraped actor fallback', () => {
+  const buildMeta = (mediaKey: string, partial: Partial<UnifiedMediaMeta>): UnifiedMediaMeta => ({
+    mediaKey,
+    kind: 'jav',
+    externalId: mediaKey,
+    title: mediaKey,
+    directors: [],
+    actors: [],
+    genres: [],
+    source: 'test',
+    updatedAt: 100,
+    ...partial,
+  })
+
+  it('links unscraped videos in actor subfolders via folderPathLookup and filenames', () => {
+    const videos = [
+      makeVideo({ fid: 's1', cid: 'dir-root-sasaki', name: 'MIKR-130.mp4', avNumber: 'MIKR-130', mtime: 100 }),
+      makeVideo({ fid: 's2', cid: 'dir-sub-dandy', name: 'dandy508.mp4', avNumber: 'DANDY-508', mtime: 200 }),
+      makeVideo({ fid: 's3', cid: 'dir-other', name: 'JUX-909 ヤラしい義父の嫁いぢり 佐々木あき.mp4', avNumber: 'JUX-909', mtime: 300 }),
+      makeVideo({ fid: 's4', cid: 'dir-other', name: 'ABF-099-AI.mp4', avNumber: 'ABF-099', mtime: 400 }),
+      makeVideo({ fid: 's5', cid: 'dir-sub-dandy', name: 'SSIS-001.mp4', avNumber: 'SSIS-001', mtime: 500 }),
+      makeVideo({ fid: 'c1', cid: 'dir-sub-dandy', libraryCategory: 'cinema', name: 'Cinema.2024.mp4', mtime: 600 }),
+    ]
+    const entries = aggregateLibraryEntries(videos, new Map([
+      ['jav:MIKR130', buildMeta('jav:MIKR130', { externalId: 'MIKR-130', actors: [{ name: '佐々木あき' }] })],
+      ['jav:SSIS001', buildMeta('jav:SSIS001', { externalId: 'SSIS-001', actors: [{ name: '三上悠亚' }] })],
+      ['jav:ABF099', buildMeta('jav:ABF099', { externalId: 'ABF-099', actors: [{ name: 'AI' }] })],
+    ]), {})
+    const cinemaEntry = entries.find(e => e.files.some(f => f.fid === 'c1'))!
+    const entriesWithCinema = aggregateLibraryEntries(videos, new Map([
+      ['jav:MIKR130', buildMeta('jav:MIKR130', { externalId: 'MIKR-130', actors: [{ name: '佐々木あき' }] })],
+      ['jav:SSIS001', buildMeta('jav:SSIS001', { externalId: 'SSIS-001', actors: [{ name: '三上悠亚' }] })],
+      ['jav:ABF099', buildMeta('jav:ABF099', { externalId: 'ABF-099', actors: [{ name: 'AI' }] })],
+      [cinemaEntry.mediaKey, buildMeta(cinemaEntry.mediaKey, { kind: 'movie', title: '电影', actors: [{ name: '张三' }] })],
+    ]), {})
+
+    const folderPaths: Record<string, { name: string, fullPath: string }> = {
+      'dir-sub-dandy': { name: 'dandy-508', fullPath: '根目录 / 专辑 / 佐々木あき / dandy-508' },
+      'dir-other': { name: '云下载', fullPath: '根目录 / 云下载' },
+    }
+
+    const index = buildLibraryIndex(entriesWithCinema, [], [], {
+      folderPathLookup: cid => folderPaths[cid],
+    })
+
+    const sasakiKeys = Array.from(index.byActor.get('佐々木あき') ?? [])
+    expect(sasakiKeys).toContain('jav:MIKR130')
+    expect(sasakiKeys).toContain('jav:DANDY508')
+    expect(sasakiKeys).toContain('jav:JUX909')
+    // 已刮削作品与院线电影不应被兜底规则篡改
+    expect(sasakiKeys).not.toContain('jav:SSIS001')
+    expect(sasakiKeys).not.toContain(cinemaEntry.mediaKey)
+    // 短 ASCII 演员名不应误匹配文件名里的 -AI 后缀
+    expect(Array.from(index.byActor.get('AI') ?? [])).toEqual(['jav:ABF099'])
+  })
+})

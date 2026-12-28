@@ -134,11 +134,17 @@ function getStaticActorSeed(): StaticActorSeed {
   return staticActorSeed
 }
 
+export interface BuildLibraryIndexOptions {
+  /** 根据文件 cid 获取已缓存的目录路径信息（用于未刮削视频按目录名/路径兜底归属已知演员） */
+  folderPathLookup?: (cid: string) => { name?: string, fullPath?: string } | undefined
+}
+
 /** 构建内存倒排索引与毫秒级查询接口（支持演员繁简/别名归一化并复用超级搜索演员反查缓存） */
 export function buildLibraryIndex(
   entries: LibraryEntry[],
   actorWorks: ActorWorksCacheEntry[] = [],
   customActorMerges: readonly CustomActorMergeGroup[] = [],
+  options?: BuildLibraryIndexOptions,
 ): LibraryIndex {
   const entryMap = new Map<string, LibraryEntry>()
   const entryIndexMap = new Map<string, number>()
@@ -375,6 +381,121 @@ export function buildLibraryIndex(
         workTitleByMediaKey.set(mediaKey, trimmedTitle)
     })
   })
+
+  // 未刮削普通视频兜底：若文件所在目录路径段或文件名命中已知演员（或其别名），自动建立归属索引
+  const CJK_OR_KANA_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
+  const exactActorMap = new Map<string, string>(aliasToCanonical)
+  const substringMatchers: Array<{ norm: string, key: string }> = []
+  const seenMatchers = new Set<string>()
+
+  const registerSubstringMatcher = (rawName: string, canonicalKey: string) => {
+    const norm = normalizeNameKey(rawName)
+    if (!norm || norm.length < 3 || !CJK_OR_KANA_RE.test(norm))
+      return
+    const token = `${norm}\0${canonicalKey}`
+    if (seenMatchers.has(token))
+      return
+    seenMatchers.add(token)
+    substringMatchers.push({ norm, key: canonicalKey })
+  }
+
+  for (const key of byActorKey.keys()) {
+    const preferred = preferredNames.get(key)
+    if (preferred) {
+      const pNorm = normalizeNameKey(preferred)
+      if (pNorm)
+        exactActorMap.set(pNorm, key)
+      registerSubstringMatcher(preferred, key)
+    }
+    rawAliasesByKey.get(key)?.forEach((alias) => {
+      const aNorm = normalizeNameKey(alias)
+      if (aNorm && !exactActorMap.has(aNorm))
+        exactActorMap.set(aNorm, key)
+      registerSubstringMatcher(alias, key)
+    })
+    knownAliases.get(key)?.forEach((alias) => {
+      const aNorm = normalizeNameKey(alias)
+      if (aNorm && !exactActorMap.has(aNorm))
+        exactActorMap.set(aNorm, key)
+      registerSubstringMatcher(alias, key)
+    })
+  }
+  aliasToCanonical.forEach((targetKey, normKey) => {
+    if (byActorKey.has(targetKey) && normKey.length >= 3 && CJK_OR_KANA_RE.test(normKey)) {
+      const token = `${normKey}\0${targetKey}`
+      if (!seenMatchers.has(token)) {
+        seenMatchers.add(token)
+        substringMatchers.push({ norm: normKey, key: targetKey })
+      }
+    }
+  })
+
+  const folderMatchedKeysCache = new Map<string, string[]>()
+  const resolveFolderActorKeys = (cid: string): string[] => {
+    const cached = folderMatchedKeysCache.get(cid)
+    if (cached)
+      return cached
+    const matched = new Set<string>()
+    const info = options?.folderPathLookup?.(cid)
+    if (info) {
+      const segments = info.fullPath
+        ? info.fullPath.split(' / ').map(s => s.trim()).filter(Boolean)
+        : (info.name?.trim() ? [info.name.trim()] : [])
+      for (const segment of segments) {
+        if (segment === '根目录')
+          continue
+        const cleaned = cachedCleanActorName(segment)
+        const exactNorm = normalizeNameKey(cleaned)
+        const exactKey = exactNorm ? exactActorMap.get(exactNorm) : undefined
+        if (exactKey)
+          matched.add(exactKey)
+        if (CJK_OR_KANA_RE.test(segment)) {
+          const segNorm = normalizeNameKey(segment)
+          if (segNorm) {
+            for (const matcher of substringMatchers) {
+              if (segNorm.includes(matcher.norm))
+                matched.add(matcher.key)
+            }
+          }
+        }
+      }
+    }
+    const result = Array.from(matched)
+    folderMatchedKeysCache.set(cid, result)
+    return result
+  }
+
+  for (const entry of entries) {
+    if (entry.kind === 'movie' || entry.kind === 'tv')
+      continue
+    if (entry.meta && entry.meta.actors.length > 0)
+      continue
+
+    const matchedKeys = new Set<string>()
+    const checkedCids = new Set<string>()
+    for (const file of entry.files) {
+      const cid = file.cid?.trim()
+      if (cid && cid !== '0' && !checkedCids.has(cid)) {
+        checkedCids.add(cid)
+        for (const key of resolveFolderActorKeys(cid))
+          matchedKeys.add(key)
+      }
+      if (substringMatchers.length > 0 && file.name && CJK_OR_KANA_RE.test(file.name)) {
+        const fileNorm = normalizeNameKey(file.name)
+        if (fileNorm) {
+          for (const matcher of substringMatchers) {
+            if (fileNorm.includes(matcher.norm))
+              matchedKeys.add(matcher.key)
+          }
+        }
+      }
+    }
+
+    for (const canonicalKey of matchedKeys) {
+      addToIndex(byActorKey, canonicalKey, entry.mediaKey)
+      addSetValue(actorKeysByMedia, entry.mediaKey, canonicalKey)
+    }
+  }
 
   const byActor = new Map<string, Set<string>>()
   const allNamesByKey = new Map<string, string[]>()
