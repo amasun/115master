@@ -433,6 +433,7 @@ import { actionIcon } from '@/utils/action'
 import { splitKeywordTokens } from '@/utils/actorCollab'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 import { matchesActorFilter, useActorFilter } from './components/actorFilter'
+import { useActorGenderOverrides } from './components/actorGender'
 import ActorMergeDialog from './components/ActorMergeDialog.vue'
 import {
   clampWallPage,
@@ -465,7 +466,12 @@ const sortBy = useStorage<ActorSortBy>('115Master_library_actors_sort', 'count')
 const activeTab = useStorage<ActorTab>('115Master_library_actors_tab', 'female')
 const actorPageSize = useStorage<number>('115Master_library_actors_page_size', DEFAULT_WALL_PAGE_SIZE)
 const actorPage = shallowRef(1)
-const genderOverrides = useStorage<Record<string, 0 | 1>>('115Master_library_actor_gender_overrides', {})
+const {
+  genderOverrides,
+  isMaleActor: isMaleActorBase,
+  setActorGender: setActorGenderOverride,
+  resetActorGender: resetActorGenderOverride,
+} = useActorGenderOverrides()
 
 const paginationLabels: PaginationLabels = {
   previousPage: '上一页',
@@ -544,31 +550,18 @@ function handleActorsMerged() {
 }
 
 function isMaleActor(actor: ActorFacetStat): boolean {
-  const override = genderOverrides.value[actor.key]
-  if (override !== undefined)
-    return override === 0
-  return (
-    actor.sex === 0
-    && !store.actorAvatars[actor.name]
-    && !store.actorAvatars[actor.key]
-    && !store.customAvatarUrls[actor.key]
-  )
+  return isMaleActorBase(actor, store)
 }
 
 function setActorGender(actor: ActorFacetStat, sex: 0 | 1) {
-  genderOverrides.value = {
-    ...genderOverrides.value,
-    [actor.key]: sex,
-  }
+  setActorGenderOverride(actor, sex)
   toast.success(sex === 0 ? `已将「${actor.name}」标记为男演员` : `已将「${actor.name}」标记为女演员`)
 }
 
 function resetActorGender(actor: ActorFacetStat) {
   if (genderOverrides.value[actor.key] === undefined)
     return
-  const next = { ...genderOverrides.value }
-  delete next[actor.key]
-  genderOverrides.value = next
+  resetActorGenderOverride(actor)
   toast.success(`已恢复「${actor.name}」的自动性别判定`)
 }
 
