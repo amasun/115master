@@ -146,6 +146,8 @@
                   :file-info="DataFileInfo"
                   :playlist="DataPlaylist"
                   :ctx="ctx"
+                  :hide-title="!isViewportFill"
+                  :display-title="resolvedLibraryMeta?.title || undefined"
                 >
                   <FileActionMenu :actions="FileActions" :ctx="ctx" />
                 </HeaderInfo>

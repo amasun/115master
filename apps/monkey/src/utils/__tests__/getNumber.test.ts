@@ -251,4 +251,10 @@ describe('getNumber', () => {
     expect(getAvNumber('[activehlj.com]@SONE-263.mp4')).toBe('SONE-263')
     expect(getAvNumber('www.98T.la@DD302.kiyo-ltx-v1.2.decensored.mp4')).toBe('DD-302')
   })
+
+  it('过滤 lada 去码模型版本标签，避免抢先误判为 LADA 番号', () => {
+    expect(getAvNumber('[lada082]CRPD278 美人保姆两穴.mp4')).toBe('CRPD-278')
+    expect(getAvNumber('【lada0.8.2】SSIS-001.mp4')).toBe('SSIS-001')
+    expect(getAvNumber('MIDD-246_lada082.mp4')).toBe('MIDD-246')
+  })
 })

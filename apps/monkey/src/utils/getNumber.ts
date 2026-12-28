@@ -325,6 +325,9 @@ export function getAvNumber(filename: string): string | null {
       /(?<![a-z0-9])(?:BDRIP|HDRIP|WEBRIP|WEB[-_.]?DL|BLURAY|BLU-RAY|REMUX|HDR10\+?|HEVC|DVDRIP|HDTVRIP|HDTV|AC3|AAC\d?(?:\.\d)?|YYETS|BDYS|AV1|VP9|DTS[-_.\s]?HD|\d{3,4}x\d{3,4}|(?:FULL[-_.\s]?HD|FHD|UHD|QHD|WQHD|BD|HD|SD)[-_.\s]?(?:4320|2160|1440|1080|720|540|480|360)[pi]?|(?:4320|2160|1440|1080|720|540|480|360)[pi]|(?:H|X)[-_.\s]?26[45]|(?:FPS|FRAME)[-_.\s]?(?:24|25|30|50|60|120)|(?:24|25|30|50|60|120)[-_.\s]?FPS|UHD|FHD)(?![a-z0-9])/gi,
       ' | ',
     )
+    // 清除 Lada 去码模型版本标签（如 [lada082] / lada0.8.2），避免误判为 LADA-082 番号
+    .replace(/[[【(（]\s*lada[\s._-]*v?\d+(?:\.\d+)*\s*[\]】)）]/gi, ' | ')
+    .replace(/(?<![a-z0-9])lada[\s._-]*v?\d+(?:\.\d+)*(?![a-z0-9])/gi, ' | ')
   // 清除@SIS001@
     .replace(/@\w+@/, '')
   // 清除 share_db86f06fdfbf31573ca6828ac0716d22
