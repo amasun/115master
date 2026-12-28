@@ -387,6 +387,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   })
   const scrollTop = shallowRef(0)
   const tagRailOpen = ref(false)
+  const actorRailOpen = useStorage<boolean>('115master:library:actor-rail-open', false)
   const wallSelectionMode = shallowRef(false)
   const breadcrumbOrigin = shallowRef<'default' | 'actors'>('default')
   const actorAvatars = shallowRef<Record<string, string>>({})
@@ -1123,10 +1124,22 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
 
   function setTagRailOpen(open: boolean) {
     tagRailOpen.value = open
+    if (open)
+      actorRailOpen.value = false
   }
 
   function toggleTagRail() {
-    tagRailOpen.value = !tagRailOpen.value
+    setTagRailOpen(!tagRailOpen.value)
+  }
+
+  function setActorRailOpen(open: boolean) {
+    actorRailOpen.value = open
+    if (open)
+      tagRailOpen.value = false
+  }
+
+  function toggleActorRail() {
+    setActorRailOpen(!actorRailOpen.value)
   }
 
   function setWallSelectionMode(active: boolean) {
@@ -1781,6 +1794,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     syncMediaNoteFromDrive,
     scrollTop,
     tagRailOpen,
+    actorRailOpen,
     wallSelectionMode,
     actorAvatars,
     customCoverKeys,
@@ -1961,6 +1975,8 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     hasQualityScores,
     setTagRailOpen,
     toggleTagRail,
+    setActorRailOpen,
+    toggleActorRail,
     setWallSelectionMode,
     toggleWallSelectionMode,
     setView,

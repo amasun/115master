@@ -3,13 +3,14 @@
     class="library-spotify-shell flex min-h-screen flex-col bg-[#121215] text-[#F4F4F5] [--main-content-gutter:calc(var(--spacing)*3)] [--ui-header-gutter:var(--main-content-gutter)] [--ui-header-offset:calc(var(--spacing)*2)] sm:[--main-content-gutter:calc(var(--spacing)*6)]"
   >
     <Layout
-      :class="store.tagRailOpen ? '[--rail2-width:0px] sm:[--rail2-width:calc(var(--spacing)*62)]' : '[--rail2-width:0px]'"
+      :class="hasSecondaryRail ? '[--rail2-width:0px] sm:[--rail2-width:calc(var(--spacing)*62)]' : '[--rail2-width:0px]'"
       class="[--navbar-frosted-glass-height:var(--navbar-height)]"
     >
       <Sider>
         <LibrarySider />
       </Sider>
       <LibraryTagRail />
+      <LibraryActorRail />
       <Main class="relative flex min-h-screen flex-col bg-[#121215]">
         <!-- 顶部极克制环境光渐变 -->
         <div
@@ -56,6 +57,7 @@ import ActorFilterBar from './components/ActorFilterBar.vue'
 import AddToPlaylistDialog from './components/AddToPlaylistDialog.vue'
 import FilterBar from './components/FilterBar.vue'
 import FolderRuleDialog from './components/FolderRuleDialog.vue'
+import LibraryActorRail from './components/LibraryActorRail.vue'
 import LibraryHeader from './components/LibraryHeader.vue'
 import LibrarySider from './components/LibrarySider.vue'
 import LibraryTagRail from './components/LibraryTagRail.vue'
@@ -76,6 +78,9 @@ const showActorFilters = shallowRef(false)
 const isWall = computed(() => route.name === 'library')
 const isActors = computed(() => route.name === 'library-actors')
 const isTags = computed(() => route.name === 'library-tags')
+const hasSecondaryRail = computed(() =>
+  store.tagRailOpen || (store.actorRailOpen && route.name !== 'library-actors'),
+)
 
 function parseRouteView(raw: unknown): LibraryView {
   const value = Array.isArray(raw) ? raw[0] : raw

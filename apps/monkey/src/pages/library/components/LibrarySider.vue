@@ -152,10 +152,10 @@
             >{{ store.playlistCounts[playlist.id] ?? 0 }}</span>
           </button>
         </li>
-        <li>
+        <li class="group/actor-nav flex items-center gap-0.5">
           <button
             type="button"
-            class="flex h-9 w-full items-center justify-between rounded-lg px-3 text-sm transition-colors"
+            class="flex h-9 min-w-0 flex-1 items-center justify-between rounded-lg px-3 text-sm transition-colors"
             :class="isActorsActive
               ? 'bg-[#18181B] font-semibold text-[#F4F4F5]'
               : 'text-[#A1A1AA] hover:bg-white/[0.05] hover:text-[#F4F4F5]'"
@@ -174,6 +174,19 @@
               class="text-xs tabular-nums"
               :class="isActorsActive ? 'text-[#B6F508]' : 'text-[#71717A]'"
             >{{ visibleActorCount }}</span>
+          </button>
+          <button
+            type="button"
+            :aria-label="store.actorRailOpen ? '收起演员快捷列表' : '展开演员快捷列表'"
+            :aria-expanded="store.actorRailOpen"
+            :title="store.actorRailOpen ? '收起演员快捷列表' : '展开演员快捷列表'"
+            class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors"
+            :class="store.actorRailOpen
+              ? 'bg-[#18181B] text-[#B6F508]'
+              : 'text-[#71717A] hover:bg-white/[0.05] hover:text-[#F4F4F5]'"
+            @click="toggleActorRail"
+          >
+            <Icon :name="I.LIST" class="text-sm" />
           </button>
         </li>
         <li>
@@ -722,6 +735,18 @@ function openActorsWall() {
   store.setTagRailOpen(false)
   if (route.name !== 'library-actors')
     void router.push({ name: 'library-actors' })
+}
+
+function toggleActorRail() {
+  if (store.actorRailOpen && route.name !== 'library-actors') {
+    store.setActorRailOpen(false)
+    return
+  }
+  store.setActorRailOpen(true)
+  if (route.name !== 'library') {
+    store.scrollTop = 0
+    void router.push({ name: 'library' })
+  }
 }
 
 function toggleTagRail() {
