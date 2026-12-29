@@ -2,6 +2,7 @@ import { image as imageUtil } from '@115master/utils'
 import { FileListType, FileType } from '@/pages/home/types'
 import { actressFaceDB } from '@/utils/actressFaceDB'
 import { imageCache } from '@/utils/cache'
+import { getAvNumber } from '@/utils/getNumber'
 import { appLogger } from '@/utils/logger'
 import { ACTOR_AVATAR_COMPRESS_OPTIONS } from '@/utils/mediaIndex'
 import { FileItemModBase } from './base'
@@ -9,25 +10,86 @@ import { FileItemModBase } from './base'
 /** 演员头像增强共用日志。 */
 const logger = appLogger.sub('FileItemModActressInfo')
 
-/** 提取文件夹名称中可能匹配演员的候选词（支持带修饰词/标签的文件夹） */
-export function extractActressCandidates(raw: string): string[] {
-  const list: string[] = []
-  const trimmed = raw.trim()
-  if (trimmed)
-    list.push(trimmed)
+const BRACKET_SEGMENT_RE = /\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）/g
+const BRACKET_CAPTURE_RE = /\[([^\]]*)\]|【([^】]*)】|\(([^)]*)\)|（([^）]*)）/g
+const FOLDER_MODIFIER_RE = /\b(?:1080p|720p|4k|8k|fhd|uhd|hd|bd|vr|ltx|uc|av|jav)\b|合集|专辑|全集|作品集|作品|精选|精品|收藏|最爱|女神|女优|女優|演员|演員|无码|無碼|有码|有碼|破解|流出|高清|字幕|中字|中文|未删减|完整版/gi
+const LEADING_INDEX_RE = /^\s*(?:#?\d{1,3}|[A-Z])[\s._\-、]+/
+const CJK_OR_KANA_RE = /[\u4E00-\u9FA5\u3040-\u309F\u30A0-\u30FF]/
+const TOKEN_SPLIT_RE = /[\s/|、·,;_\-]+/
 
-  /** 去除常见方括号、圆括号标签 [xxx], 【xxx】, (xxx) 等 */
-  const cleaned = trimmed
-    .replace(/\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）/g, '')
-    .replace(/1080p|720p|4k|fhd|合集|精选|中文|字幕|无码|破解/gi, '')
+function stripFolderModifiers(text: string): string {
+  return text
+    .replace(BRACKET_SEGMENT_RE, ' ')
+    .replace(FOLDER_MODIFIER_RE, ' ')
+    .replace(LEADING_INDEX_RE, '')
+    .replace(/^[\s._\-/|、·,;]+|[\s._\-/|、·,;]+$/g, '')
     .trim()
-  if (cleaned && !list.includes(cleaned))
-    list.push(cleaned)
+}
 
-  /** 提取连续 2-6 位汉字/片假名/平假名 */
-  const match = cleaned.match(/[\u4E00-\u9FA5\u3040-\u309F\u30A0-\u30FF]{2,6}/)
-  if (match && !list.includes(match[0]))
-    list.push(match[0])
+/** 判断文件夹名称是否属于具体作品/发布标题（而非演员名专辑目录） */
+export function isWorkLikeFolderName(raw: string): boolean {
+  const trimmed = raw.trim()
+  if (!trimmed)
+    return true
+  if (getAvNumber(trimmed) !== null)
+    return true
+  if (/@[^@\s]+@/.test(trimmed))
+    return true
+
+  const core = stripFolderModifiers(trimmed)
+  const coreNoSpace = core.replace(new RegExp(TOKEN_SPLIT_RE.source, 'g'), '')
+  if (!coreNoSpace)
+    return true
+
+  if (CJK_OR_KANA_RE.test(core)) {
+    if (coreNoSpace.length > 14)
+      return true
+  }
+  else if (core.length > 28) {
+    return true
+  }
+
+  if (coreNoSpace.length > 8 && /[！？…～。]/.test(core))
+    return true
+
+  return false
+}
+
+/** 提取文件夹名称中可能匹配演员的候选词（支持带编号/标签/别名的演员文件夹，过滤作品名） */
+export function extractActressCandidates(raw: string): string[] {
+  const trimmed = raw.trim()
+  if (!trimmed || isWorkLikeFolderName(trimmed))
+    return []
+
+  const list: string[] = []
+  const push = (value: string) => {
+    const v = value.trim()
+    if (v && !list.includes(v))
+      list.push(v)
+  }
+
+  push(trimmed)
+
+  const core = stripFolderModifiers(trimmed)
+  if (core) {
+    push(core)
+    for (const token of core.split(TOKEN_SPLIT_RE)) {
+      if (token.length >= 2)
+        push(token)
+    }
+  }
+
+  for (const match of trimmed.matchAll(BRACKET_CAPTURE_RE)) {
+    const rawInner = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '').trim()
+    if (!rawInner || /\d/.test(rawInner))
+      continue
+    const cleanedInner = rawInner
+      .replace(FOLDER_MODIFIER_RE, ' ')
+      .replace(/^[\s._\-/|、·,;]+|[\s._\-/|、·,;]+$/g, '')
+      .trim()
+    if (cleanedInner.length >= 2 && cleanedInner.length <= 12)
+      push(cleanedInner)
+  }
 
   return list
 }
@@ -58,13 +120,18 @@ export class FileItemModActressInfo extends FileItemModBase {
       return
     }
 
-    await actressFaceDB.init()
+    if (this.itemInfo.avNumber) {
+      return
+    }
+
     const candidates = extractActressCandidates(this.itemInfo.attributes.title)
-    /** 先按"标题里包含演员名"匹配（如"精品 三上悠亚"），再用候选词做整名匹配 */
-    let actress = await actressFaceDB.findActress(this.itemInfo.attributes.title, 'title')
+    if (candidates.length === 0) {
+      return
+    }
+
+    await actressFaceDB.init()
+    let actress: Awaited<ReturnType<typeof actressFaceDB.findActress>>
     for (const name of candidates) {
-      if (actress)
-        break
       actress = await actressFaceDB.findActress(name, 'name')
       if (actress)
         break

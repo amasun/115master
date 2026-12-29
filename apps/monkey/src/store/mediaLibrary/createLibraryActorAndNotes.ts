@@ -325,6 +325,23 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     return true
   }
 
+  function reorderFavoriteActors(fromKey: string, toKey: string): boolean {
+    if (!fromKey || !toKey || fromKey === toKey)
+      return false
+    const list = ctx.favoriteActorKeys.value
+    const fromIndex = list.indexOf(fromKey)
+    const toIndex = list.indexOf(toKey)
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex)
+      return false
+    const next = list.slice()
+    const [moved] = next.splice(fromIndex, 1)
+    if (!moved)
+      return false
+    next.splice(toIndex, 0, moved)
+    ctx.favoriteActorKeys.value = next
+    return true
+  }
+
   function getActorNote(actorKey: string): string {
     return actorKey ? (ctx.actorNotes.value[actorKey] ?? '') : ''
   }
@@ -831,6 +848,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     unhideActor,
     isActorFavorite,
     toggleFavoriteActor,
+    reorderFavoriteActors,
     getActorNote,
     setActorNote,
     getMediaNote,

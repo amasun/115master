@@ -3,7 +3,7 @@ import type { FileItemAttributes, ItemInfo } from '@/pages/home/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FileListType, FileType, IvType } from '@/pages/home/types'
 import { actressFaceDB } from '@/utils/actressFaceDB'
-import { FileItemModActressInfo } from '../actressInfo'
+import { extractActressCandidates, FileItemModActressInfo } from '../actressInfo'
 
 vi.mock('$', () => ({
   GM_getValue: vi.fn(),
@@ -143,7 +143,7 @@ describe('fileItemModActressInfo', () => {
     const mod = new FileItemModActressInfo(itemNode, itemInfo)
     await mod.onLoad()
 
-    expect(actressFaceDB.findActress).toHaveBeenCalledWith('三上悠亚', 'title')
+    expect(actressFaceDB.findActress).toHaveBeenCalledWith('三上悠亚', 'name')
 
     // 原生图标容器被隐藏
     expect(thumbNode.style.display).toBe('none')
@@ -278,5 +278,55 @@ describe('fileItemModActressInfo', () => {
 
     expect(thumbNode.style.display).not.toBe('none')
     expect(itemNode.querySelector('[data-115master-actress]')).toBeNull()
+  })
+
+  it('包含番号或作品长标题的文件夹即使含有演员名也不加载头像', async () => {
+    const workFolderTitles = [
+      'SSNI-730 俺たち部員全員むさ苦しいのに嫌な顔しないで汗だくになった女子マネージャーと2泊3日夏合宿 三上悠亜',
+      '[SSIS-663]三上悠亜 - 引退発表 126日後にAV女優をやめる (2023-04-07) 破壊版',
+      'baidu12123@第一会所@SNIS-786 専属NO.1 STYLE 三上悠亜エスワンデビュー 電撃移籍4時間×4本番スペシャル',
+      '穿着衣服也挡不住巨乳的三上悠亚总是在无意识间就挑逗了男性的欲火',
+    ]
+
+    for (const title of workFolderTitles) {
+      expect(extractActressCandidates(title)).toEqual([])
+
+      const itemNode = document.createElement('li')
+      const thumbNode = document.createElement('div')
+      thumbNode.className = 'file-thumb'
+      itemNode.append(thumbNode)
+
+      const itemInfo: ItemInfo = {
+        avNumber: null,
+        attributes: createFakeAttributes({
+          title,
+          file_type: FileType.folder,
+        }),
+        fileListType: FileListType.list,
+        duration: 0,
+        listScrollBoxNode: document.createElement('div'),
+        surface: 'legacy',
+      }
+
+      const mod = new FileItemModActressInfo(itemNode, itemInfo)
+      await mod.onLoad()
+
+      expect(actressFaceDB.findActress).not.toHaveBeenCalled()
+      expect(itemNode.querySelector('[data-115master-actress]')).toBeNull()
+    }
+  })
+
+  it('带编号前缀、修饰词、别名或中英文混排的演员文件夹仍保持宽容匹配', async () => {
+    expect(extractActressCandidates('01.三上悠亜')).toContain('三上悠亜')
+    expect(extractActressCandidates('01.JULIA')).toContain('JULIA')
+    expect(extractActressCandidates('【精品】三上悠亚 合集')).toContain('三上悠亚')
+    expect(extractActressCandidates('三上悠亜 / 鬼头桃菜')).toEqual(
+      expect.arrayContaining(['三上悠亜', '鬼头桃菜']),
+    )
+    expect(extractActressCandidates('河北彩花（河北彩伽）')).toEqual(
+      expect.arrayContaining(['河北彩花', '河北彩伽']),
+    )
+    expect(extractActressCandidates('三上悠亚 Yua Mikami')).toContain('三上悠亚')
+    expect(extractActressCandidates('三上悠亚_无码')).toContain('三上悠亚')
   })
 })

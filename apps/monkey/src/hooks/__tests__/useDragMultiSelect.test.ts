@@ -28,6 +28,7 @@ interface SetupOptions {
   initialKeys?: string[]
   initialSelected?: string[]
   distance?: number
+  requireMetaOrCtrl?: boolean
   onDragStart?: (info: { additive: boolean }) => void
   onDragEnd?: (info: { additive: boolean, totalSelected: number }) => void
 }
@@ -53,6 +54,7 @@ function setupGrid(opts: SetupOptions = {}) {
           selected.value = new Set(next)
         },
         distance: opts.distance,
+        requireMetaOrCtrl: opts.requireMetaOrCtrl,
         onDragStart: opts.onDragStart,
         onDragEnd: opts.onDragEnd,
       })
@@ -238,5 +240,31 @@ describe('useDragMultiSelect', () => {
     const target = new Set(['old', 'keep'])
     syncReactiveSet(target, new Set(['keep', 'added']))
     expect([...target]).toEqual(['keep', 'added'])
+  })
+
+  it('requires Cmd/Ctrl to start drag selection when requireMetaOrCtrl is true', async () => {
+    const view = setupGrid({ requireMetaOrCtrl: true })
+    await nextTick()
+    view.layoutDefaultRects()
+
+    // 普通拖拽不触发框选，允许正常选中文字
+    view.cards()[0]!.dispatchEvent(mouse('mousedown', { clientX: 20, clientY: 20 }))
+    document.dispatchEvent(mouse('mousemove', { clientX: 250, clientY: 60 }))
+    expect(view.bind.dragging.value).toBe(false)
+    expect(view.selected.value.size).toBe(0)
+    document.dispatchEvent(mouse('mouseup', { clientX: 250, clientY: 60 }))
+
+    // 按住 Cmd (metaKey) 或 Ctrl (ctrlKey) 拖拽可开启连选
+    view.cards()[0]!.dispatchEvent(mouse('mousedown', { clientX: 20, clientY: 20, metaKey: true }))
+    document.dispatchEvent(mouse('mousemove', { clientX: 250, clientY: 60, metaKey: true }))
+    expect(view.bind.dragging.value).toBe(true)
+    expect([...view.selected.value]).toEqual(['a', 'b', 'c'])
+    document.dispatchEvent(mouse('mouseup', { clientX: 250, clientY: 60, metaKey: true }))
+
+    view.cards()[3]!.dispatchEvent(mouse('mousedown', { clientX: 315, clientY: 20, ctrlKey: true }))
+    document.dispatchEvent(mouse('mousemove', { clientX: 360, clientY: 60, ctrlKey: true }))
+    expect(view.bind.dragging.value).toBe(true)
+    expect([...view.selected.value]).toEqual(['a', 'b', 'c', 'd'])
+    document.dispatchEvent(mouse('mouseup', { clientX: 360, clientY: 60, ctrlKey: true }))
   })
 })

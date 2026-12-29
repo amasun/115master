@@ -17,6 +17,7 @@ export enum JAV_SOURCE {
   JAVBUS = 'JavBus',
   JAVDB = 'JavDB',
   JAVLIBRARY = 'JavLibrary',
+  JAVMENU = 'JavMenu',
   MGSTAGE = 'MGStage',
   MISSAV = 'MissAV',
   R18DEV = 'R18.dev',

@@ -139,6 +139,7 @@ export default defineConfig({
           'www.avbase.net',
           'avbase.net',
           '123av.com',
+          'javmenu.com',
           'icdn.123av.me',
           '*.123av.me',
           'r18.dev',

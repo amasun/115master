@@ -77,6 +77,13 @@
           </span>
           <span class="text-[#71717A]">·</span>
           <span>点击演员查看名下作品</span>
+          <span
+            v-if="isCustomReorderActive"
+            class="inline-flex items-center gap-1 rounded-full border border-[#B6F508]/30 bg-[#B6F508]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#B6F508]"
+          >
+            <Icon :name="I.LIST" class="text-[11px]" />
+            <span>可拖拽演员卡片调整自定义顺序</span>
+          </span>
           <template v-if="collabTokenCount >= 2">
             <span class="text-[#71717A]">·</span>
             <button
@@ -128,11 +135,11 @@
 
         <div class="inline-flex items-center gap-1 rounded-full border border-white/[0.06] bg-[#18181B] p-1">
           <button
-            v-for="option in sortOptions"
+            v-for="option in visibleSortOptions"
             :key="option.value"
             type="button"
             class="rounded-full px-3 py-1 text-xs transition-colors"
-            :class="sortBy === option.value
+            :class="effectiveSortBy === option.value
               ? 'bg-[#B6F508] font-semibold text-[#09090B]'
               : 'text-[#A1A1AA] hover:text-[#F4F4F5]'"
             @click="sortBy = option.value"
@@ -195,17 +202,28 @@
           :key="actor.key"
           role="button"
           tabindex="0"
+          :draggable="isCustomReorderActive"
           :data-drag-select-key="actor.key"
-          class="group bg-base-200/45 hover:bg-base-200/75 flex h-full cursor-pointer flex-col overflow-hidden rounded-xl border text-left transition-[border-color,background-color] duration-200"
+          class="group bg-base-200/45 hover:bg-base-200/75 flex h-full flex-col overflow-hidden rounded-xl border text-left transition-[border-color,background-color,opacity,transform] duration-200"
           style="content-visibility: auto; contain-intrinsic-size: auto 250px;"
-          :class="mergeSelectionMode && selectedActorKeys.has(actor.key)
-            ? 'border-[#B6F508] ring-2 ring-[#B6F508]'
-            : 'border-base-content/8 hover:border-primary/45'"
+          :class="[
+            isCustomReorderActive ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+            mergeSelectionMode && selectedActorKeys.has(actor.key)
+              ? 'border-[#B6F508] ring-2 ring-[#B6F508]'
+              : dragOverActorKey === actor.key && draggingActorKey !== actor.key
+                ? 'border-[#B6F508] ring-2 ring-[#B6F508]/70'
+                : 'border-base-content/8 hover:border-primary/45',
+            draggingActorKey === actor.key ? 'scale-[0.98] opacity-45' : '',
+          ]"
           @click="handleActorCardClick(actor, $event)"
           @keydown.enter.prevent="handleActorCardKeydown(actor)"
           @keydown.space.prevent="handleActorCardKeydown(actor)"
           @contextmenu.prevent="openActorMenu($event, actor)"
-          @dragstart.prevent
+          @dragstart="handleActorDragStart(actor, $event)"
+          @dragover="handleActorDragOver(actor, $event)"
+          @dragleave="handleActorDragLeave(actor)"
+          @drop="handleActorDrop(actor, $event)"
+          @dragend="handleActorDragEnd"
         >
           <div class="bg-base-300/60 relative aspect-[3/4] w-full shrink-0 overflow-hidden">
             <img
@@ -448,10 +466,10 @@ defineOptions({ name: 'LibraryActors' })
 
 const pageTitle = useTitle('演员 · 影视库 · 115Master Fusion')
 
-type ActorSortBy = 'count' | 'recent' | 'name'
+type ActorSortBy = 'count' | 'recent' | 'name' | 'custom'
 type ActorTab = 'female' | 'male' | 'favorite' | 'hidden'
 
-const sortOptions: Array<{ value: ActorSortBy, label: string }> = [
+const baseSortOptions: Array<{ value: ActorSortBy, label: string }> = [
   { value: 'count', label: '按作品数' },
   { value: 'recent', label: '按最近入库' },
   { value: 'name', label: '按姓名' },
@@ -490,6 +508,68 @@ const mergeSelectionMode = shallowRef(false)
 const selectedActorKeys = reactive(new Set<string>())
 const mergeDialogOpen = shallowRef(false)
 const mergeDialogInitialActors = shallowRef<ActorFacetStat[]>([])
+const draggingActorKey = shallowRef<string | null>(null)
+const dragOverActorKey = shallowRef<string | null>(null)
+
+const visibleSortOptions = computed(() =>
+  activeTab.value === 'favorite'
+    ? [...baseSortOptions, { value: 'custom' as const, label: '自定义排序' }]
+    : baseSortOptions,
+)
+
+const effectiveSortBy = computed<ActorSortBy>(() =>
+  sortBy.value === 'custom' && activeTab.value !== 'favorite' ? 'count' : sortBy.value,
+)
+
+const isCustomReorderActive = computed(() =>
+  activeTab.value === 'favorite' && effectiveSortBy.value === 'custom' && !mergeSelectionMode.value,
+)
+
+const favoriteOrderMap = computed(() =>
+  new Map(store.favoriteActorKeys.map((key, index) => [key, index])),
+)
+
+function handleActorDragStart(actor: ActorFacetStat, event: DragEvent) {
+  if (!isCustomReorderActive.value) {
+    event.preventDefault()
+    return
+  }
+  draggingActorKey.value = actor.key
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', actor.key)
+  }
+}
+
+function handleActorDragOver(actor: ActorFacetStat, event: DragEvent) {
+  if (!isCustomReorderActive.value || !draggingActorKey.value)
+    return
+  event.preventDefault()
+  if (event.dataTransfer)
+    event.dataTransfer.dropEffect = 'move'
+  dragOverActorKey.value = actor.key
+}
+
+function handleActorDragLeave(actor: ActorFacetStat) {
+  if (dragOverActorKey.value === actor.key)
+    dragOverActorKey.value = null
+}
+
+function handleActorDrop(actor: ActorFacetStat, event: DragEvent) {
+  if (!isCustomReorderActive.value)
+    return
+  event.preventDefault()
+  const fromKey = draggingActorKey.value || event.dataTransfer?.getData('text/plain') || ''
+  if (fromKey && fromKey !== actor.key)
+    store.reorderFavoriteActors(fromKey, actor.key)
+  draggingActorKey.value = null
+  dragOverActorKey.value = null
+}
+
+function handleActorDragEnd() {
+  draggingActorKey.value = null
+  dragOverActorKey.value = null
+}
 
 let enteredMergeViaDrag = false
 let actorDragSelect!: ReturnType<typeof useDragMultiSelect>
@@ -818,9 +898,15 @@ const sortedActors = computed(() => {
     return true
   })
 
-  if (sortBy.value === 'recent')
+  if (effectiveSortBy.value === 'custom') {
+    return list.sort((a, b) =>
+      (favoriteOrderMap.value.get(a.key) ?? Number.MAX_SAFE_INTEGER)
+      - (favoriteOrderMap.value.get(b.key) ?? Number.MAX_SAFE_INTEGER),
+    )
+  }
+  if (effectiveSortBy.value === 'recent')
     return list.sort((a, b) => b.latestMtime - a.latestMtime || b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
-  if (sortBy.value === 'name')
+  if (effectiveSortBy.value === 'name')
     return list.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
   return list.sort((a, b) => b.count - a.count || b.latestMtime - a.latestMtime || a.name.localeCompare(b.name, 'zh-CN'))
 })
@@ -870,6 +956,7 @@ actorDragSelect = useDragMultiSelect({
   orderedKeys: () => pagedActors.value.map(actor => actor.key),
   getSelectedKeys: () => selectedActorKeys,
   setSelectedKeys: next => syncReactiveSet(selectedActorKeys, next),
+  enabled: () => !isCustomReorderActive.value,
   onDragStart: () => {
     enteredMergeViaDrag = !mergeSelectionMode.value
     if (!mergeSelectionMode.value)

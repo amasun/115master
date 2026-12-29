@@ -25,6 +25,8 @@ export interface UseDragMultiSelectOptions {
   setSelectedKeys: (next: ReadonlySet<string>) => void
   /** 是否启用拖拽框选 */
   enabled?: () => boolean
+  /** 是否必须按住 Cmd/Ctrl 键才允许启动拖拽框选（未按修饰键时放行普通文本选中） */
+  requireMetaOrCtrl?: boolean
   /** 触发拖拽框选的最小鼠标位移（px，默认 8） */
   distance?: number
   /** 开始进入拖拽框选时回调 */
@@ -306,6 +308,8 @@ export function useDragMultiSelect(options: UseDragMultiSelectOptions): UseDragM
   function onMouseDown(event: MouseEvent) {
     clearSwallow()
     if (event.button !== 0 || !isEnabled() || isIgnoredTarget(event.target))
+      return
+    if (options.requireMetaOrCtrl && !(event.metaKey || event.ctrlKey))
       return
     pressed = true
     additive = event.shiftKey || event.metaKey || event.ctrlKey

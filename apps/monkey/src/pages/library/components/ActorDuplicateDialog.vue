@@ -57,6 +57,7 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] text-[#71717A]">Cmd/Ctrl + 拖拽连选</span>
           <Button
             size="xs"
             variant="soft"
@@ -174,15 +175,15 @@
                   ? 'border-[#B6F508]/25 bg-[#B6F508]/[0.04]'
                   : 'border-white/[0.06] bg-[#121215]/70'"
             >
-              <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+              <div class="flex min-w-0 flex-1 items-center gap-2.5">
                 <input
                   type="checkbox"
-                  class="checkbox checkbox-xs shrink-0"
+                  class="checkbox checkbox-xs shrink-0 cursor-pointer"
                   :disabled="deleting"
                   :checked="selectedFids.has(candidate.fid)"
                   @click="handleCandidateCheckboxClick(candidate.fid, $event)"
                 >
-                <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div class="flex min-w-0 flex-1 flex-col gap-0.5 select-text">
                   <div class="flex min-w-0 items-center gap-2">
                     <span class="truncate text-[13px] font-medium text-[#F4F4F5]" :title="videoByFidMap.get(candidate.fid)?.name ?? candidate.name">
                       {{ videoByFidMap.get(candidate.fid)?.name ?? candidate.name }}
@@ -221,7 +222,7 @@
                     </template>
                   </div>
                 </div>
-              </label>
+              </div>
 
               <div class="flex shrink-0 items-center gap-1">
                 <div class="pointer-events-none flex items-center gap-1 opacity-0 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
@@ -558,6 +559,7 @@ function dupKindLabel(kind: DuplicateKind): string {
 const actorDupDragSelect = useDragMultiSelect({
   container: () => actorDupListRef.value,
   enabled: () => props.open && !deleting.value,
+  requireMetaOrCtrl: true,
   orderedKeys: () => visibleGroups.value.flatMap(group => group.files.map(file => file.fid)),
   getSelectedKeys: () => selectedFids.value,
   setSelectedKeys: (next) => {

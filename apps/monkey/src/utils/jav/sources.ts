@@ -9,6 +9,7 @@ import { Jav321 } from './jav321'
 import { JavBus } from './javBus'
 import { JavDB } from './javDB'
 import { JavLibrary } from './javLibrary'
+import { JavMenu } from './javMenu'
 import { isMgStageAvNumber, MGStage } from './mgStage'
 import { MissAV } from './missAV'
 import { R18Dev } from './r18Dev'
@@ -47,6 +48,7 @@ export function createJavInfoSources(
     new Jav321(),
     new AvBase(),
     new AVEntertainments(),
+    new JavMenu(),
   ]
 
   if (isFd2PpvAvNumber(avNumber)) {
@@ -54,6 +56,19 @@ export function createJavInfoSources(
       new Fd2Ppv(),
       new Fc2Official(),
       new Av123(),
+      new JavDB(),
+      new MissAV(),
+      new Jav321(),
+      new AvBase(),
+    ], options?.skipCoolingDownSources)
+  }
+
+  if (/^XXX-AV-\d+/i.test(avNumber.trim())) {
+    return finalizeSources([
+      new JavMenu(),
+      new Av123(),
+      new AVEntertainments(),
+      new JavBus(),
       new JavDB(),
       new MissAV(),
       new Jav321(),

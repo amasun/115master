@@ -186,18 +186,25 @@ export function extractActorNameVariants(raw: string): string[] {
 }
 
 /**
- * 清洗演员名称：去除站点拼接的角标/分类后缀以及括号别名（如 `(饭冈佳奈子)`、`[有码]`、`♀`、`(12)`）
+ * 清洗演员名称：去除站点拼接的角标/分类后缀以及括号别名（如 `(饭冈佳奈子)`、`[有码]`、`♀`、`(12)`），不做内置别名主名强转
  */
-export function cleanActorName(raw: string): string {
+export function cleanActorNameRaw(raw: string): string {
   const stripped = stripActorBadgeSuffixes(raw)
   if (!stripped)
     return ''
   const { outer } = splitBalancedParentheses(stripped)
   const primary = stripActorBadgeSuffixes(outer)
   if (primary)
-    return resolveCanonicalActorName(primary)
-  const fallback = extractActorNameVariants(stripped)[0] ?? ''
-  return fallback ? resolveCanonicalActorName(fallback) : ''
+    return primary
+  return extractActorNameVariants(stripped)[0] ?? ''
+}
+
+/**
+ * 清洗演员名称并映射为内置规范主名
+ */
+export function cleanActorName(raw: string): string {
+  const cleaned = cleanActorNameRaw(raw)
+  return cleaned ? resolveCanonicalActorName(cleaned) : ''
 }
 
 const dedupeMediaActorsCache = new WeakMap<readonly unknown[], unknown[]>()

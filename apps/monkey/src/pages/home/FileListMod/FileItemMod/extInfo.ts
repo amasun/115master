@@ -37,38 +37,45 @@ export class FileItemModExtInfo extends FileItemModBase {
       return
     }
 
+    // 如果没有提取到番号，则不加载扩展信息
+    if (!avNumber) {
+      return
+    }
+
     /*
      * ================================================================================
      * 步骤1：核对番号详情文件类型
      * ================================================================================
-     * 目标：视频文件保持原有规则，ISO 只在文件名主体就是番号时加载详情。
+     * 目标：命中番号的文件夹与视频文件加载详情，ISO 只在文件名主体就是番号时加载详情。
      * 数据源：115 文件类型、文件名和已提取番号。
      * 操作：
-     * 1) 识别常见视频扩展名
-     * 2) 规范化 ISO 文件名主体并与番号比较
+     * 1) 文件夹命中番号时直接允许加载
+     * 2) 识别常见视频扩展名
+     * 3) 规范化 ISO 文件名主体并与番号比较
      */
-    logger.info('开始核对番号详情文件类型', avNumber ?? '', this.itemInfo.attributes.title)
+    logger.info('开始核对番号详情文件类型', avNumber, this.itemInfo.attributes.title)
 
-    /** 1.1 视频扩展名继续配合 115 iv 标记判定 */
+    const isFolder = this.itemInfo.attributes.file_type === FileType.folder
     const title = this.itemInfo.attributes.title
     const video = /\.(?:3gp|avi|flv|m2ts|m4v|mkv|mov|mp4|mpeg|mpg|rm|rmvb|ts|vob|webm|wmv)$/i.test(title)
 
-    /** 1.2 ISO 只允许规范化后与已提取番号完全一致的文件名主体 */
+    /** ISO 只允许规范化后与已提取番号完全一致的文件名主体 */
     const iso = /\.iso$/i.test(title)
       && normalizeAvNumber(title.replace(/\.iso$/i, '')) === normalizeAvNumber(avNumber)
-    if (
+
+    if (isFolder) {
+      logger.info('番号详情文件类型核对完成，允许加载', avNumber, 'folder')
+    }
+    else if (
       this.itemInfo.attributes.iv !== IvType.Yes
       || this.itemInfo.attributes.file_type !== FileType.file
       || (!video && !iso)
     ) {
-      logger.info('番号详情文件类型核对完成，跳过', avNumber ?? '', title)
+      logger.info('番号详情文件类型核对完成，跳过', avNumber, title)
       return
     }
-    logger.info('番号详情文件类型核对完成，允许加载', avNumber ?? '', iso ? 'iso' : 'video')
-
-    // 如果视频没有番号，则不加载扩展信息
-    if (!avNumber) {
-      return
+    else {
+      logger.info('番号详情文件类型核对完成，允许加载', avNumber, iso ? 'iso' : 'video')
     }
 
     this.itemNode.classList.add('with-ext-info')

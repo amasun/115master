@@ -71,6 +71,10 @@ const AV_NUMBER_PATTERNS: AvNumberPattern[] = [
     format: match => `HEYZO-${match[1]}`,
   },
   {
+    pattern: /(?<![a-z0-9])xxx[\s._-]*av[\s._-]*(\d{4,6})(?![a-z0-9])/i,
+    format: match => `XXX-AV-${match[1]}`,
+  },
+  {
     pattern: /(?<![a-z0-9])(mdx|mky|md)(?:[\s_-]*(ns))?[\s_-]*(\d{3,4})(?![a-z0-9])/i,
     format: (match) => {
       const prefix = match[1]!.toUpperCase()

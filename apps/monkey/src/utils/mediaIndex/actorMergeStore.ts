@@ -1,4 +1,4 @@
-import { cleanActorName, normalizeActressName } from '@/utils/actressNameMatcher'
+import { cleanActorNameRaw, normalizeActressName } from '@/utils/actressNameMatcher'
 
 export const ACTOR_MERGE_GROUPS_STORAGE_KEY = '115Master_library_actor_merges_v1'
 
@@ -14,7 +14,7 @@ export interface CustomActorMergeGroup {
 
 /** 计算演员合并归一化 key */
 export function normalizeActorMergeKey(name: string): string {
-  const cleaned = cleanActorName(name)
+  const cleaned = cleanActorNameRaw(name)
   return normalizeActressName(cleaned) || cleaned.toLowerCase()
 }
 
@@ -22,7 +22,7 @@ function dedupeAliases(canonicalKey: string, rawAliases: readonly string[]): str
   const seenKeys = new Set<string>([canonicalKey])
   const result: string[] = []
   for (const item of rawAliases) {
-    const cleaned = cleanActorName(item)
+    const cleaned = cleanActorNameRaw(item)
     const key = normalizeActorMergeKey(cleaned)
     if (!cleaned || !key || seenKeys.has(key))
       continue
@@ -44,7 +44,7 @@ export function sanitizeActorMergeGroups(
   const result: CustomActorMergeGroup[] = []
 
   for (const group of ordered) {
-    const canonical = cleanActorName(group?.canonical ?? '')
+    const canonical = cleanActorNameRaw(group?.canonical ?? '')
     const canonicalKey = normalizeActorMergeKey(canonical)
     if (!canonical || !canonicalKey || claimedKeys.has(canonicalKey))
       continue
@@ -54,7 +54,7 @@ export function sanitizeActorMergeGroups(
     const groupKeys = new Set<string>([canonicalKey])
 
     for (const rawAlias of rawAliases) {
-      const cleaned = cleanActorName(rawAlias)
+      const cleaned = cleanActorNameRaw(rawAlias)
       const aliasKey = normalizeActorMergeKey(cleaned)
       if (!cleaned || !aliasKey || groupKeys.has(aliasKey) || claimedKeys.has(aliasKey))
         continue
@@ -88,7 +88,7 @@ export function mergeActorGroups(
   aliasNames: readonly string[],
   now = Date.now(),
 ): CustomActorMergeGroup[] {
-  const canonical = cleanActorName(canonicalName)
+  const canonical = cleanActorNameRaw(canonicalName)
   const canonicalKey = normalizeActorMergeKey(canonical)
   if (!canonical || !canonicalKey)
     return sanitizeActorMergeGroups(existing)

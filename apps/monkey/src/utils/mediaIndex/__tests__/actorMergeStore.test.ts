@@ -136,4 +136,27 @@ describe('actorMergeStore & buildLibraryIndex custom merges', () => {
     expect(stat?.count).toBe(2)
     expect(stat?.aliases).toEqual(expect.arrayContaining(['森泽佳奈', '森沢かな', '自定义别名X']))
   })
+
+  it('allows promoting a built-in alias (森沢かな) as the primary display name over 森泽佳奈', () => {
+    const entries = [
+      makeEntry('jav:SSIS333', '作品甲', ['森泽佳奈']),
+      makeEntry('jav:SSIS444', '作品乙', ['森沢かな']),
+    ]
+
+    const merges = mergeActorGroups(
+      [],
+      '森沢かな',
+      ['森泽佳奈', '森澤佳奈', '森泽加奈', '饭冈佳奈子', '飯岡かなこ'],
+      700,
+    )
+    expect(merges).toHaveLength(1)
+    expect(merges[0].canonical).toBe('森沢かな')
+
+    const index = buildLibraryIndex(entries, [], merges)
+    const stat = index.actorStats.find(item => item.name === '森沢かな')
+    expect(stat).toBeDefined()
+    expect(stat?.count).toBe(2)
+    expect(stat?.aliases).toContain('森泽佳奈')
+    expect(index.actorStats.find(item => item.name === '森泽佳奈')).toBeUndefined()
+  })
 })

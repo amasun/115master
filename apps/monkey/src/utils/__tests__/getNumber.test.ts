@@ -257,4 +257,10 @@ describe('getNumber', () => {
     expect(getAvNumber('【lada0.8.2】SSIS-001.mp4')).toBe('SSIS-001')
     expect(getAvNumber('MIDD-246_lada082.mp4')).toBe('MIDD-246')
   })
+
+  it('正确提取 XXX-AV 系列番号（含空格/连字符/紧凑写法）', () => {
+    expect(getAvNumber('xxx-av 20846.mp4')).toBe('XXX-AV-20846')
+    expect(getAvNumber('xxx-av-20846.mp4')).toBe('XXX-AV-20846')
+    expect(getAvNumber('XXXAV-20846.mkv')).toBe('XXX-AV-20846')
+  })
 })

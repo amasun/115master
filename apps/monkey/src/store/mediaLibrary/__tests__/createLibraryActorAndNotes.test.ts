@@ -68,6 +68,7 @@ function createHarness() {
   const actorAvatars = shallowRef<Record<string, string>>({})
   const customAvatarUrls = shallowRef<Record<string, string>>({})
   const checkedAvatarActors = new Set<string>()
+  const favoriteActorKeys = ref<string[]>([])
 
   const api = createLibraryActorAndNotes({
     libraryIndex,
@@ -75,8 +76,8 @@ function createHarness() {
     customActorMerges: ref([]),
     hiddenActorKeys: ref([]),
     hiddenActorKeySet: computed(() => new Set<string>()),
-    favoriteActorKeys: ref([]),
-    favoriteActorKeySet: computed(() => new Set<string>()),
+    favoriteActorKeys,
+    favoriteActorKeySet: computed(() => new Set(favoriteActorKeys.value)),
     actorNotes: ref({}),
     mediaNotes: ref({}),
     actorAvatars,
@@ -95,6 +96,7 @@ function createHarness() {
     actorAvatars,
     customAvatarUrls,
     checkedAvatarActors,
+    favoriteActorKeys,
   }
 }
 
@@ -183,5 +185,17 @@ describe('createLibraryActorAndNotes', () => {
 
     expect(actorAvatars.value['河北彩花']).toBe('https://img.example/河北彩花.jpg')
     expect(actorAvatars.value['桃乃木香奈']).toBe('https://img.example/桃乃木香奈.jpg')
+  })
+
+  it('reorderFavoriteActors 按拖拽目标重排收藏演员顺序并忽略无效输入', () => {
+    const { api, favoriteActorKeys } = createHarness()
+    favoriteActorKeys.value = ['actor-a', 'actor-b', 'actor-c']
+
+    expect(api.reorderFavoriteActors('actor-c', 'actor-a')).toBe(true)
+    expect(favoriteActorKeys.value).toEqual(['actor-c', 'actor-a', 'actor-b'])
+
+    expect(api.reorderFavoriteActors('actor-a', 'actor-a')).toBe(false)
+    expect(api.reorderFavoriteActors('missing', 'actor-a')).toBe(false)
+    expect(favoriteActorKeys.value).toEqual(['actor-c', 'actor-a', 'actor-b'])
   })
 })

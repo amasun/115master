@@ -12,7 +12,7 @@ import type {
 } from './types'
 import type { ActorWorksCacheEntry } from '@/utils/superSearch'
 import { CANONICAL_ACTOR_ALIAS_GROUPS } from '@/utils/actorAliases'
-import { cleanActorName, extractActorNameVariants, normalizeActressName } from '@/utils/actressNameMatcher'
+import { cleanActorName, cleanActorNameRaw, extractActorNameVariants, normalizeActressName } from '@/utils/actressNameMatcher'
 import { normalizeAvNumber } from '@/utils/jav/avNumber'
 import { isAdLibraryEntry } from './adVideoDetect'
 import { AUTO_TAG_DEFINITIONS, detectEntryAutoTags } from './autoTags'
@@ -214,14 +214,14 @@ export function buildLibraryIndex(
   })
 
   for (const group of customActorMerges) {
-    const cleanedCanonical = cachedCleanActorName(group.canonical)
+    const cleanedCanonical = cleanActorNameRaw(group.canonical)
     const canonicalKey = normalizeNameKey(cleanedCanonical)
     if (!cleanedCanonical || !canonicalKey)
       continue
 
     const groupNames = [
       cleanedCanonical,
-      ...group.aliases.map(alias => cachedCleanActorName(alias)),
+      ...group.aliases.map(alias => cleanActorNameRaw(alias)),
     ].filter(Boolean)
 
     const absorbedKeys = new Set<string>()
@@ -382,7 +382,7 @@ export function buildLibraryIndex(
     })
   })
 
-  // 未刮削普通视频兜底：若文件所在目录路径段或文件名命中已知演员（或其别名），自动建立归属索引
+  /** 未刮削普通视频兜底：若文件所在目录路径段或文件名命中已知演员（或其别名），自动建立归属索引 */
   const CJK_OR_KANA_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
   const exactActorMap = new Map<string, string>(aliasToCanonical)
   const substringMatchers: Array<{ norm: string, key: string }> = []
