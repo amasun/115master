@@ -39,7 +39,7 @@
               <Icon
                 v-if="isActorFavorite(actor.name)"
                 :name="I.HEART_FILL"
-                class="text-error text-xs"
+                class="text-xs text-rose-500"
                 title="已收藏演员"
               />
             </span>

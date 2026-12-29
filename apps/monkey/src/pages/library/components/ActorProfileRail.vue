@@ -178,8 +178,8 @@
             type="button"
             class="btn btn-xs gap-1.5 rounded-xl font-medium"
             :class="isFavorite
-              ? 'btn-error btn-soft'
-              : 'btn-ghost bg-base-100/50 border-base-content/8 text-base-content/75 hover:text-error border'"
+              ? 'border border-rose-500/30 bg-rose-500/15 text-rose-500 hover:bg-rose-500/25'
+              : 'btn-ghost bg-base-100/50 border-base-content/8 text-base-content/75 border hover:text-rose-500'"
             @click="handleToggleFavorite"
           >
             <Icon :name="isFavorite ? I.HEART_FILL : I.HEART" class="text-xs" />

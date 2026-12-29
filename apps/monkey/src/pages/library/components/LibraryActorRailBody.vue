@@ -116,13 +116,14 @@
               :title="store.isActorFavorite(actor.key) ? '取消收藏' : '收藏演员'"
               class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-all"
               :class="store.isActorFavorite(actor.key)
-                ? 'text-rose-400 hover:bg-white/[0.08]'
-                : 'text-[#71717A] opacity-0 group-hover/actor-row:opacity-100 focus-visible:opacity-100 hover:bg-white/[0.08] hover:text-rose-400 max-sm:opacity-70'"
+                ? 'text-rose-500 hover:bg-white/[0.08]'
+                : 'text-rose-400/80 opacity-0 group-hover/actor-row:opacity-100 hover:bg-white/[0.08] hover:text-rose-500 focus-visible:opacity-100 max-sm:opacity-70'"
               @click="handleToggleFavorite(actor)"
             >
               <Icon
                 :name="store.isActorFavorite(actor.key) ? I.HEART_FILL : I.HEART"
-                class="text-xs"
+                size="custom"
+                class="size-3.5"
               />
             </button>
             <span
