@@ -260,6 +260,7 @@ import {
 import { clsx } from '@/utils/clsx'
 import { createFanzaPreviewLoader, createGMImageFallbackLoader } from '@/utils/imageLoader'
 import { appLogger } from '@/utils/logger'
+import { ACTOR_AVATAR_COMPRESS_OPTIONS } from '@/utils/mediaIndex'
 import { normalizeActorName } from '../../data/actorFaces'
 import CopyButton from './components/CopyButton.vue'
 import 'photoswipe/style.css'
@@ -383,7 +384,7 @@ function getActorLoader(actor: MediaActor) {
   const candidates = getActorImageCandidates(actor)
   return candidates.length
     ? createGMImageFallbackLoader(candidates, {
-        transform: { maxHeight: 256, maxWidth: 256 },
+        transform: ACTOR_AVATAR_COMPRESS_OPTIONS,
       })
     : undefined
 }

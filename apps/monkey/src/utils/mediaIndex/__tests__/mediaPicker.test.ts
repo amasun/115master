@@ -110,7 +110,7 @@ describe('mediaPicker', () => {
     expect(validateUploadImageFile({ type: 'image/jpeg', size: 2048 })).toBeNull()
   })
 
-  it('压缩自定义封面为 480px 与 1440px 双档 WebP，头像为 480px WebP', async () => {
+  it('压缩自定义封面为 480px 与 1440px 双档 WebP，头像为 400px WebP', async () => {
     const thumb = new Blob(['thumb'], { type: 'image/webp' })
     const full = new Blob(['full'], { type: 'image/webp' })
     const avatar = new Blob(['avatar'], { type: 'image/webp' })
@@ -138,9 +138,9 @@ describe('mediaPicker', () => {
     const avatarResult = await compressCustomAvatar(src)
     expect(avatarResult).toBe(avatar)
     expect(compressMock).toHaveBeenNthCalledWith(3, src, {
-      maxWidth: 200,
-      maxHeight: 200,
-      quality: 0.8,
+      maxWidth: 400,
+      maxHeight: 400,
+      quality: 0.88,
       type: 'image/webp',
     })
   })

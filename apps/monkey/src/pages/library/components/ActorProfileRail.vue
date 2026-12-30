@@ -406,15 +406,26 @@
         </div>
 
         <!-- 原站主页外链 -->
-        <a
-          v-if="profile?.profileUrl"
-          :href="profile.profileUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="btn btn-ghost btn-xs border-base-content/8 text-base-content/70 hover:text-base-content w-full rounded-full border font-normal"
-        >
-          {{ profileSourceLabel }}
-        </a>
+        <div v-if="profile?.profileUrl || javTxtSearchUrl" class="flex flex-col gap-1.5">
+          <a
+            v-if="profile?.profileUrl"
+            :href="profile.profileUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-ghost btn-xs border-base-content/8 text-base-content/70 hover:text-base-content w-full rounded-full border font-normal"
+          >
+            {{ profileSourceLabel }}
+          </a>
+          <a
+            v-if="javTxtSearchUrl"
+            :href="javTxtSearchUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-ghost btn-xs border-base-content/8 text-base-content/70 hover:text-base-content w-full rounded-full border font-normal"
+          >
+            去 JavTxt 查看档案与生涯
+          </a>
+        </div>
       </div>
     </div>
     <ActorDuplicateDialog
@@ -509,6 +520,10 @@ const actorStat = computed(() =>
 )
 
 const displayName = computed(() => actorStat.value?.name || profile.value?.name || props.actorName)
+const javTxtSearchUrl = computed(() => {
+  const query = displayName.value.trim()
+  return query ? `https://javtxt.com/search?type=actress&q=${encodeURIComponent(query)}` : ''
+})
 const actorKey = computed(() => actorStat.value?.key ?? normalizedName.value)
 const isFavorite = computed(() => store.isActorFavorite(actorKey.value))
 const isHidden = computed(() => store.isActorHidden(actorKey.value))

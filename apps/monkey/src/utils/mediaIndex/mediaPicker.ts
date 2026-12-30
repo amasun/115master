@@ -364,13 +364,13 @@ export async function compressCustomCover(blob: Blob): Promise<{ thumbBlob: Blob
 }
 
 export const ACTOR_AVATAR_COMPRESS_OPTIONS = {
-  maxWidth: 200,
-  maxHeight: 200,
-  quality: 0.8,
+  maxWidth: 400,
+  maxHeight: 400,
+  quality: 0.88,
   type: 'image/webp' as const,
 }
 
-/** 将自定义演员头像压缩为 200px WebP（与刮削缓存头像规格一致） */
+/** 将自定义演员头像压缩为 400px WebP（与刮削缓存头像规格一致） */
 export async function compressCustomAvatar(blob: Blob): Promise<Blob> {
   return imageUtil.compress(blob, ACTOR_AVATAR_COMPRESS_OPTIONS).catch(() => blob)
 }
