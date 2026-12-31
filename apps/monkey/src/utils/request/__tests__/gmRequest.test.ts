@@ -123,4 +123,59 @@ describe('gm request', () => {
     mocks.abort()
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   })
+
+  it('handles 204/205/304/0 empty responses and stringifies json response objects', async () => {
+    for (const status of [204, 205, 304]) {
+      const pending = new GMRequest().get(`https://example.com/${status}`)
+      const options = mocks.request.mock.calls[mocks.request.mock.calls.length - 1]![0]
+      options.onload({
+        readyState: 4,
+        response: '',
+        responseHeaders: '',
+        status,
+        statusText: '',
+      })
+      const response = await pending
+      expect(response.status).toBe(status)
+    }
+
+    const zeroPending = new GMRequest().get('https://example.com/0')
+    mocks.request.mock.calls[mocks.request.mock.calls.length - 1]![0].onload({
+      readyState: 4,
+      response: '',
+      responseHeaders: '',
+      status: 0,
+      statusText: '',
+    })
+    const zeroResponse = await zeroPending
+    expect(zeroResponse.status).toBe(0)
+
+    const jsonPending = new GMRequest().get('https://example.com/json', {
+      responseType: 'json',
+    })
+    mocks.request.mock.calls[mocks.request.mock.calls.length - 1]![0].onload({
+      readyState: 4,
+      response: { ok: true, count: 2 },
+      responseHeaders: 'content-type: application/json',
+      status: 200,
+      statusText: 'OK',
+    })
+    const jsonResponse = await jsonPending
+    await expect(jsonResponse.json()).resolves.toEqual({ ok: true, count: 2 })
+  })
+
+  it('clears cache using processed URL with params', async () => {
+    const cache = {
+      get: vi.fn(),
+      set: vi.fn(),
+      remove: vi.fn().mockResolvedValue(undefined),
+      clear: vi.fn(),
+    }
+    const client = new GMRequest({}, cache)
+    await client.clearCache('https://example.com/api', { params: { page: 2, q: 'test' } })
+    expect(cache.remove).toHaveBeenCalledWith(
+      'https://example.com/api?page=2&q=test',
+      expect.objectContaining({ params: { page: 2, q: 'test' } }),
+    )
+  })
 })

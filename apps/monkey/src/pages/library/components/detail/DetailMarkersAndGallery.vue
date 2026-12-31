@@ -176,6 +176,8 @@ const activeMarkers = shallowRef<Marker[]>([])
 const failedPreviews = ref(new Set<string>())
 const previewGalleryRef = ref<HTMLElement | null>(null)
 let lightbox: PhotoSwipeLightbox | null = null
+let lightboxInitSeq = 0
+let isUnmounted = false
 let timelineRequestId = 0
 let timelineController: AbortController | null = null
 
@@ -389,12 +391,15 @@ watch(
 watch(
   [previewGalleryRef, () => visiblePreviews.value.length],
   async ([container, count]) => {
+    const seq = ++lightboxInitSeq
     lightbox?.destroy()
     lightbox = null
     if (!container || count === 0)
       return
 
     await nextTick()
+    if (isUnmounted || seq !== lightboxInitSeq || !container.isConnected)
+      return
     lightbox = new PhotoSwipeLightbox({
       gallery: container,
       children: 'a',
@@ -416,6 +421,8 @@ watch(
 )
 
 onUnmounted(() => {
+  isUnmounted = true
+  lightboxInitSeq += 1
   timelineRequestId += 1
   timelineController?.abort()
   timelineController = null

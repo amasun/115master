@@ -318,8 +318,13 @@ export class FileItemModActressInfo extends FileItemModBase {
       /** 尝试从缓存获取图片 */
       const cacheKey = `actress-face-${actress.url}`
       const cachedImage = await imageCache.get(cacheKey)
+      if (loadId !== this.loadId)
+        return
 
       if (cachedImage) {
+        if (this.objectUrl) {
+          URL.revokeObjectURL(this.objectUrl)
+        }
         this.objectUrl = URL.createObjectURL(cachedImage.value)
         actressDom.src = this.objectUrl
       }

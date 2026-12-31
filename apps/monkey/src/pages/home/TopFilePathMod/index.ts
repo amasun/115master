@@ -13,6 +13,7 @@ import 'iconify-icon'
 export class TopFilePathMod extends BaseMod {
   private mutationObserver: MutationObserver | null = null
   private backButton: HTMLAnchorElement | null = null
+  private destroyed = false
 
   constructor() {
     super()
@@ -70,8 +71,11 @@ export class TopFilePathMod extends BaseMod {
    * 销毁
    */
   destroy() {
+    this.destroyed = true
     this.mutationObserver?.disconnect()
+    this.mutationObserver = null
     this.backButton?.remove()
+    this.backButton = null
   }
 
   /**
@@ -179,9 +183,13 @@ export class TopFilePathMod extends BaseMod {
    */
   private init() {
     defer(() => {
+      if (this.destroyed)
+        return
       this.setTopDocumentTitleWithPaths()
       this.controlBackButtonShow()
       this.watchPathsChange(() => {
+        if (this.destroyed)
+          return
         this.setTopDocumentTitleWithPaths()
         this.controlBackButtonShow()
       })

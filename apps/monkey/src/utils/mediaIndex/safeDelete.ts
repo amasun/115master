@@ -6,6 +6,7 @@ export interface SafeDeleteFileInput {
   fid: string
   cid: string
   name?: string
+  isFolder?: boolean
 }
 
 export interface ParentFolderDecision {
@@ -241,7 +242,8 @@ export async function safeDeleteFiles(
       const res = await api.deleteFiles(buildDeletePayload(fids, cid))
       if (res.state) {
         deletedFileIds.push(...fids)
-        affectedCids.add(cid)
+        if (group.some(item => !item.isFolder))
+          affectedCids.add(cid)
         await options.onBatchDeleted?.(fids)
         succeeded = true
       }
@@ -323,8 +325,10 @@ export async function safeDeleteFiles(
         const res = await api.deleteFiles(buildDeletePayload(fids, '0'))
         if (res.state) {
           deletedFileIds.push(...fids)
-          for (const cid of chunkCids)
-            affectedCids.add(cid)
+          for (const item of chunk) {
+            if (!item.isFolder)
+              affectedCids.add(item.cid)
+          }
           await options.onBatchDeleted?.(fids)
           markProcessedFiles(chunk)
           emitProgress('files')
@@ -408,6 +412,12 @@ export async function safeDeleteFiles(
       const grandParentCid = currentPath?.pid || (pathList.length >= 2 ? pathList[pathList.length - 2]?.cid : '')
 
       const rawItems = Array.isArray(listing.data) ? listing.data : []
+      if (typeof listing.count === 'number' && listing.count > rawItems.length) {
+        skippedFolders.push({ cid, name: folderName, deleted: false, reason: '目录项目数超过 200，跳过自动删除以防误删非空目录' })
+        checkedFolders += 1
+        emitProgress('folders', totalFolders)
+        continue
+      }
       const remainingItems = rawItems
         .filter(item => item.fc === 0 || !deletedFidSet.has(item.fid))
         .map(item => ({

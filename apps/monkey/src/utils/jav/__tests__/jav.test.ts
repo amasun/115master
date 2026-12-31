@@ -208,4 +208,16 @@ describe('jav 番号验真与缓存', () => {
     expect(result?.title).toBe('最新网络标题')
     expect(cache.set).toHaveBeenCalledWith('JavBus:SORA-636', result)
   })
+
+  it('主动取消请求时不触发变体番号回退重试', async () => {
+    const source = new TestJav()
+    const tried: string[] = []
+    source.getInfoByAvNumber = async (candidate: string) => {
+      tried.push(candidate)
+      throw new DOMException('请求已取消', 'AbortError')
+    }
+
+    await expect(source.getInfo('LAF-41')).rejects.toMatchObject({ name: 'AbortError' })
+    expect(tried).toEqual(['LAF-41'])
+  })
 })

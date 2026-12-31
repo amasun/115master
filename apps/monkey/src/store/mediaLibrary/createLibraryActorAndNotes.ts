@@ -461,7 +461,11 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     const rawList: Array<string | undefined> = []
 
     if (scope === 'cinema') {
-      rawList.push(ctx.customAvatarUrls.value[key], actor.avatarUrl)
+      rawList.push(
+        ctx.customAvatarUrls.value[key],
+        ctx.actorAvatars.value[key],
+        actor.avatarUrl,
+      )
     }
     else {
       rawList.push(
@@ -532,7 +536,15 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     if (cached) {
       proxiedAvatarUrls.delete(targetUrl)
       proxiedAvatarUrls.set(targetUrl, cached)
-      if (scope === 'jav') {
+      if (scope === 'cinema') {
+        if (key) {
+          ctx.actorAvatars.value = {
+            ...ctx.actorAvatars.value,
+            [key]: cached,
+          }
+        }
+      }
+      else {
         ctx.actorAvatars.value = {
           ...ctx.actorAvatars.value,
           [actor.name]: cached,
@@ -560,7 +572,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
           const [oldestKey, oldestUrl] = oldestEntry
           proxiedAvatarUrls.delete(oldestKey)
           proxiedAttemptedUrls.delete(oldestKey)
-          proxiedBlobToOriginal.set(oldestUrl, oldestKey)
+          proxiedBlobToOriginal.delete(oldestUrl)
           try {
             URL.revokeObjectURL(oldestUrl)
           }
@@ -570,7 +582,15 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
       }
       proxiedAvatarUrls.set(targetUrl, blobUrl)
       proxiedBlobToOriginal.set(blobUrl, targetUrl)
-      if (scope === 'jav') {
+      if (scope === 'cinema') {
+        if (key) {
+          ctx.actorAvatars.value = {
+            ...ctx.actorAvatars.value,
+            [key]: blobUrl,
+          }
+        }
+      }
+      else {
         ctx.actorAvatars.value = {
           ...ctx.actorAvatars.value,
           [actor.name]: blobUrl,
@@ -668,6 +688,16 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     bumpCustomCoverVersion(mediaKey)
   }
 
+  function revokeCustomAvatarUrlIfUnused(url: string | undefined, excludeKey: string) {
+    if (!url)
+      return
+    const stillUsed = Object.entries(ctx.customAvatarUrls.value).some(
+      ([k, v]) => k !== excludeKey && v === url,
+    )
+    if (!stillUsed)
+      URL.revokeObjectURL(url)
+  }
+
   async function applyCustomAvatar(actorKey: string, blob: Blob, sourceLabel: string) {
     const compressed = await compressCustomAvatar(blob)
     await saveCustomAvatar({
@@ -678,8 +708,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
       updatedAt: Date.now(),
     })
     const prevUrl = ctx.customAvatarUrls.value[actorKey]
-    if (prevUrl)
-      URL.revokeObjectURL(prevUrl)
+    revokeCustomAvatarUrlIfUnused(prevUrl, actorKey)
     ctx.customAvatarUrls.value = {
       ...ctx.customAvatarUrls.value,
       [actorKey]: URL.createObjectURL(compressed),
@@ -689,8 +718,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
   async function resetCustomAvatar(actorKey: string) {
     await removeCustomAvatar(actorKey)
     const prevUrl = ctx.customAvatarUrls.value[actorKey]
-    if (prevUrl)
-      URL.revokeObjectURL(prevUrl)
+    revokeCustomAvatarUrlIfUnused(prevUrl, actorKey)
     const next = { ...ctx.customAvatarUrls.value }
     delete next[actorKey]
     ctx.customAvatarUrls.value = next

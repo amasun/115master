@@ -3,7 +3,7 @@ import type AVPlayer from '@libmedia/avplayer'
 import type { AVPlayerOptions } from '@libmedia/avplayer'
 import type { AVCodecParameters, AVRational } from '@libmedia/avutil'
 import type { Data } from '@libmedia/common'
-import type { PlayerAudioTrack, PlayerCoreMethods } from './types'
+import type { PlayerAudioTrack, PlayerCoreMethods, PlayerSubtitleTrack } from './types'
 import type { PlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
 import { Events as AVPlayerEvents } from '@libmedia/avplayer'
 import { AVCodecID } from '@libmedia/avutil'
@@ -247,9 +247,15 @@ export function useAvPlayerCore(ctx: PlayerContext) {
   const videoStreamId = ref<number | null>(null)
   /** 字幕流 id */
   const subtitleStreamId = ref<number | null>(null)
+  /** 内嵌字幕开关状态 */
+  const embeddedSubtitleEnabled = ref(false)
   /** 音频流 */
   const audioStreams = computed(() => {
     return streams.value.filter(stream => stream.mediaType === 'Audio')
+  })
+  /** 内嵌字幕流 */
+  const subtitleStreams = computed(() => {
+    return streams.value.filter(stream => stream.mediaType === 'Subtitle')
   })
   /** 视频流 */
   const videoStreams = computed(() => {
@@ -263,8 +269,29 @@ export function useAvPlayerCore(ctx: PlayerContext) {
   })
   /** 是否第一次播放 */
   const isFirstPlay = ref(true)
+  /** 是否已完成首次内嵌字幕初始化（避免暂停恢复时覆盖用户手动选择） */
+  let hasInitializedSubtitle = false
+  /** 首次起播延迟 seek 定时器 */
+  let initialSeekTimer: ReturnType<typeof setTimeout> | null = null
+  const clearInitialSeekTimer = () => {
+    if (initialSeekTimer !== null) {
+      clearTimeout(initialSeekTimer)
+      initialSeekTimer = null
+    }
+  }
+  /** 转换音量至 AVPlayer 范围 (0 ~ 3) */
+  const toAvPlayerVolume = (volume: number) => (Math.max(0, volume) / 100) * 3
   /** 上次播放时间 */
   const lastTime = ref<number | null>(null)
+  /** 容器尺寸监听 */
+  const { width: containerWidth, height: containerHeight, stop: stopElementSize } = useElementSize(containerRef)
+  const resizeDebounced = useDebounceFn(() => {
+    if (playerRef.value) {
+      playerRef.value.resize(containerWidth.value, containerHeight.value)
+    }
+  }, 30)
+  const stopResizeWatch = watch([containerWidth, containerHeight], resizeDebounced)
+
   /** 检查 player */
   const checkPlayer = () => {
     if (!playerRef.value) {
@@ -308,25 +335,64 @@ export function useAvPlayerCore(ctx: PlayerContext) {
     )
   }
 
+  /** 格式化声道数后缀 */
+  const formatChannelLabel = (channels?: number): string => {
+    if (!channels || channels <= 0)
+      return ''
+    if (channels === 8)
+      return '7.1'
+    if (channels === 6)
+      return '5.1'
+    if (channels === 2)
+      return '2.0'
+    if (channels === 1)
+      return '1.0'
+    return `${channels}ch`
+  }
+
   /** 统一音频轨道列表 */
   const audioTracks = computed<PlayerAudioTrack[]>(() => {
-    return audioStreams.value.map(stream => ({
+    return audioStreams.value.map((stream, index) => {
+      const baseLabel = stream.metadata.title || stream.metadata.language || `音轨 ${index + 1}`
+      const chLabel = formatChannelLabel(stream.codecparProxy?.chLayout?.nbChannels)
+      return {
+        id: stream.id,
+        label: chLabel ? `${baseLabel} (${chLabel})` : baseLabel,
+        language: stream.metadata.language,
+        supported: isSupportStream(stream),
+      }
+    })
+  })
+
+  /** 统一内嵌字幕轨道列表 */
+  const subtitleTracks = computed<PlayerSubtitleTrack[]>(() => {
+    return subtitleStreams.value.map((stream, index) => ({
       id: stream.id,
-      label: stream.metadata.title ?? `音轨 ${stream.id}`,
+      label: stream.metadata.title || stream.metadata.language || `内嵌字幕 ${index + 1}`,
       language: stream.metadata.language,
-      supported: isSupportStream(stream),
+      supported: true,
     }))
   })
 
-  /** 获取首选音频流 */
-  const getPreferredAudioStream = (streams: Stream[]) => {
-    return streams.find((stream) => {
-      return (
-        stream.mediaType === 'Audio'
-        && stream.codecparProxy.chLayout.nbChannels <= 8
-        && stream.metadata.language === 'eng'
-      )
+  /** 挑选默认内嵌字幕（优先中文，其次第一条） */
+  const pickPreferredSubtitleStream = (list: Stream[]): Stream | undefined => {
+    const chineseStream = list.find((stream) => {
+      const lang = String(stream.metadata.language ?? '')
+      const title = String(stream.metadata.title ?? '')
+      return /^(?:zh|chi|chs|cht|cmn)/i.test(lang)
+        || /中文|简体|繁体|繁體|国语|國語|中字|双语|雙語/.test(title)
     })
+    return chineseStream ?? list[0]
+  }
+
+  /** 获取首选音频流（优先默认标记且可解码的音轨，不再强切英语） */
+  const getPreferredAudioStream = (list: Stream[]) => {
+    const candidates = list.filter(stream => stream.mediaType === 'Audio' && isSupportStream(stream))
+    return (
+      candidates.find(stream => (stream.disposition & 1) !== 0 && stream.codecparProxy.chLayout.nbChannels <= 8)
+      ?? candidates.find(stream => stream.codecparProxy.chLayout.nbChannels <= 8)
+      ?? candidates[0]
+    )
   }
 
   /** 销毁事件监听 */
@@ -345,6 +411,23 @@ export function useAvPlayerCore(ctx: PlayerContext) {
     const player = checkPlayer()
     audioStreamId.value = id
     await player.selectAudio(id)
+  }
+
+  /** 设置内嵌字幕流 */
+  const setSubtitleTrack = async (id: number | null) => {
+    const player = checkPlayer()
+    if (id === null) {
+      embeddedSubtitleEnabled.value = false
+      subtitleStreamId.value = null
+      player.setSubtitleEnable(false)
+      return
+    }
+    embeddedSubtitleEnabled.value = true
+    if (player.getSelectedSubtitleStreamId() !== id) {
+      await player.selectSubtitle(id)
+    }
+    player.setSubtitleEnable(true)
+    subtitleStreamId.value = id
   }
 
   /** 方法 */
@@ -397,6 +480,10 @@ export function useAvPlayerCore(ctx: PlayerContext) {
           state.currentTime.value = Number(pts) / 1000
           ctx.eventMitt.emit(EVENTS.TIMEUPDATE, ctx)
         })
+        player.on(AVPlayerEvents.ENDED, () => {
+          state.paused.value = true
+          ctx.eventMitt.emit(EVENTS.ENDED, ctx)
+        })
         player.on(AVPlayerEvents.ERROR, (error) => {
           state.loadError.value = error
           ctx.eventMitt.emit(EVENTS.ERROR, [ctx, error])
@@ -410,6 +497,9 @@ export function useAvPlayerCore(ctx: PlayerContext) {
     },
     load: async (url, _lastTime) => {
       lastTime.value = _lastTime ?? null
+      isFirstPlay.value = true
+      hasInitializedSubtitle = false
+      clearInitialSeekTimer()
       const player = checkPlayer()
       await player
         .load(url, {
@@ -478,15 +568,6 @@ export function useAvPlayerCore(ctx: PlayerContext) {
         })
       // 获取视频时长
       state.duration.value = Number(player.getDuration()) / 1000
-      /** 获取容器尺寸 */
-      const { width, height } = useElementSize(containerRef.value)
-      /** 防抖调整容器尺寸 */
-      const resizeDebounced = useDebounceFn(() => {
-        if (playerRef.value) {
-          playerRef.value.resize(width.value, height.value)
-        }
-      }, 30)
-      watch([width, height], resizeDebounced)
     },
     getRenderElement: () => {
       return (
@@ -500,19 +581,55 @@ export function useAvPlayerCore(ctx: PlayerContext) {
       state.paused.value = false
       return player
         .play({
-          subtitle: false,
+          subtitle: subtitleStreams.value.length > 0,
         })
         .then(async () => {
           if (isFirstPlay.value) {
-            // 回跳到上次播放时间, 必须在播放后，否则部分高画质视频会无法播放
-            setTimeout(() => {
-              methods.seek(lastTime.value ?? state.currentTime.value)
-            }, 1000)
             isFirstPlay.value = false
+            const resumeTime = lastTime.value
+            if (resumeTime !== null && resumeTime > 0) {
+              // 回跳到上次播放时间, 必须在播放后，否则部分高画质视频会无法播放
+              clearInitialSeekTimer()
+              initialSeekTimer = setTimeout(() => {
+                initialSeekTimer = null
+                if (!playerRef.value)
+                  return
+                void methods.seek(resumeTime)
+              }, 1000)
+            }
           }
 
           videoStreamId.value = player.getSelectedVideoStreamId()
-          subtitleStreamId.value = player.getSelectedSubtitleStreamId()
+          if (subtitleStreams.value.length > 0) {
+            if (!hasInitializedSubtitle) {
+              hasInitializedSubtitle = true
+              if (ctx.subtitles?.current.value) {
+                player.setSubtitleEnable(false)
+                embeddedSubtitleEnabled.value = false
+                subtitleStreamId.value = null
+              }
+              else {
+                const preferred = pickPreferredSubtitleStream(subtitleStreams.value)
+                if (preferred) {
+                  if (player.getSelectedSubtitleStreamId() !== preferred.id) {
+                    await player.selectSubtitle(preferred.id)
+                  }
+                  player.setSubtitleEnable(true)
+                  embeddedSubtitleEnabled.value = true
+                  subtitleStreamId.value = preferred.id
+                }
+                else {
+                  subtitleStreamId.value = null
+                }
+              }
+            }
+            else {
+              player.setSubtitleEnable(embeddedSubtitleEnabled.value)
+            }
+          }
+          else {
+            subtitleStreamId.value = null
+          }
         })
     },
     pause: () => {
@@ -534,12 +651,14 @@ export function useAvPlayerCore(ctx: PlayerContext) {
     setVolume: (volume) => {
       const player = checkPlayer()
       state.volume.value = volume
-      player.setVolume((volume / 100) * 3)
+      if (!state.muted.value) {
+        player.setVolume(toAvPlayerVolume(volume))
+      }
     },
     setMute: (muted) => {
       const player = checkPlayer()
       state.muted.value = muted
-      player.setVolume(muted ? 0 : 100)
+      player.setVolume(muted ? 0 : toAvPlayerVolume(state.volume.value))
       if (!muted) {
         methods.resumeSuspended()
       }
@@ -557,20 +676,32 @@ export function useAvPlayerCore(ctx: PlayerContext) {
     },
     seek: async (time) => {
       seeking = true
-      const player = checkPlayer()
-      state.currentTime.value = time
-      await player.seek(BigInt(Math.floor(time * 1000)))
-      await nextTick()
-      seeking = false
+      try {
+        const player = checkPlayer()
+        state.currentTime.value = time
+        await player.seek(BigInt(Math.floor(time * 1000)))
+        await nextTick()
+      }
+      finally {
+        seeking = false
+      }
     },
     /** 销毁 */
     destroy: async () => {
       // 销毁事件监听
       offEvents()
+      // 释放容器尺寸监听
+      stopResizeWatch()
+      stopElementSize()
+      containerRef.value = null
       // 暂停收集统计信息
       pauseCollectStats()
       // 重置状态
+      clearInitialSeekTimer()
       state.reset()
+      hasInitializedSubtitle = false
+      subtitleStreamId.value = null
+      embeddedSubtitleEnabled.value = false
       // 销毁播放器
       if (playerRef.value) {
         playerRef.value.pause()
@@ -588,14 +719,18 @@ export function useAvPlayerCore(ctx: PlayerContext) {
     streams,
     audioStreams,
     audioTracks,
+    subtitleStreams,
+    subtitleTracks,
     videoStreams,
     audioStreamId,
     audioTrackId: audioStreamId,
     videoStreamId,
     subtitleStreamId,
+    subtitleTrackId: subtitleStreamId,
     isSupportStream,
     setAudioStream,
     setAudioTrack: setAudioStream,
+    setSubtitleTrack,
     type: PlayerCoreType.AvPlayer as const,
   }
 }

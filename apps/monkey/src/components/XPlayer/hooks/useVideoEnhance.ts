@@ -138,6 +138,7 @@ export function useVideoEnhance(ctx: PlayerContext) {
     sharpness: enhanceParams.values.sharpness,
     engineSetting: sharpnessEngine,
     sourceKey: computed(() => ctx.source.current.value?.url ?? ''),
+    coreType: computed(() => ctx.playerCore?.value?.type),
   })
 
   const activeSharpnessEngine = computed<'off' | 'cas' | 'svg'>(() => {

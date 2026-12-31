@@ -33,6 +33,7 @@ export class FileListScrollHistory {
 
   /** 销毁 */
   destroy() {
+    this.handleScroll.cancel()
     this.clearAll()
     this.scrollBox?.removeEventListener('scroll', this.handleScroll)
   }
@@ -53,11 +54,14 @@ export class FileListScrollHistory {
   /**
    * 保存滚动位置
    */
-  private save(settings: FileMainReInstanceSetting, position: number) {
+  private save(settings: FileMainReInstanceSetting | undefined, position: number) {
+    const cid = settings?.cid?.toString()
+    if (!cid)
+      return
     this.storage.set(
-      settings.cid.toString(),
-      Number(settings.offset),
-      Number(settings.limit),
+      cid,
+      Number(settings!.offset),
+      Number(settings!.limit),
       position,
     )
   }
@@ -65,11 +69,14 @@ export class FileListScrollHistory {
   /**
    * 恢复滚动位置
    */
-  private restore(settings: FileMainReInstanceSetting, scrollBox: Element) {
+  private restore(settings: FileMainReInstanceSetting | undefined, scrollBox: Element) {
+    const cid = settings?.cid?.toString()
+    if (!cid)
+      return false
     const position = this.storage.get(
-      settings.cid.toString(),
-      Number(settings.offset),
-      Number(settings.limit),
+      cid,
+      Number(settings!.offset),
+      Number(settings!.limit),
     )
     if (position && position > 0) {
       scrollBox.scrollTo({

@@ -57,6 +57,10 @@ export default class NavMod extends BaseMod {
     this.sidebarLink = null
     this.languageDisposer?.()
     this.languageDisposer = null
+
+    const topDocument = window?.top?.document
+    topDocument?.querySelectorAll('.master-drive-link').forEach(node => node.remove())
+    topDocument?.getElementById(SIDEBAR_STYLE_ID)?.remove()
   }
 
   /**

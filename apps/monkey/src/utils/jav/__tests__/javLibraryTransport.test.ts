@@ -163,7 +163,7 @@ it('取消已启动的 JavLibrary GM 回退请求', async () => {
   parser.cancelInfoRequest('CANCEL-001')
 
   /** 1.2 两条传输都结束，且 GM 请求收到中断信号。 */
-  await expect(resultPromise).rejects.toThrow('未找到番号')
+  await expect(resultPromise).rejects.toMatchObject({ name: 'AbortError' })
   expect(gmRequest).toHaveBeenCalledOnce()
   expect(requestSignal?.aborted).toBe(true)
   testLogger.info('JavLibrary GM 请求取消链路验证完成')

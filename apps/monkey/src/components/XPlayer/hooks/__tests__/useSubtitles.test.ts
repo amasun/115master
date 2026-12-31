@@ -152,4 +152,31 @@ describe('useSubtitles', () => {
     expect(offCtx.state.current.value?.id).toBe('a')
     expect(offCtx.autoLoadSubtitle.value).toBe(true)
   })
+
+  it('无外挂字幕时 toggleEnabled 可关闭并恢复内嵌字幕轨', async () => {
+    const playerCore = ref({
+      subtitleTrackId: 3 as number | null,
+      subtitleTracks: [{ id: 3, label: '中文内嵌', supported: true }],
+      setSubtitleTrack: vi.fn((id: number | null) => {
+        playerCore.value.subtitleTrackId = id
+      }),
+    })
+    const setSubtitleTrack = playerCore.value.setSubtitleTrack
+    const subtitles = ref<Subtitle[] | null>([])
+    const autoLoadSubtitle = ref(true)
+    const state = useSubtitles({
+      rootProps: { subtitles, autoLoadSubtitle: true },
+      rootPropsVm: { autoLoadSubtitle },
+      playerCore,
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    } as unknown as Parameters<typeof useSubtitles>[0])
+
+    state.toggleEnabled()
+    expect(setSubtitleTrack).toHaveBeenLastCalledWith(null)
+    expect(playerCore.value.subtitleTrackId).toBeNull()
+
+    state.toggleEnabled()
+    expect(setSubtitleTrack).toHaveBeenLastCalledWith(3)
+    expect(playerCore.value.subtitleTrackId).toBe(3)
+  })
 })

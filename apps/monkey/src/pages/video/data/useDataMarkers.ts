@@ -114,6 +114,7 @@ export function useDataMarkers(
 
   /** 加载打点文档（带序列号防竞态） */
   let descPushTimer: ReturnType<typeof globalThis.setTimeout> | undefined
+  let pendingDescPush: { fileId: string, doc: MarkerDoc } | null = null
   let lastPulledKey = ''
 
   function resolveFileId(code: string): string {
@@ -127,6 +128,33 @@ export function useDataMarkers(
     }
   }
 
+  function executeDescPush(fileId: string, doc: MarkerDoc) {
+    void pushMarkersToFileDesc(fileId, doc).then((res) => {
+      if (toValue(pickCode) !== doc.pickCode)
+        return
+      descTruncated.value = Boolean(res.truncated)
+      if (!res.truncated)
+        return
+      try {
+        useToast().warning('文件备注长度已达上限，本次打点仅保存在本地')
+      }
+      catch {
+        // 忽略无 ToastContainer
+      }
+    }).catch((error) => {
+      logger.error('同步打点到文件备注失败', error)
+    })
+  }
+
+  function flushDescPush() {
+    clearDescPushTimer()
+    if (!pendingDescPush)
+      return
+    const { fileId, doc } = pendingDescPush
+    pendingDescPush = null
+    executeDescPush(fileId, doc)
+  }
+
   function scheduleDescPush(doc: MarkerDoc) {
     if (!userSettings.value.syncMarkersToFileDesc)
       return
@@ -135,19 +163,11 @@ export function useDataMarkers(
       return
 
     clearDescPushTimer()
+    pendingDescPush = { fileId, doc }
     descPushTimer = globalThis.setTimeout(() => {
       descPushTimer = undefined
-      void pushMarkersToFileDesc(fileId, doc).then((res) => {
-        descTruncated.value = Boolean(res.truncated)
-        if (!res.truncated)
-          return
-        try {
-          useToast().warning('文件备注长度已达上限，本次打点仅保存在本地')
-        }
-        catch {
-          // 忽略无 ToastContainer
-        }
-      })
+      pendingDescPush = null
+      executeDescPush(fileId, doc)
     }, 800)
   }
 
@@ -175,7 +195,7 @@ export function useDataMarkers(
     currentDoc.value = null
     loadFailed = false
     descTruncated.value = false
-    clearDescPushTimer()
+    flushDescPush()
 
     if (!code) {
       loading.value = false
@@ -384,7 +404,7 @@ export function useDataMarkers(
 
   if (getCurrentScope()) {
     onScopeDispose(() => {
-      clearDescPushTimer()
+      flushDescPush()
     })
   }
 

@@ -24,7 +24,7 @@
 
 <script setup lang="ts">
 import type { Subtitle } from '@/components/XPlayer/types'
-import { subtitle } from '@115master/utils'
+import { subtitle as subtitleUtil } from '@115master/utils'
 import { useElementBounding } from '@vueuse/core'
 import { computed, shallowRef, watch } from 'vue'
 import { usePlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
@@ -156,10 +156,15 @@ function parseSubtitleVTT(text: string) {
  * @param text 字幕文本
  */
 function parseSubtitle(text: string, format: Subtitle['format']) {
+  const normalizedFormat = (format ?? '').trim().toLowerCase()
   let formatedText: string | undefined
-  switch (format) {
+  switch (normalizedFormat) {
     case 'srt':
-      formatedText = subtitle.srtToVtt(text)
+      formatedText = subtitleUtil.srtToVtt(text)
+      break
+    case 'ass':
+    case 'ssa':
+      formatedText = subtitleUtil.assToVtt(text)
       break
     case 'vtt':
       formatedText = text
@@ -207,10 +212,10 @@ async function loadSubtitle(subtitle: Subtitle | null) {
     /** 1.1 读取当前字幕文本 */
     let subtitleText: string
     if (subtitle.raw) {
-      subtitleText = await subtitle.raw.text()
+      subtitleText = await subtitleUtil.decodeSubtitleBlob(subtitle.raw)
     }
     else if (subtitle.url) {
-      subtitleText = await (await fetchSubtitle(subtitle.url)).text()
+      subtitleText = await subtitleUtil.decodeSubtitleBlob(await fetchSubtitle(subtitle.url))
     }
     else {
       logger.error('字幕数据无有效内容')

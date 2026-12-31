@@ -1,4 +1,4 @@
-import type { PlayerAudioTrack, PlayerCoreMethods } from './types'
+import type { PlayerAudioTrack, PlayerCoreMethods, PlayerSubtitleTrack } from './types'
 import type { PlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
 import { ref, shallowRef } from 'vue'
 import { EVENTS } from '@/components/XPlayer/events'
@@ -31,6 +31,12 @@ export function useNativePlayerCore(_ctx: PlayerContext) {
   /** 浏览器原生是否支持 audioTracks API */
   const supportsNativeAudioTracks = shallowRef(false)
   let cleanupAudioTrackListeners: (() => void) | null = null
+
+  /** 内嵌字幕轨道列表 */
+  const subtitleTracks = ref<PlayerSubtitleTrack[]>([])
+  /** 当前内嵌字幕轨道 ID */
+  const subtitleTrackId = ref<number | null>(null)
+  let cleanupTextTrackListeners: (() => void) | null = null
 
   /** 状态 */
   const state = usePlayerCoreState()
@@ -214,6 +220,71 @@ export function useNativePlayerCore(_ctx: PlayerContext) {
     audioTrackId.value = id
   }
 
+  function syncNativeSubtitleTracks(videoElement: HTMLVideoElement) {
+    const textTracks = videoElement.textTracks
+    if (!textTracks) {
+      subtitleTracks.value = []
+      subtitleTrackId.value = null
+      return
+    }
+
+    const tracks: PlayerSubtitleTrack[] = []
+    let activeId: number | null = null
+    for (let i = 0; i < textTracks.length; i++) {
+      const track = textTracks[i]
+      if (!track || (track.kind !== 'subtitles' && track.kind !== 'captions'))
+        continue
+      if (track.mode === 'showing' && activeId === null) {
+        activeId = i
+      }
+      tracks.push({
+        id: i,
+        label: track.label || track.language || `内嵌字幕 ${tracks.length + 1}`,
+        language: track.language || undefined,
+        supported: true,
+      })
+    }
+
+    subtitleTracks.value = tracks
+    subtitleTrackId.value = activeId
+  }
+
+  function bindNativeSubtitleTrackListeners(videoElement: HTMLVideoElement) {
+    cleanupTextTrackListeners?.()
+    cleanupTextTrackListeners = null
+
+    const textTracks = videoElement.textTracks
+    if (!textTracks?.addEventListener)
+      return
+
+    const handleChange = () => syncNativeSubtitleTracks(videoElement)
+    textTracks.addEventListener('addtrack', handleChange)
+    textTracks.addEventListener('removetrack', handleChange)
+    textTracks.addEventListener('change', handleChange)
+
+    cleanupTextTrackListeners = () => {
+      textTracks.removeEventListener('addtrack', handleChange)
+      textTracks.removeEventListener('removetrack', handleChange)
+      textTracks.removeEventListener('change', handleChange)
+    }
+  }
+
+  function setSubtitleTrack(id: number | null) {
+    const videoElement = renderElementRef.value
+    if (!videoElement?.textTracks) {
+      subtitleTrackId.value = null
+      return
+    }
+    const textTracks = videoElement.textTracks
+    for (let i = 0; i < textTracks.length; i++) {
+      const track = textTracks[i]
+      if (!track || (track.kind !== 'subtitles' && track.kind !== 'captions'))
+        continue
+      track.mode = id !== null && i === id ? 'showing' : 'disabled'
+    }
+    subtitleTrackId.value = id
+  }
+
   function onInitEvents() {
     for (const [event, handler] of Object.entries(eventHanldes)) {
       on(event as keyof HTMLMediaElementEventMap, handler)
@@ -228,6 +299,8 @@ export function useNativePlayerCore(_ctx: PlayerContext) {
         state.videoHeight.value = videoElement.videoHeight
         syncNativeAudioTracks(videoElement)
         bindNativeAudioTrackListeners(videoElement)
+        syncNativeSubtitleTracks(videoElement)
+        bindNativeSubtitleTrackListeners(videoElement)
 
         // 初始化播放时间
         if (lastTime !== undefined || state.currentTime.value > 0) {
@@ -390,6 +463,10 @@ export function useNativePlayerCore(_ctx: PlayerContext) {
       audioTracks.value = []
       audioTrackId.value = null
       supportsNativeAudioTracks.value = false
+      cleanupTextTrackListeners?.()
+      cleanupTextTrackListeners = null
+      subtitleTracks.value = []
+      subtitleTrackId.value = null
 
       // 停止播放并清理
       videoElement.pause()
@@ -418,6 +495,9 @@ export function useNativePlayerCore(_ctx: PlayerContext) {
     audioTrackId,
     supportsNativeAudioTracks,
     setAudioTrack,
+    subtitleTracks,
+    subtitleTrackId,
+    setSubtitleTrack,
     type: PlayerCoreType.Native as const,
   }
 }

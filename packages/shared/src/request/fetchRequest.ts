@@ -36,9 +36,10 @@ export class FetchRequest implements IRequest {
     _options: RequestOptions = {},
   ): Promise<ResponseType> {
     const options = { ...this.options, ..._options }
-    const requestUrl = this.processUrl(url, options.params)
+    let requestUrl = url
 
     try {
+      requestUrl = this.processUrl(url, options.params)
       const response = await fetch(requestUrl, options)
       return response
     }
@@ -74,9 +75,11 @@ export class FetchRequest implements IRequest {
     let finalOptions = options ? { ...options } : {}
 
     if (finalOptions.data) {
-      const contentType
-        = (finalOptions.headers as Record<string, string>)?.['Content-Type']
-          || 'application/x-www-form-urlencoded'
+      const headersRecord = (finalOptions.headers as Record<string, string>) ?? {}
+      const contentTypeHeader = Object.entries(headersRecord).find(
+        ([key]) => key.toLowerCase() === 'content-type',
+      )?.[1]
+      const contentType = contentTypeHeader || 'application/x-www-form-urlencoded'
 
       let body: string | FormData | URLSearchParams
 
@@ -118,14 +121,16 @@ export class FetchRequest implements IRequest {
       }
     }
 
+    const defaultHeaders: Record<string, string> = finalOptions.body instanceof FormData
+      ? {}
+      : { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }
+
     return this.request(
       url,
       merge(
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          },
+          headers: defaultHeaders,
         },
         finalOptions,
       ),

@@ -329,7 +329,7 @@ import type { LibraryEntry, LibraryFileItem } from '@/utils/mediaIndex'
 import { ActionMenu, Button } from '@115master/ui'
 import { format } from '@115master/utils'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
 import { formatTime } from '@/components/XPlayer/utils/time'
@@ -372,6 +372,7 @@ const collectionSortByModel = defineModel<'name' | 'mtime' | 'size' | 'duration'
   required: true,
 })
 
+const route = useRoute()
 const router = useRouter()
 const store = useMediaLibraryStore()
 const dialog = useAppDialog()
@@ -685,7 +686,8 @@ async function executeDetailDedupe() {
       emit('resetActiveFile')
       if (!store.getEntry(targetMediaKey)) {
         toast.success('已清理全部选中版本，返回影视库')
-        void router.push({ name: 'library' })
+        if (route.name === 'library-detail' && String(route.params.mediaKey ?? '') === targetMediaKey)
+          void router.push({ name: 'library' })
         return
       }
     }
@@ -711,8 +713,14 @@ const baseFileMenuGroups = fileActions.buildFileMenuGroups(
   {
     hooks: {
       onDeleted: () => {
-        if (!store.getEntry(props.entry.mediaKey))
+        const targetKey = props.entry.mediaKey
+        if (
+          !store.getEntry(targetKey)
+          && route.name === 'library-detail'
+          && String(route.params.mediaKey ?? '') === targetKey
+        ) {
           void router.push({ name: 'library' })
+        }
       },
     },
   },

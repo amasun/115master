@@ -31,18 +31,22 @@ export class SubtitleCat {
   }
 
   async getSubtitleBlob(url: string): Promise<Blob> {
-    const response = await this.request.get(url)
+    const response = await this.request.get(url, { responseType: 'blob' })
+    if (!response.ok)
+      throw new Error(`SubtitleCat download failed: HTTP ${response.status}`)
     return response.blob()
   }
 
   async fetchSubtitleUrl(url: string, language: string): Promise<string | undefined> {
     const response = await this.request.get(url)
+    if (!response.ok)
+      return undefined
     const parser = new DOMParser()
     const doc = parser.parseFromString(
       await response.text(),
       'text/html',
     )
-    return doc.querySelector(`#download_${language}`)?.getAttribute('href') || undefined
+    return doc.getElementById(`download_${language}`)?.getAttribute('href') || undefined
   }
 
   /** 搜索并下载字幕 */
@@ -54,6 +58,8 @@ export class SubtitleCat {
       return []
 
     const response = await this.request.get(`${this.domain}/index.php?search=${encodeURIComponent(keyword)}`)
+    if (!response.ok)
+      throw new Error(`SubtitleCat search failed: HTTP ${response.status}`)
     const parser = new DOMParser()
     const doc = parser.parseFromString(
       await response.text(),
@@ -74,9 +80,12 @@ export class SubtitleCat {
         return tokens.length > 0 && tokens.every(token => normalizedTitle.includes(token))
       })
 
-    const processedResults = await Promise.all(
+    const settledResults = await Promise.allSettled(
       searchResults.map(async item => this.processSubtitleItem(item)),
     )
+    const processedResults = settledResults
+      .filter((item): item is PromiseFulfilledResult<ProcessedSubtitle | undefined> => item.status === 'fulfilled')
+      .map(item => item.value)
 
     const finalResults = this.sortResults(
       processedResults.filter(
@@ -127,14 +136,15 @@ export class SubtitleCat {
   private async processSubtitleItem(
     item: SubtitleSearchResult,
   ): Promise<ProcessedSubtitle | undefined> {
+    const detailUrl = new URL(item.href, this.domain).href
     const url = await this.fetchSubtitleUrl(
-      `${this.domain}/${item.href}`,
+      detailUrl,
       item.targetLanguage,
     )
     if (!url)
       return undefined
 
-    const blob = await this.getSubtitleBlob(this.domain + url)
+    const blob = await this.getSubtitleBlob(new URL(url, this.domain).href)
 
     return {
       ...item,

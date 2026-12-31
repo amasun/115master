@@ -31,8 +31,36 @@ export function canSwitchCoreForAudioTrack(core: AudioTrackCore | undefined) {
 }
 
 /**
- * 是否允许打开音轨菜单（已有多个可切换音轨，或处于可引导切换 AvPlayer 的 Native 模式）。
+ * HLS 转码播放且存在原画源时，允许打开弹窗引导切换至「原画 + AvPlayer」读取原片多音轨。
  */
-export function canOpenAudioTrackMenu(core: AudioTrackCore | undefined) {
-  return canSwitchAudioTrack(core) || canSwitchCoreForAudioTrack(core)
+export function canSwitchRawForAudioTrack(
+  core: AudioTrackCore | undefined,
+  hasRawSource: boolean,
+) {
+  return Boolean(
+    core?.canplay
+    && core.type === PlayerCoreType.Hls
+    && hasRawSource
+    && !canSwitchAudioTrack(core),
+  )
+}
+
+/**
+ * 是否允许打开音轨菜单（存在音轨可看/可切，或可引导切换 AvPlayer / 原画）。
+ */
+export function canOpenAudioTrackMenu(
+  core: AudioTrackCore | undefined,
+  hasRawSource = false,
+) {
+  const hasAvPlayerTracks = Boolean(
+    core?.canplay
+    && core.type === PlayerCoreType.AvPlayer
+    && (core.audioTracks?.length ?? 0) > 0,
+  )
+  return (
+    canSwitchAudioTrack(core)
+    || canSwitchCoreForAudioTrack(core)
+    || canSwitchRawForAudioTrack(core, hasRawSource)
+    || hasAvPlayerTracks
+  )
 }

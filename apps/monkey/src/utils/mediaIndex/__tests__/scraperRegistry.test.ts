@@ -244,7 +244,7 @@ describe('scraperRegistry', () => {
     expect(loadJavInfoMock).toHaveBeenLastCalledWith(
       '011015_780',
       [],
-      expect.objectContaining({ sourceWaitTimeout: 7500 }),
+      expect.objectContaining({ sourceWaitTimeout: 4500 }),
     )
 
     await scrapeJavMetaDetailed('ABP-100')

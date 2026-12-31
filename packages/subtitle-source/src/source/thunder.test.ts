@@ -2,8 +2,10 @@ import type { IRequest } from '@115master/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { Thunder } from './thunder.ts'
 
-function createMockResponse(body: () => unknown): Response {
+function createMockResponse(body: () => unknown, ok = true, status = 200): Response {
   return {
+    ok,
+    status,
     json: body,
     blob: () => Promise.resolve(new Blob(['subtitle content'])),
     text: () => Promise.resolve(String(body())),
@@ -141,6 +143,7 @@ describe('subtitleSource.Thunder', () => {
 
     expect(result).toHaveLength(1)
     expect(result[0].title).toBe('ok')
+    expect(request.get).toHaveBeenCalledWith('https://example.com/ok.srt', { responseType: 'blob' })
   })
 
   it('throws when request fails', async () => {
@@ -148,5 +151,63 @@ describe('subtitleSource.Thunder', () => {
     const thunder = new Thunder({ request })
 
     await expect(thunder.fetchSubtitle(keyword)).rejects.toThrow('network error')
+  })
+
+  it('throws when API response is not ok', async () => {
+    const request = createMockRequest(vi.fn().mockResolvedValue(createMockResponse(() => ({}), false, 502)))
+    const thunder = new Thunder({ request })
+
+    await expect(thunder.fetchSubtitle(keyword)).rejects.toThrow('Thunder API HTTP error: 502')
+  })
+
+  it('filters out items whose download response is not ok', async () => {
+    const request = createMockRequest(vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/oracle/subtitle')) {
+        return Promise.resolve(createMockResponse(() => ({
+          code: 0,
+          result: 'ok',
+          data: [
+            {
+              gcid: 'a',
+              cid: '1',
+              url: 'https://example.com/ok.srt',
+              ext: 'srt',
+              name: 'ok',
+              duration: 1000,
+              languages: ['zh-CN'],
+              source: 1,
+              score: 80,
+              fingerprintf_score: 70,
+              extra_name: '',
+              mt: 1,
+            },
+            {
+              gcid: 'b',
+              cid: '2',
+              url: 'https://example.com/missing.srt',
+              ext: 'srt',
+              name: 'missing',
+              duration: 1000,
+              languages: ['zh-CN'],
+              source: 1,
+              score: 90,
+              fingerprintf_score: 80,
+              extra_name: '',
+              mt: 1,
+            },
+          ],
+        })))
+      }
+      if (url.includes('missing')) {
+        return Promise.resolve(createMockResponse(() => null, false, 404))
+      }
+      return Promise.resolve(createMockResponse(() => null))
+    }))
+    const thunder = new Thunder({ request })
+
+    const result = await thunder.fetchSubtitle(keyword)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].title).toBe('ok')
   })
 })

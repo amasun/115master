@@ -20,5 +20,14 @@ export function useDataFileInfo() {
     },
   )
 
-  return reactive(fileInfo)
+  const clear = () => {
+    fileInfo.state.value = {} as Api.VideoApi.Res.FilesVideo
+    fileInfo.isReady.value = false
+    fileInfo.error.value = undefined
+  }
+
+  return reactive({
+    ...fileInfo,
+    clear,
+  })
 }

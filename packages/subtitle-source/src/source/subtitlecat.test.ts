@@ -2,8 +2,10 @@ import type { IRequest } from '@115master/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { SubtitleCat } from './subtitlecat.ts'
 
-function createMockResponse(body: () => string | Blob): Response {
+function createMockResponse(body: () => string | Blob, ok = true, status = 200): Response {
   return {
+    ok,
+    status,
     json: () => Promise.resolve(body()),
     blob: () => Promise.resolve(body() as Blob),
     text: () => Promise.resolve(String(body())),
@@ -270,5 +272,44 @@ describe('subtitleSource.SubtitleCat', () => {
     const result = await cat.fetchSubtitle(keyword, language)
 
     expect(result).toEqual([])
+  })
+
+  it('throws when search response is not ok', async () => {
+    const request = createMockRequest(vi.fn().mockResolvedValue(createMockResponse(() => '', false, 503)))
+    const cat = new SubtitleCat({ request })
+
+    await expect(cat.fetchSubtitle(keyword, language)).rejects.toThrow('SubtitleCat search failed: HTTP 503')
+  })
+
+  it('keeps fulfilled items when another item download returns non-ok response', async () => {
+    const searchHtml = createSearchHtml([
+      { title: keyword, href: '/sub/1', downloads: 100, comment: 'up', originLanguage: 'en' },
+      { title: keyword, href: '/sub/2', downloads: 50, comment: 'up', originLanguage: 'en' },
+    ])
+
+    const request = createMockRequest(vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/index.php?search=')) {
+        return Promise.resolve(createMockResponse(() => searchHtml))
+      }
+      if (url.includes('/sub/1')) {
+        return Promise.resolve(createMockResponse(() => createDownloadHtml(language, '/download/1.zip')))
+      }
+      if (url.includes('/sub/2')) {
+        return Promise.resolve(createMockResponse(() => createDownloadHtml(language, '/download/2.zip')))
+      }
+      if (url.includes('/download/1.zip')) {
+        return Promise.resolve(createMockResponse(() => new Blob(['subtitle 1'])))
+      }
+      if (url.includes('/download/2.zip')) {
+        return Promise.resolve(createMockResponse(() => '', false, 404))
+      }
+      return Promise.reject(new Error(`unexpected url: ${url}`))
+    }))
+    const cat = new SubtitleCat({ request })
+
+    const result = await cat.fetchSubtitle(keyword, language)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].downloads).toBe(100)
   })
 })

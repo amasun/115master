@@ -61,10 +61,14 @@ export class Rsa115 {
       b = `0${b}`
     }
     const c = this.hex2a(b)
+    if (c.length <= 1)
+      throw new Error('pkcs1unpad2 failed: payload too short')
     let i = 1
-    while (c.charCodeAt(i) !== 0) {
+    while (i < c.length && c.charCodeAt(i) !== 0) {
       i++
     }
+    if (i >= c.length)
+      throw new Error('pkcs1unpad2 failed: missing delimiter')
     return c.slice(i + 1)
   }
 

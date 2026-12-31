@@ -260,6 +260,15 @@ export function isJavInfoCacheable(
   )
 }
 
+/** 判断是否为请求主动取消错误，避免取消后继续触发回退重试。 */
+function isAbortError(error: unknown): boolean {
+  if (!error || typeof error !== 'object')
+    return false
+  const name = 'name' in error ? String(error.name) : ''
+  const message = 'message' in error ? String(error.message) : ''
+  return name === 'AbortError' || name === 'CanceledError' || message === 'Canceled'
+}
+
 /** 未找到番号 */
 export class JavNotFound extends Error {
   constructor() {
@@ -346,6 +355,9 @@ abstract class Jav {
         return infoNew
       }
       catch (error) {
+        if (isAbortError(error)) {
+          throw error
+        }
         if ((error instanceof JavNotFound || error instanceof JavPageError) && hasNext) {
           logger.info('单源番号变体未命中，尝试下一个兼容格式', this.source, candidate)
           lastError = error

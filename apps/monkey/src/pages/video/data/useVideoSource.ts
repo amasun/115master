@@ -15,14 +15,20 @@ const logger = appLogger.sub('useDataVideoSources')
 export function useDataVideoSources() {
   const list = ref<VideoSource[]>([])
   const errors = ref<string[]>([])
+  let fetchSeq = 0
 
   const fetch = async (pickCode: string) => {
+    const seq = ++fetchSeq
     errors.value = []
 
     const [download, m3u8List] = await Promise.allSettled([
       drive115.video.getFileDownloadUrl(pickCode),
       drive115.video.getM3u8(pickCode),
     ])
+
+    if (seq !== fetchSeq) {
+      return
+    }
 
     if (download.status === 'fulfilled') {
       if (download.value.url.auth_cookie) {
@@ -41,6 +47,10 @@ export function useDataVideoSources() {
         catch (error) {
           logger.error('设置cookie失败，请升级浏览器和油猴版本', error)
           throw error
+        }
+
+        if (seq !== fetchSeq) {
+          return
         }
       }
 
@@ -77,6 +87,7 @@ export function useDataVideoSources() {
           quality: item.quality,
           displayQuality:
             Api.VideoApi.CONSTANT.QUALITY_NUM_MAP[item.quality as keyof typeof Api.VideoApi.CONSTANT.QUALITY_NUM_MAP],
+          masterManifest: item.masterManifest,
         })),
       )
     }
@@ -87,7 +98,9 @@ export function useDataVideoSources() {
   }
 
   const clear = () => {
+    ++fetchSeq
     list.value = []
+    errors.value = []
   }
 
   return {

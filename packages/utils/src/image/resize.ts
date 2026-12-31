@@ -12,17 +12,15 @@ export function resize(
   maxWidth: number,
   maxHeight: number,
 ): ResizeResult {
-  if (originalWidth > originalHeight) {
-    if (originalWidth <= maxWidth)
-      return { width: originalWidth, height: originalHeight }
+  if (originalWidth <= 0 || originalHeight <= 0 || maxWidth <= 0 || maxHeight <= 0)
+    return { width: 0, height: 0 }
 
-    const height = Math.round(originalHeight * (maxWidth / originalWidth))
-    return { width: maxWidth, height }
-  }
-
-  if (originalHeight <= maxHeight)
+  const scale = Math.min(maxWidth / originalWidth, maxHeight / originalHeight, 1)
+  if (scale >= 1)
     return { width: originalWidth, height: originalHeight }
 
-  const width = Math.round(originalWidth * (maxHeight / originalHeight))
-  return { width, height: maxHeight }
+  return {
+    width: Math.max(1, Math.round(originalWidth * scale)),
+    height: Math.max(1, Math.round(originalHeight * scale)),
+  }
 }

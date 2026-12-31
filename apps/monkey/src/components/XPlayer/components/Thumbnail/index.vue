@@ -330,6 +330,13 @@ function useRenderThumbnail(
       }
     },
   )
+
+  onUnmounted(() => {
+    if (animationRequestID !== null) {
+      cancelAnimationFrame(animationRequestID)
+      animationRequestID = null
+    }
+  })
 }
 
 /** 处理缩略图更新 */
@@ -343,7 +350,12 @@ function useThumbnailUpdate(thumb: ReturnType<typeof useThumb>) {
   /** 更新缩略图 */
   async function updateThumbnail(hoverTime: number, isLast: boolean) {
     if (!isLast) {
+      if (lastTimer.value !== null) {
+        clearTimeout(lastTimer.value)
+        lastTimer.reset()
+      }
       lastTimer.value = window.setTimeout(() => {
+        lastTimer.reset()
         if (hoverTime === toValue(thumb.lastHoverTime)) {
           updateThumbnail(hoverTime, true)
         }

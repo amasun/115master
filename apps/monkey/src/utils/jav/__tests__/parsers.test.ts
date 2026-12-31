@@ -718,40 +718,51 @@ describe('jav source parsers', () => {
     testLogger.info('开始验证 FC2 专用来源路由')
 
     expect(createJavInfoSources('SORA-636').map(source => source.source)).toEqual([
-      'JavLibrary',
       'JavBus',
       'JavDB',
+      'R18.dev',
+      '123AV',
+      'JavLibrary',
       'MissAV',
       'Jav321',
       'AVBASE',
+      'AVEntertainments',
+      'JavMenu',
     ])
     expect(createJavInfoSources('FC2-PPV-4818259').map(source => source.source)).toEqual([
       'FD2PPV',
       'FC2Official',
-      'JavLibrary',
-      'JavBus',
+      '123AV',
       'JavDB',
       'MissAV',
       'Jav321',
       'AVBASE',
     ])
     expect(createJavInfoSources('SIRO-5000').map(source => source.source)).toEqual([
+      '123AV',
       'MGStage',
-      'JavLibrary',
       'JavBus',
       'JavDB',
+      'R18.dev',
+      'JavLibrary',
       'MissAV',
       'Jav321',
       'AVBASE',
+      'AVEntertainments',
+      'JavMenu',
     ])
     expect(createJavInfoSources('SORA-636', { enableFanza: true }).map(source => source.source)).toEqual([
       'FANZA',
-      'JavLibrary',
       'JavBus',
       'JavDB',
+      'R18.dev',
+      '123AV',
+      'JavLibrary',
       'MissAV',
       'Jav321',
       'AVBASE',
+      'AVEntertainments',
+      'JavMenu',
     ])
 
     testLogger.info('FC2 专用来源路由验证完成')

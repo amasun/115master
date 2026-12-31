@@ -123,12 +123,14 @@ export class CacheCore<T> {
    */
   async get(key: string): Promise<CacheValue<T> | null> {
     const cache = await this.storage.getItem<CacheValue<T>>(key)
+    if (!cache)
+      return null
 
-    if (cache && this.enableQuotaManagement)
+    if (this.enableQuotaManagement)
       await this.quotaManager.recordAccess(key, cache.size)
 
-    if ((cache?.version || 0) < (this.storageOptions.version || 0)) {
-      this.remove(key)
+    if ((cache.version || 0) < (this.storageOptions.version || 0)) {
+      await this.remove(key)
       return null
     }
 
@@ -139,8 +141,9 @@ export class CacheCore<T> {
    * 设置缓存项
    * @param key 缓存键
    * @param value 缓存值
+   * @param retryCount 配额清理重试次数
    */
-  async set(key: string, value: T): Promise<void> {
+  async set(key: string, value: T, retryCount = 0): Promise<void> {
     try {
       let size: number | undefined
       if (this.enableQuotaManagement)
@@ -177,10 +180,10 @@ export class CacheCore<T> {
       ) {
         this.logger.error('缓存失败: 超出配额')
 
-        if (this.enableQuotaManagement) {
+        if (this.enableQuotaManagement && retryCount < 3) {
           const cleaned = await this.quotaManager.cleanup()
           if (cleaned.length > 0)
-            await this.set(key, value)
+            await this.set(key, value, retryCount + 1)
         }
       }
       else {

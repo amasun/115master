@@ -303,5 +303,36 @@ describe('safeDelete', () => {
       expect(result.deletedFileIds).toEqual(['f1', 'f2'])
       expect(result.aborted).toBe(true)
     })
+
+    it('skips deleting parent folder when listing.count exceeds returned items (>200) or item isFolder', async () => {
+      const deleteFiles = vi.fn().mockResolvedValue({ state: true, errno: '' })
+      const getFilesWithFallback = vi.fn().mockResolvedValue({
+        state: true,
+        count: 250,
+        path: [{ cid: 'p0', name: 'root', pid: '0' }, { cid: 'c1', name: 'movie', pid: 'p0' }],
+        data: [{ fid: 'f1', n: 'a.mp4', fc: 1 }],
+      })
+      const driveApi = { deleteFiles, getFilesWithFallback } as unknown as SafeDeleteDriveApi
+
+      const resOver200 = await safeDeleteFiles([{ fid: 'f1', cid: 'c1' }], {
+        deleteEmptyParent: true,
+        allIndexedVideos: [],
+        driveApi,
+      })
+      expect(resOver200.deletedFileIds).toEqual(['f1'])
+      expect(resOver200.deletedFolders).toEqual([])
+      expect(resOver200.skippedFolders[0]?.cid).toBe('c1')
+
+      getFilesWithFallback.mockClear()
+      deleteFiles.mockClear()
+      const resFolder = await safeDeleteFiles([{ fid: 'd1', cid: 'c1', isFolder: true }], {
+        deleteEmptyParent: true,
+        allIndexedVideos: [],
+        driveApi,
+      })
+      expect(resFolder.deletedFileIds).toEqual(['d1'])
+      expect(getFilesWithFallback).not.toHaveBeenCalled()
+      expect(deleteFiles).toHaveBeenCalledTimes(1)
+    })
   })
 })

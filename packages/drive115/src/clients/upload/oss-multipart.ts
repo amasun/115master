@@ -59,6 +59,10 @@ function paramsStr(bucket: string, object: string, params: Record<string, string
   return `/${bucket}/${object}${qs ? `?${qs}` : ''}`
 }
 
+function encodeOssObjectPath(object: string): string {
+  return object.split('/').map(segment => encodeURIComponent(segment)).join('/')
+}
+
 async function ossRequest(
   method: string,
   hostname: string,
@@ -68,6 +72,7 @@ async function ossRequest(
     params?: Record<string, string>
     headers?: Record<string, string>
     body?: string | Uint8Array
+    signal?: AbortSignal
   } = {},
 ): Promise<Response> {
   const bucket = hostname.split('.')[0]
@@ -87,7 +92,7 @@ async function ossRequest(
     ? `?${new URLSearchParams(opts.params).toString()}`
     : ''
 
-  const url = `https://${hostname}/${encodeURI(object)}${qs}`
+  const url = `https://${hostname}/${encodeOssObjectPath(object)}${qs}`
   const body = opts.body instanceof Uint8Array ? new Blob([opts.body as BlobPart]) : opts.body
   return fetch(url, {
     method,
@@ -96,6 +101,7 @@ async function ossRequest(
       Authorization: `OSS ${creds.accessKeyId}:${signature}`,
     },
     body,
+    signal: opts.signal,
   })
 }
 
@@ -134,11 +140,13 @@ export async function uploadPart(
   partNumber: number,
   data: Uint8Array,
   creds: OssCredentials,
+  signal?: AbortSignal,
 ): Promise<string> {
   const resp = await ossRequest('PUT', hostname, object, creds, {
     params: { partNumber: String(partNumber), uploadId },
     headers: { 'Content-Type': 'application/octet-stream' },
     body: data,
+    signal,
   })
   if (!resp.ok)
     throw new Error(`UploadPart ${partNumber} failed: ${resp.status} ${await resp.text()}`)

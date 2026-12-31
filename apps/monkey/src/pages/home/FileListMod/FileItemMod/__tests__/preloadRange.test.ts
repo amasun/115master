@@ -314,4 +314,18 @@ describe('watchFileItemPreloadRange', () => {
     stopB()
     stopC()
   })
+
+  it('handles missing scrollBox safely without throwing', () => {
+    const ownerWindow = {
+      innerHeight: 800,
+    } as unknown as Window
+    const container = {
+      isConnected: true,
+      ownerDocument: { defaultView: ownerWindow },
+      getBoundingClientRect: () => ({ top: 100, bottom: 200 }),
+    } as unknown as HTMLElement
+
+    const stop = watchFileItemPreloadRange(container, undefined, vi.fn())
+    expect(() => stop()).not.toThrow()
+  })
 })

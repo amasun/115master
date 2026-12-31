@@ -665,7 +665,14 @@ export async function analyzeDuplicateGroupsAsync(
         list.push(video)
       else
         avBuckets.set(avKey, [video])
+    }
+    else if (!isEpisodicSeriesFilename(video.name) && !video.avNumber) {
+      const entryKey = fidToMediaKey.get(video.fid)
+      if (!entryKey || stripSectionPrefix(entryKey).startsWith('file:'))
+        unnumbered.push(video)
+    }
 
+    if (!isEpisodicSeriesFilename(video.name)) {
       const editionResolved = resolveEditionWorkKey(video.avNumber)
       if (editionResolved) {
         const edList = editionBuckets.get(editionResolved.workKey)
@@ -674,9 +681,6 @@ export async function analyzeDuplicateGroupsAsync(
         else
           editionBuckets.set(editionResolved.workKey, [video])
       }
-    }
-    else if (!isEpisodicSeriesFilename(video.name) && !video.avNumber) {
-      unnumbered.push(video)
     }
 
     if ((i + 1) % chunkSize === 0) {

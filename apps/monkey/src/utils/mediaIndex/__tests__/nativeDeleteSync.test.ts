@@ -107,4 +107,28 @@ describe('nativeDeleteSync', () => {
     await new Promise(resolve => setTimeout(resolve, 10))
     expect(storage.get('snapshot')?.items.map(item => item.fid)).toEqual(['f200'])
   })
+
+  it('serializes concurrent removeFidsFromVideoIndex calls without resurrecting deleted items', async () => {
+    const { removeFidsFromVideoIndex } = await import('../nativeDeleteSync')
+    storage.set('snapshot', {
+      schemaVersion: 1,
+      rootCids: ['0'],
+      lastFullSyncAt: 100,
+      lastSyncAt: 100,
+      items: [
+        { fid: 'f1', cid: 'c1', pickCode: 'p1', name: 'a.mp4', avNumber: 'ABP-100', size: 10, duration: 10, mtime: 1 },
+        { fid: 'f2', cid: 'c1', pickCode: 'p2', name: 'b.mp4', avNumber: 'ABP-200', size: 10, duration: 10, mtime: 1 },
+        { fid: 'f3', cid: 'c1', pickCode: 'p3', name: 'c.mp4', avNumber: 'ABP-300', size: 10, duration: 10, mtime: 1 },
+      ],
+    })
+
+    const [r1, r2] = await Promise.all([
+      removeFidsFromVideoIndex(['f1']),
+      removeFidsFromVideoIndex(['f2']),
+    ])
+
+    expect(r1).toBe(1)
+    expect(r2).toBe(1)
+    expect(storage.get('snapshot')?.items.map(item => item.fid)).toEqual(['f3'])
+  })
 })

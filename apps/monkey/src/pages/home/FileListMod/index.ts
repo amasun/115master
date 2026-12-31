@@ -123,10 +123,10 @@ class FileListMod extends BaseMod {
     let observerContent: MutationObserver | null = null
     observerContent = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
-        // 如果目标节点是文件列表dom，并且有新增节点，则更新文件列表
+        // 如果目标节点是文件列表dom，并且有新增或移除节点，则更新文件列表
         if (
           mutation.target.isSameNode(this.dataListBoxNode)
-          && mutation.addedNodes.length > 0
+          && (mutation.addedNodes.length > 0 || mutation.removedNodes.length > 0)
         ) {
           this.updateItems()
           this.listScrollBoxNode

@@ -8,6 +8,78 @@ import { QUALITY_CODE_MAP } from './constant.ts'
 import { DownloadResultSchema } from './schema.ts'
 import { getXUrl } from './url.ts'
 
+function resolveManifestUrl(rawUrl: string, baseUrl: string): string {
+  const trimmed = rawUrl.trim()
+  if (!trimmed)
+    return ''
+  try {
+    return getXUrl(new URL(trimmed, baseUrl).href)
+  }
+  catch {
+    return getXUrl(trimmed)
+  }
+}
+
+/** 解析 115 m3u8 主清单，保留清晰度及关联的 #EXT-X-MEDIA 多音轨/字幕轨定义 */
+export function parseM3u8MasterManifest(htmlText: string, baseUrl: string): M3u8Item[] {
+  const lines = htmlText.split(/\r?\n/)
+  const versionLine = lines.find(line => line.trim().startsWith('#EXT-X-VERSION:'))?.trim()
+
+  const mediaLines: Array<{ groupId: string, line: string }> = []
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim()
+    if (!trimmed.startsWith('#EXT-X-MEDIA:'))
+      continue
+    const groupId = trimmed.match(/GROUP-ID="([^"]*)"/)?.[1] ?? ''
+    if (!groupId)
+      continue
+    const rewritten = trimmed.replace(/URI="([^"]+)"/, (_full, uri: string) => {
+      return `URI="${resolveManifestUrl(uri, baseUrl)}"`
+    })
+    mediaLines.push({ groupId, line: rewritten })
+  }
+
+  const m3u8List: M3u8Item[] = []
+  lines.forEach((rawLine, index) => {
+    const line = rawLine.trim()
+    if (!line.startsWith('#EXT-X-STREAM-INF') || !line.includes('NAME="'))
+      return
+
+    const name = line.match(/NAME="([^"]*)"/)?.[1] ?? ''
+    const nextLine = lines[index + 1]?.trim() ?? ''
+    const streamUrl = resolveManifestUrl(nextLine, baseUrl)
+    if (!streamUrl)
+      return
+
+    const audioGroupId = line.match(/AUDIO="([^"]*)"/)?.[1]
+    const subtitleGroupId = line.match(/SUBTITLES="([^"]*)"/)?.[1]
+    const matchedMedia = mediaLines
+      .filter(item => item.groupId === audioGroupId || item.groupId === subtitleGroupId)
+      .map(item => item.line)
+
+    const masterManifest = matchedMedia.length > 0
+      ? [
+          '#EXTM3U',
+          ...(versionLine ? [versionLine] : []),
+          ...matchedMedia,
+          line,
+          streamUrl,
+        ].join('\n')
+      : undefined
+
+    m3u8List.push({
+      name,
+      quality: QUALITY_CODE_MAP[name as unknown as keyof typeof QUALITY_CODE_MAP],
+      url: streamUrl,
+      ...(masterManifest ? { masterManifest } : {}),
+    })
+  })
+
+  // 按照 UD HD BD 排序
+  m3u8List.sort((a, b) => b.quality - a.quality)
+  return m3u8List
+}
+
 /**
  * 视频相关 API
  */
@@ -53,10 +125,25 @@ export class VideoApiClient extends BaseApiClient {
       throw new Drive115Error(`获取下载地址失败: ${JSON.stringify(res)}`, Drive115ErrorCode.Unknown)
     }
 
-    const result = JSON.parse(
-      this.crypto115.m115_decode(res.data, encoded.key),
-    )
-    const entries = Object.values(result)
+    let entries: unknown[]
+    try {
+      const result = JSON.parse(
+        this.crypto115.m115_decode(res.data, encoded.key),
+      ) as Record<string, unknown> | null
+      if (!result || typeof result !== 'object') {
+        throw new Error('Decoded payload is not an object')
+      }
+      entries = Object.values(result)
+    }
+    catch (error) {
+      const err = new Drive115Error(
+        `解码下载地址响应失败: ${error instanceof Error ? error.message : String(error)}`,
+        Drive115ErrorCode.DecodeError,
+        { cause: error },
+      )
+      this.deps.onError?.(err)
+      throw err
+    }
     const parsed = DownloadResultSchema.safeParse(entries[0])
     if (!parsed.success) {
       throw new Drive115Error(
@@ -103,29 +190,14 @@ export class VideoApiClient extends BaseApiClient {
       }
 
       await this.handle<Res.VideoM3u8>(Promise.resolve(res))
-    }
-    const lines = htmlText.split('\n')
-    const m3u8List: M3u8Item[] = []
-
-    htmlText.split('\n').forEach((line, index) => {
-      if (line.includes('NAME="')) {
-        const extXStreamInf = line.match(/#EXT-X-STREAM-INF/)
-        if (extXStreamInf) {
-          const name = line.match(/NAME="([^"]*)"/)?.[1] ?? ''
-          const url = lines[index + 1]?.trim()
-          m3u8List.push({
-            name,
-            quality:
-              QUALITY_CODE_MAP[name as unknown as keyof typeof QUALITY_CODE_MAP],
-            url: getXUrl(url),
-          })
-        }
+      if (res && !res.state) {
+        throw new Drive115Error(
+          res.message || 'Not found m3u8 file',
+          Drive115ErrorCode.NotFoundM3u8File,
+        )
       }
-    })
-
-    // 按照 UD HD BD 排序
-    m3u8List.sort((a, b) => b.quality - a.quality)
-    return m3u8List
+    }
+    return parseM3u8MasterManifest(htmlText, url)
   }
 
   /** 获取 m3u8 列表 */

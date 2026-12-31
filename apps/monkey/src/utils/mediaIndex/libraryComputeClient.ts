@@ -104,36 +104,74 @@ function sendWorkerRequest(
   })
 }
 
+function resetWorker(worker: Worker) {
+  try {
+    worker.terminate()
+  }
+  catch {
+    // 忽略终止异常
+  }
+  if (activeWorker === worker)
+    activeWorker = null
+  workerPromise = null
+}
+
+function waitForWorkerWithSignal(
+  promise: Promise<Worker | null>,
+  signal?: AbortSignal,
+): Promise<Worker | null> {
+  if (!signal)
+    return promise
+  if (signal.aborted)
+    return Promise.reject(signal.reason ?? new DOMException('计算已取消', 'AbortError'))
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      reject(signal.reason ?? new DOMException('计算已取消', 'AbortError'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (worker) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(worker)
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
+}
+
 async function getReadyWorker(signal?: AbortSignal): Promise<Worker | null> {
   if (!isWorkerSupported())
     return null
+  if (signal?.aborted)
+    throw signal.reason ?? new DOMException('计算已取消', 'AbortError')
   if (activeWorker)
     return activeWorker
-  if (workerPromise)
-    return workerPromise
 
-  workerPromise = (async () => {
-    const worker = new LibraryComputeWorker()
-    try {
-      const response = await sendWorkerRequest(
-        worker,
-        { id: nextRequestId++, type: 'ping' },
-        { signal, timeoutMs: WORKER_START_TIMEOUT_MS },
-      )
-      if (response.type !== 'ready')
-        throw new Error('LibraryCompute Worker 握手失败')
-      activeWorker = worker
-      return worker
-    }
-    catch {
-      worker.terminate()
-      activeWorker = null
-      workerPromise = null
-      return null
-    }
-  })()
+  if (!workerPromise) {
+    workerPromise = (async () => {
+      const worker = new LibraryComputeWorker()
+      try {
+        const response = await sendWorkerRequest(
+          worker,
+          { id: nextRequestId++, type: 'ping' },
+          { timeoutMs: WORKER_START_TIMEOUT_MS },
+        )
+        if (response.type !== 'ready')
+          throw new Error('LibraryCompute Worker 握手失败')
+        activeWorker = worker
+        return worker
+      }
+      catch {
+        resetWorker(worker)
+        return null
+      }
+    })()
+  }
 
-  return workerPromise
+  return waitForWorkerWithSignal(workerPromise, signal)
 }
 
 function toPlainRecord<T>(record: Readonly<Record<string, T>> | undefined): Record<string, T> | undefined {
@@ -252,6 +290,7 @@ export async function aggregateLibraryEntriesAsync(
       catch (cause) {
         if (signal?.aborted)
           throw cause
+        resetWorker(worker)
       }
     }
   }
@@ -311,6 +350,7 @@ export async function analyzeDuplicateGroupsInWorker(
       catch (cause) {
         if (signal?.aborted)
           throw cause
+        resetWorker(worker)
       }
     }
   }

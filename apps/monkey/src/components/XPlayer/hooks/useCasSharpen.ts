@@ -113,6 +113,7 @@ export function useCasSharpen(options: {
   sharpness: Ref<number>
   engineSetting: Ref<SharpnessEngineSetting>
   sourceKey: ComputedRef<string>
+  coreType?: ComputedRef<string | undefined>
 }) {
   const casStatus = shallowRef<CasRuntimeStatus>('idle')
   const isCasActive = computed(() => casStatus.value === 'active')
@@ -413,7 +414,7 @@ export function useCasSharpen(options: {
   )
 
   watch(
-    () => options.sourceKey.value,
+    () => [options.sourceKey.value, options.coreType?.value] as const,
     () => {
       if (casStatus.value === 'fallback-svg')
         casStatus.value = 'idle'

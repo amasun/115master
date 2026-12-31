@@ -133,4 +133,13 @@ describe('folderMeta codec & inheritance', () => {
       matchedByFolderName: true,
     })
   })
+
+  it('truncates userNote before [115M]...[/115M] block when exceeding MAX_FOLDER_DESC_LENGTH', async () => {
+    const { encodeFolderRuleIntoDesc, decodeFolderRuleFromDesc, FOLDER_META_END, MAX_FOLDER_DESC_LENGTH } = await import('../folderMeta')
+    const longNote = '用户备注'.repeat(600)
+    const encoded = encodeFolderRuleIntoDesc(longNote, { mode: 'cinema', notJunk: true })
+    expect(encoded.length).toBeLessThanOrEqual(MAX_FOLDER_DESC_LENGTH)
+    expect(encoded.endsWith(FOLDER_META_END)).toBe(true)
+    expect(decodeFolderRuleFromDesc(encoded)).toEqual({ mode: 'cinema', notJunk: true })
+  })
 })

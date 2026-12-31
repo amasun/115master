@@ -113,6 +113,10 @@ export async function syncDriveFolderLabels(options?: {
 }): Promise<{ folderLabels: FolderLabelsMap, folderCount: number, labelCount: number }> {
   const delayMs = options?.delayMs ?? DEFAULT_SYNC_DELAY_MS
   const labelsRes = await drive115.tag.getLabels({ offset: 0, limit: 200 })
+  if (!labelsRes.state) {
+    const errRecord = labelsRes as { error?: string, message?: string }
+    throw new Error(errRecord.error || errRecord.message || '获取 115 标签列表失败')
+  }
   const tagList = Array.isArray(labelsRes.data?.list) ? labelsRes.data.list : []
   const folderLabels: FolderLabelsMap = {}
 
@@ -144,6 +148,10 @@ export async function syncDriveFolderLabels(options?: {
         limit,
         show_dir: 1,
       })
+      if (!res.state) {
+        const errRecord = res as { error?: string, message?: string }
+        throw new Error(errRecord.error || errRecord.message || `获取标签「${tagName}」文件夹列表失败`)
+      }
       const rows = Array.isArray(res.data) ? res.data as RawLabeledEntry[] : []
       for (const row of rows) {
         const folderCid = isFolderItem(row)

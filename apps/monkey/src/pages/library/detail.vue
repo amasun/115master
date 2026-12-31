@@ -1320,12 +1320,17 @@ async function handleRenameActiveFile() {
   if (!file)
     return
 
+  const sourceMediaKey = mediaKey.value
   await fileActions.renameFile(file, {
     onRenamed: (renamedFile) => {
       const updatedEntry = store.entries.find(item => item.files.some(f => f.fid === renamedFile.fid))
       if (!updatedEntry)
         return
-      if (updatedEntry.mediaKey !== mediaKey.value) {
+      if (
+        updatedEntry.mediaKey !== sourceMediaKey
+        && route.name === 'library-detail'
+        && String(route.params.mediaKey ?? '') === sourceMediaKey
+      ) {
         void router.replace({
           name: 'library-detail',
           params: { mediaKey: updatedEntry.mediaKey },

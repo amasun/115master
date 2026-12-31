@@ -795,7 +795,8 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
             if (!cachedName)
               return
             const customTitle = customCollections.value[cid]?.title?.trim()
-            if (!customTitle && item.meta && item.meta.title !== cachedName) {
+            const ruleTitle = folderRules.value[cid]?.title?.trim()
+            if (!customTitle && !ruleTitle && item.meta && item.meta.title !== cachedName) {
               patchedCollections.set(index, {
                 ...item,
                 meta: {

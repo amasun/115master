@@ -72,6 +72,8 @@ export class Thunder {
 
     const url = `${this.domain}/oracle/subtitle?name=${encodeURIComponent(keyword)}`
     const response = await this.request.get(url)
+    if (!response.ok)
+      throw new Error(`Thunder API HTTP error: ${response.status}`)
     const data: ThunderSubtitleResponse = await response.json()
 
     if (data.code !== 0 || data.result !== 'ok')
@@ -108,7 +110,9 @@ export class Thunder {
   }
 
   private async getSubtitleBlob(url: string): Promise<Blob> {
-    const response = await this.request.get(url)
+    const response = await this.request.get(url, { responseType: 'blob' })
+    if (!response.ok)
+      throw new Error(`Thunder subtitle download failed: HTTP ${response.status}`)
     return response.blob()
   }
 }

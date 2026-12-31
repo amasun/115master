@@ -137,10 +137,10 @@
             <select
               :value="thumbnailSettings.samplingInterval.value"
               class="select select-sm bg-base-200 border-base-content/20 w-30 appearance-none"
+              @change="handleSamplingIntervalChange"
             >
               <option
                 v-for="interval in samplingIntervals" :key="interval" :value="interval"
-                @change="thumbnailSettings.setSamplingInterval(interval)"
               >
                 {{ interval }} S
               </option>
@@ -236,5 +236,12 @@ function handlePercentageSeekChange(event: Event) {
   const target = event.target as HTMLInputElement
   const value = Number(target.value)
   rootEmit('update:percentageSeek', value)
+}
+
+/** 处理最大采样间隔变化 */
+function handleSamplingIntervalChange(event: Event) {
+  const target = event.target as HTMLSelectElement
+  const value = Number(target.value)
+  thumbnailSettings.setSamplingInterval(value)
 }
 </script>

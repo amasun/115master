@@ -500,15 +500,12 @@ export async function pullVideoMetaFromFileDesc(fileId: string): Promise<VideoMe
   }
 }
 
-/** 将视频备注增量合并并无损写回 115 文件备注（保留打点块与用户手写文字） */
-export async function pushVideoMetaToFileDesc(
-  fileId: string,
+const pushQueueByFid = new Map<string, Promise<unknown>>()
+
+async function executePushVideoMetaToFileDesc(
+  key: string,
   patch: Partial<VideoMetaRecord>,
 ): Promise<{ ok: boolean, meta: VideoMetaRecord | null, truncated?: boolean }> {
-  const key = fileId.trim()
-  if (!key || key === '0')
-    return { ok: false, meta: null }
-
   const local = readStoredVideoMetaMap()[key] ?? null
   const optimistic = mergeVideoMetaPatch(local, patch)
   upsertStoredVideoMeta(key, optimistic)
@@ -542,4 +539,26 @@ export async function pushVideoMetaToFileDesc(
   catch {
     return { ok: false, meta: optimistic }
   }
+}
+
+/** 将视频备注增量合并并无损写回 115 文件备注（保留打点块与用户手写文字），按 fid 串行化读-改-写 */
+export function pushVideoMetaToFileDesc(
+  fileId: string,
+  patch: Partial<VideoMetaRecord>,
+): Promise<{ ok: boolean, meta: VideoMetaRecord | null, truncated?: boolean }> {
+  const key = fileId.trim()
+  if (!key || key === '0')
+    return Promise.resolve({ ok: false, meta: null })
+
+  const prev = pushQueueByFid.get(key) ?? Promise.resolve()
+  const task = prev.then(
+    () => executePushVideoMetaToFileDesc(key, patch),
+    () => executePushVideoMetaToFileDesc(key, patch),
+  )
+  pushQueueByFid.set(key, task)
+  void task.finally(() => {
+    if (pushQueueByFid.get(key) === task)
+      pushQueueByFid.delete(key)
+  })
+  return task
 }

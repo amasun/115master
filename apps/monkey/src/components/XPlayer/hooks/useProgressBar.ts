@@ -39,7 +39,7 @@ export function useProgressBar(ctx: PlayerContext) {
   /** 当前播放进度 */
   const progressValue = computed(() => {
     return (
-      ((ctx.playerCore.value?.currentTime ?? 0) / (ctx.playerCore.value?.duration ?? 1)) * 100
+      ((ctx.playerCore.value?.currentTime ?? 0) / (ctx.playerCore.value?.duration || 1)) * 100
     )
   })
   /** 视频时长 */
@@ -196,8 +196,14 @@ export function useProgressBar(ctx: PlayerContext) {
   function handleGlobalMouseUp(event: MouseEvent) {
     document.removeEventListener('mousemove', handleGlobalMouseMove)
     document.removeEventListener('mouseup', handleGlobalMouseUp)
-    if (!progressBarWrapperRef.value)
+    if (!progressBarWrapperRef.value) {
+      isDragging.value = false
+      isInProgressBar.value = false
+      ctx.controls.setDragging(false)
+      ctx.controls.setDisabledHideOnMouseLeave(false)
+      hidePreview()
       return
+    }
     const position = calculatePosition(event, progressBarWrapperRef.value)
     stopDragging(position)
     if (!isInProgressBar.value || !isPointerInsideWrapper(event)) {
@@ -218,8 +224,14 @@ export function useProgressBar(ctx: PlayerContext) {
 
   watch(progressBarWrapperRef, (el) => {
     if (!el) {
+      document.removeEventListener('mousemove', handleGlobalMouseMove)
+      document.removeEventListener('mouseup', handleGlobalMouseUp)
+      if (isDragging.value) {
+        isDragging.value = false
+        ctx.controls.setDragging(false)
+        ctx.controls.setDisabledHideOnMouseLeave(false)
+      }
       isInProgressBar.value = false
-      isDragging.value = false
       hidePreview()
     }
   })
@@ -232,6 +244,15 @@ export function useProgressBar(ctx: PlayerContext) {
   onUnmounted(() => {
     document.removeEventListener('mousemove', handleGlobalMouseMove)
     document.removeEventListener('mouseup', handleGlobalMouseUp)
+    if (longPressTimer) {
+      clearTimeout(longPressTimer)
+      longPressTimer = null
+    }
+    if (isDragging.value) {
+      isDragging.value = false
+      ctx.controls.setDragging(false)
+      ctx.controls.setDisabledHideOnMouseLeave(false)
+    }
   })
 
   return {

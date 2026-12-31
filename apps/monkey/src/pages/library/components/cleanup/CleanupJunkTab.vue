@@ -1030,7 +1030,13 @@ onUnmounted(() => {
 const selectedFiles = computed(() =>
   visibleJunkItems.value
     .filter(item => selectedJunkFids.value.has(item.fid))
-    .map(item => ({ fid: item.fid, cid: item.cid, name: item.name, size: item.size })),
+    .map(item => ({
+      fid: item.fid,
+      cid: item.cid,
+      name: item.name,
+      size: item.size,
+      ...(item.isFolder ? { isFolder: true } : {}),
+    })),
 )
 
 const badgeCount = computed(() =>

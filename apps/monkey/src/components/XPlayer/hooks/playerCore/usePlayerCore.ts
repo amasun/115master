@@ -1,5 +1,6 @@
 import type { PlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
 import { syncRef, toReactive } from '@vueuse/core'
+import { effectScope } from 'vue'
 import { EVENTS } from '@/components/XPlayer/events'
 import { PlayerCoreType } from './types'
 import { useAvPlayerCore } from './useAvPlayerCore'
@@ -13,23 +14,32 @@ export function usePlayerCoreDecorator(usePlayerCore:
   | typeof useHlsPlayerCore
   | typeof useNativePlayerCore
   | typeof useAvPlayerCore, ctx: PlayerContext) {
-  const player = usePlayerCore(ctx)
+  const scope = effectScope(true)
+  const { player, syncRefList } = scope.run(() => {
+    const core = usePlayerCore(ctx)
+    const refs = [
+      syncRef(ctx.rootPropsVm.muted, core.muted),
+      syncRef(ctx.rootPropsVm.playbackRate, core.playbackRate),
+      syncRef(ctx.rootPropsVm.volume, core.volume),
+      syncRef(ctx.rootPropsVm.autoPlay, core.autoPlay),
+    ]
+    return { player: core, syncRefList: refs }
+  })!
 
   const noop = () => {}
-  ctx.eventMitt.on(EVENTS.CANPLAY, ctx.rootProps.onCanplay ?? noop)
-  ctx.eventMitt.on(EVENTS.TIMEUPDATE, ctx.rootProps.onTimeupdate ?? noop)
-  ctx.eventMitt.on(EVENTS.SEEKING, ctx.rootProps.onSeeking ?? noop)
-  ctx.eventMitt.on(EVENTS.SEEKED, ctx.rootProps.onSeeked ?? noop)
-  ctx.eventMitt.on(EVENTS.ENDED, ctx.rootProps.onEnded ?? noop)
-  ctx.eventMitt.on(EVENTS.ERROR, ctx.rootProps.onError ?? noop)
+  const onCanplay = ctx.rootProps.onCanplay ?? noop
+  const onTimeupdate = ctx.rootProps.onTimeupdate ?? noop
+  const onSeeking = ctx.rootProps.onSeeking ?? noop
+  const onSeeked = ctx.rootProps.onSeeked ?? noop
+  const onEnded = ctx.rootProps.onEnded ?? noop
+  const onError = ctx.rootProps.onError ?? noop
 
-  /** 同步响应式数据 */
-  const syncRefList = [
-    syncRef(ctx.rootPropsVm.muted, player.muted),
-    syncRef(ctx.rootPropsVm.playbackRate, player.playbackRate),
-    syncRef(ctx.rootPropsVm.volume, player.volume),
-    syncRef(ctx.rootPropsVm.autoPlay, player.autoPlay),
-  ]
+  ctx.eventMitt.on(EVENTS.CANPLAY, onCanplay)
+  ctx.eventMitt.on(EVENTS.TIMEUPDATE, onTimeupdate)
+  ctx.eventMitt.on(EVENTS.SEEKING, onSeeking)
+  ctx.eventMitt.on(EVENTS.SEEKED, onSeeked)
+  ctx.eventMitt.on(EVENTS.ENDED, onEnded)
+  ctx.eventMitt.on(EVENTS.ERROR, onError)
 
   /** 取消同步响应式数据 */
   const unSyncRefList = () => {
@@ -55,9 +65,19 @@ export function usePlayerCoreDecorator(usePlayerCore:
     },
     /** 销毁 */
     destroy: async () => {
-      unSyncRefList()
-      ctx.eventMitt.emitter.all.clear()
-      await player.destroy()
+      try {
+        unSyncRefList()
+        ctx.eventMitt.off(EVENTS.CANPLAY, onCanplay)
+        ctx.eventMitt.off(EVENTS.TIMEUPDATE, onTimeupdate)
+        ctx.eventMitt.off(EVENTS.SEEKING, onSeeking)
+        ctx.eventMitt.off(EVENTS.SEEKED, onSeeked)
+        ctx.eventMitt.off(EVENTS.ENDED, onEnded)
+        ctx.eventMitt.off(EVENTS.ERROR, onError)
+        await player.destroy()
+      }
+      finally {
+        scope.stop()
+      }
     },
   })
 }

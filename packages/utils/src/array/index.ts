@@ -10,9 +10,10 @@
  * intervalArray(0, 10, 3) // [0, 3, 6, 9]
  */
 export function intervalArray(start: number, end: number, interval: number): number[] {
-  const diff = end - start
-  const array = []
-  for (let i = 0; i < diff; i += interval) {
+  if (interval <= 0 || end <= start)
+    return []
+  const array: number[] = []
+  for (let i = start; i < end; i += interval) {
     array.push(i)
   }
   return array

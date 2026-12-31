@@ -156,4 +156,37 @@ describe('subtitle', () => {
     expect(host.textContent).not.toContain('毫秒字幕')
     logger.info('毫秒时间解析和播放推进验证完成')
   })
+
+  it('支持 ass 字幕格式解析与显示', async () => {
+    const logger = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    }
+    const assSubtitle: Subtitle = {
+      id: 'ass-sub',
+      raw: {
+        text: async () => '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\b1}院线 ASS 字幕',
+      } as Blob,
+      format: 'ass',
+      label: 'ass-sub',
+      srclang: 'zh-CN',
+      kind: 'subtitles',
+    }
+    const current = ref<Subtitle | null>(assSubtitle)
+    const host = document.createElement('div')
+    mocks.context = {
+      subtitles: { current },
+      cssVar: { safeAreaBottom: ref('0px') },
+      refs: { playerElementRef: shallowRef(document.createElement('div')) },
+      playerCore: ref({ currentTime: 2 }),
+      logger,
+    } as unknown as PlayerContext
+
+    const app = createApp(SubtitleView)
+    app.mount(host)
+    apps.push(app)
+
+    await vi.waitFor(() => expect(host.textContent).toContain('院线 ASS 字幕'))
+  })
 })

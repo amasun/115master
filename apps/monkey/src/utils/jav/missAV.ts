@@ -66,8 +66,9 @@ export class MissAV extends Jav {
       if (!redirectUrl) {
         throw new Jav.PageError()
       }
-      this.detailUrl = redirectUrl
-      avNumberPageResponse = await this.request.get(redirectUrl)
+      const resolvedRedirectUrl = new URL(redirectUrl, detailUrl).href
+      this.detailUrl = resolvedRedirectUrl
+      avNumberPageResponse = await this.request.get(resolvedRedirectUrl)
     }
     if (avNumberPageResponse.status === 404) {
       throw new Jav.NotFound()

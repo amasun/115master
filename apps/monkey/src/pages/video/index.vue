@@ -904,7 +904,7 @@ const handleChangeVideo = useLockFn(changeVideo)
 
 /** 开始自动缓冲缩略图 */
 function handleStartAutoBuffer(ctx?: PlayerContext) {
-  DataThumbnails.autoBuffer(params.pickCode.value ?? '')
+  void DataThumbnails.autoBuffer(params.pickCode.value ?? '').catch(() => {})
   applyPlaybackMetaOnCanplay(ctx)
 }
 
@@ -1157,6 +1157,7 @@ async function loadData(isFirst = true) {
         || folderMode === 'cinema'
       const avNumber = isCinema ? '' : (getAvNumber(res.file_name) || '')
 
+      const prevCid = params.cid.value
       params.cid.value = res.parent_id
 
       recordWatchHistoryToStorage({
@@ -1186,7 +1187,7 @@ async function loadData(isFirst = true) {
       )
 
       // 加载播放列表（cid 变化时或首次加载）
-      if (res.parent_id && (isFirst || params.cid.value !== res.parent_id)) {
+      if (res.parent_id && (isFirst || prevCid !== res.parent_id)) {
         DataPlaylist.execute(0, res.parent_id)
       }
     }),
@@ -1378,6 +1379,7 @@ watch(
       DataThumbnails.destory()
       DataVideoSources.clear()
       DataHistory.clear()
+      DataFileInfo.clear()
       DataSubtitles.clear()
       DataMovieInfo.clear()
 

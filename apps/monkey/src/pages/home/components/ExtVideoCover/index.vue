@@ -185,12 +185,17 @@ function openPhotoSwipe(index: number) {
   lightbox.value.loadAndOpen(index)
 }
 
+/** 组件是否已卸载 */
+let isUnmounted = false
+
 // 监听有效图片变化，初始化 PhotoSwipe
 watch(
   () => videoCover.isReady,
   async (isReady) => {
     if (isReady) {
       await nextTick()
+      if (isUnmounted)
+        return
       initPhotoSwipe()
     }
   },
@@ -198,6 +203,7 @@ watch(
 
 // 组件销毁时清理
 onBeforeUnmount(() => {
+  isUnmounted = true
   if (lightbox.value) {
     lightbox.value.destroy()
     lightbox.value = null

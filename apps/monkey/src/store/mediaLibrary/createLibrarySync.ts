@@ -133,9 +133,26 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
 
       const mergedMeta = new Map(cachedMeta)
       ctx.metaMap.value.forEach((meta, key) => {
-        if (!mergedMeta.has(key))
+        const cached = mergedMeta.get(key)
+        if (!cached || (meta.updatedAt ?? 0) > (cached.updatedAt ?? 0))
           mergedMeta.set(key, meta)
       })
+
+      const mergedActorWorksByKey = new Map<string, ActorWorksCacheEntry>()
+      for (const item of cachedActorWorks)
+        mergedActorWorksByKey.set(item.actorKey, item)
+      for (const item of ctx.actorWorks.value) {
+        const cached = mergedActorWorksByKey.get(item.actorKey)
+        if (!cached || (item.cachedAt ?? 0) > (cached.cachedAt ?? 0))
+          mergedActorWorksByKey.set(item.actorKey, item)
+      }
+
+      const mergedMarkers: Record<string, MarkerDoc> = { ...markers }
+      for (const [key, doc] of Object.entries(ctx.markerDocs.value)) {
+        const cached = mergedMarkers[key]
+        if (!cached || (doc.updatedAt ?? 0) > (cached.updatedAt ?? 0))
+          mergedMarkers[key] = doc
+      }
 
       ctx.videos.value = snapshot.items
       ctx.lastIndexedAt.value = snapshot.lastSyncAt
@@ -145,8 +162,8 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
         lastSyncAt: snapshot.lastSyncAt,
       }
       ctx.metaMap.value = mergedMeta
-      ctx.actorWorks.value = cachedActorWorks
-      ctx.markerDocs.value = markers
+      ctx.actorWorks.value = Array.from(mergedActorWorksByKey.values())
+      ctx.markerDocs.value = mergedMarkers
       if (ctx.rebuildEntriesAsync)
         await ctx.rebuildEntriesAsync()
       else
@@ -457,12 +474,10 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
         }
       }
     }
-    if (ctx.videos.value.length > 0) {
-      if (ctx.rebuildEntriesAsync)
-        await ctx.rebuildEntriesAsync()
-      else
-        ctx.rebuildEntries()
-    }
+    if (ctx.rebuildEntriesAsync)
+      await ctx.rebuildEntriesAsync()
+    else
+      ctx.rebuildEntries()
   }
 
   function ensureNativeDeleteSyncListener() {
@@ -500,13 +515,15 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
           readAllCustomAvatars(),
         ])
 
-        const nextAvatarUrls: Record<string, string> = {}
+        const currentAvatarUrls = ctx.customAvatarUrls.value
+        const mergedAvatarUrls: Record<string, string> = { ...currentAvatarUrls }
         avatars.forEach((record, key) => {
+          if (mergedAvatarUrls[key])
+            return
           if (record.blob instanceof Blob && record.blob.size > 0)
-            nextAvatarUrls[key] = URL.createObjectURL(record.blob)
+            mergedAvatarUrls[key] = URL.createObjectURL(record.blob)
         })
-        Object.values(ctx.customAvatarUrls.value).forEach(url => URL.revokeObjectURL(url))
-        ctx.customAvatarUrls.value = nextAvatarUrls
+        ctx.customAvatarUrls.value = mergedAvatarUrls
 
         if (cachedActorWorks.length > 0) {
           ctx.actorWorks.value = cachedActorWorks

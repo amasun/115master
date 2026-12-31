@@ -11,6 +11,8 @@ export function useSubtitles(ctx: PlayerContext) {
 
   /** 上一个字幕 */
   const previousSubtitle = ref<Subtitle | null>(null)
+  /** 上一个内嵌字幕轨道 ID */
+  let previousEmbeddedTrackId: number | null = null
 
   /** 用户是否已经明确选择或关闭字幕 */
   let hasExplicitPreference = false
@@ -54,7 +56,7 @@ export function useSubtitles(ctx: PlayerContext) {
   }
 
   /** 切换字幕 */
-  const change = (subtitle: Subtitle | null, init = false) => {
+  const change = (subtitle: Subtitle | null, init = false, keepEmbedded = false) => {
     if (!init) {
       hasExplicitPreference = true
       preferredSubtitleId = subtitle?.id ?? null
@@ -64,6 +66,10 @@ export function useSubtitles(ctx: PlayerContext) {
     }
     if (subtitle) {
       previousSubtitle.value = subtitle
+      void ctx.playerCore?.value?.setSubtitleTrack?.(null)
+    }
+    else if (!init && !keepEmbedded) {
+      void ctx.playerCore?.value?.setSubtitleTrack?.(null)
     }
     current.value = subtitle
     if (!init) {
@@ -114,14 +120,34 @@ export function useSubtitles(ctx: PlayerContext) {
 
   /** 切换字幕开关 */
   const toggleEnabled = () => {
+    const core = ctx.playerCore?.value
+    const activeEmbeddedId = core?.subtitleTrackId ?? null
+
     if (current.value) {
       change(null)
+    }
+    else if (activeEmbeddedId !== null && core?.setSubtitleTrack) {
+      previousEmbeddedTrackId = activeEmbeddedId
+      void core.setSubtitleTrack(null)
     }
     else if (previousSubtitle.value) {
       change(previousSubtitle.value)
     }
+    else if (previousEmbeddedTrackId !== null && core?.setSubtitleTrack) {
+      change(null, false, true)
+      void core.setSubtitleTrack(previousEmbeddedTrackId)
+    }
+    else if (defaultSubtitle.value) {
+      change(defaultSubtitle.value)
+    }
+    else if ((core?.subtitleTracks?.length ?? 0) > 0 && core?.setSubtitleTrack) {
+      const firstTrack = core.subtitleTracks[0]!
+      previousEmbeddedTrackId = firstTrack.id
+      change(null, false, true)
+      void core.setSubtitleTrack(firstTrack.id)
+    }
     else {
-      change(defaultSubtitle.value ?? null)
+      change(null)
     }
   }
 

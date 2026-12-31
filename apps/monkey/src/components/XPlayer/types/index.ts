@@ -70,6 +70,8 @@ export interface VideoSource {
   quality: number
   /** 显示的画质值（可选） */
   displayQuality?: string | number
+  /** 保留关联 #EXT-X-MEDIA 音轨/字幕轨的单清晰度 Master 清单 */
+  masterManifest?: string
   /** hls 配置 */
   hlsConfig?: {
     // 其他配置

@@ -243,9 +243,9 @@ watch(
 
 // 暴露方法
 defineExpose({
-  togglePlay: playerCore.value?.togglePlay,
+  togglePlay: () => playerCore.value?.togglePlay(),
   interruptSource: source.interruptSource,
-  seekTo: playerCore.value?.seek,
+  seekTo: (time: number) => playerCore.value?.seek(time),
   segmentOnlyMode: markers.segmentOnlyMode,
   seekToMarker: (marker: MarkerItem) => markers.seekTo(marker),
   markInAtCurrentTime: () => markers.markInAtCurrentTime(),

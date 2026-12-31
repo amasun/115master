@@ -102,8 +102,9 @@ export function extractDeletedFidsFromRequestBody(body: unknown, url?: string): 
   return Array.from(fids)
 }
 
-/** 从本地视频索引快照中移除已删除的 fid / cid（含同目录下子视频）并广播跨标签同步 */
-export async function removeFidsFromVideoIndex(fids: string[]): Promise<number> {
+let removeIndexQueue: Promise<void> = Promise.resolve()
+
+async function executeRemoveFidsFromVideoIndex(fids: string[]): Promise<number> {
   if (fids.length === 0)
     return 0
 
@@ -136,6 +137,16 @@ export async function removeFidsFromVideoIndex(fids: string[]): Promise<number> 
 
   logger.info(`已同步移除原生 115 删除的 ${removedCount} 条本地视频索引`)
   return removedCount
+}
+
+/** 从本地视频索引快照中移除已删除的 fid / cid（含同目录下子视频）并广播跨标签同步 */
+export function removeFidsFromVideoIndex(fids: string[]): Promise<number> {
+  if (fids.length === 0)
+    return Promise.resolve(0)
+
+  const task = removeIndexQueue.then(() => executeRemoveFidsFromVideoIndex(fids))
+  removeIndexQueue = task.then(() => undefined, () => undefined)
+  return task
 }
 
 function getRequestUrl(input: RequestInfo | URL): string {

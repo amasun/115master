@@ -32,6 +32,7 @@
         :class="aspectMode === 'portrait' && isRightHalfPortrait ? 'object-right' : 'object-center'"
         draggable="false"
         @load="handleThumbLoad"
+        @error="handleThumbError"
       >
       <div
         v-else
@@ -305,6 +306,7 @@ const isRightHalfPortrait = shallowRef(false)
 let activeController: AbortController | null = null
 let activeResource: PosterThumbResource | null = null
 let loadedMediaKey = ''
+let retriedRevokedBlob = false
 
 const primaryFile = computed(() => props.entry.files[0])
 const isEpisodeEntry = computed(() => props.entry.kind === 'tv' || isSameFolderEpisodeGroup(props.entry.files))
@@ -460,6 +462,15 @@ function cleanupResource() {
   isRightHalfPortrait.value = false
 }
 
+function handleThumbError() {
+  if (!thumbUrl.value.startsWith('blob:') || retriedRevokedBlob)
+    return
+  retriedRevokedBlob = true
+  cleanupResource()
+  if (hasEnteredViewport.value)
+    void refreshThumb(false)
+}
+
 function handleThumbLoad(event: Event) {
   const image = event.currentTarget as HTMLImageElement | null
   if (!image)
@@ -501,6 +512,8 @@ async function refreshThumb(keepCurrentWhileLoading = false) {
     activeResource = resource ?? null
     thumbUrl.value = resource?.url ?? ''
     loadedMediaKey = resource ? props.entry.mediaKey : ''
+    if (resource)
+      retriedRevokedBlob = false
     if (!resource)
       isRightHalfPortrait.value = false
     if (prevResource && prevResource !== resource)
@@ -563,10 +576,7 @@ onActivated(() => {
 
 onDeactivated(() => {
   store.cancelScrape(props.entry.mediaKey)
-  if (activeController) {
-    activeController.abort()
-    activeController = null
-  }
+  cleanupResource()
 })
 
 onUnmounted(() => {

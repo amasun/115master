@@ -4,6 +4,7 @@ import {
   canOpenAudioTrackMenu,
   canSwitchAudioTrack,
   canSwitchCoreForAudioTrack,
+  canSwitchRawForAudioTrack,
 } from '../audioTrack'
 
 const tracks = [
@@ -60,5 +61,17 @@ describe('canSwitchAudioTrack', () => {
     expect(canSwitchAudioTrack(nativeFallback)).toBe(false)
     expect(canSwitchCoreForAudioTrack(nativeFallback)).toBe(true)
     expect(canOpenAudioTrackMenu(nativeFallback)).toBe(true)
+  })
+
+  it('allows opening menu on Hls core when raw source is available', () => {
+    const hlsCore = {
+      canplay: true,
+      type: PlayerCoreType.Hls,
+      audioTracks: [{ id: 0, label: '默认', supported: true }],
+    }
+    expect(canSwitchRawForAudioTrack(hlsCore, false)).toBe(false)
+    expect(canOpenAudioTrackMenu(hlsCore, false)).toBe(false)
+    expect(canSwitchRawForAudioTrack(hlsCore, true)).toBe(true)
+    expect(canOpenAudioTrackMenu(hlsCore, true)).toBe(true)
   })
 })

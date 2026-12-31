@@ -23,11 +23,12 @@ interface PreloadScrollGroup {
 const preloadScrollGroups = new WeakMap<Element, PreloadScrollGroup>()
 
 function resolveRootRect(
-  scrollBox: Element,
+  scrollBox: Element | null | undefined,
   ownerDocument: Document,
   ownerWindow: Window,
 ) {
-  const measured = scrollBox === ownerDocument.body
+  const measured = !scrollBox
+    || scrollBox === ownerDocument.body
     || scrollBox === ownerDocument.documentElement
     ? { top: 0, bottom: ownerWindow.innerHeight }
     : scrollBox.getBoundingClientRect()
@@ -74,7 +75,7 @@ function mountPendingPreloadItems(
 /** 判断插件附加区是否已经进入列表视口附近。 */
 export function isWithinFileItemPreloadRange(
   container: HTMLElement,
-  scrollBox: Element,
+  scrollBox?: Element | null,
 ) {
   /**
    * ================================================================================
@@ -102,7 +103,7 @@ export function isWithinFileItemPreloadRange(
  */
 export function watchFileItemPreloadRange(
   container: HTMLElement,
-  scrollBox: Element,
+  scrollBox: Element | null | undefined,
   onEnter: () => void,
 ): () => void {
   /*
@@ -118,8 +119,8 @@ export function watchFileItemPreloadRange(
   logger.info('开始注册文件增强滚动预加载兜底')
 
   const ownerWindow = container.ownerDocument.defaultView
-  if (!ownerWindow) {
-    logger.info('文件增强滚动预加载兜底注册完成，无页面窗口')
+  if (!ownerWindow || !scrollBox) {
+    logger.info('文件增强滚动预加载兜底注册完成，无页面窗口或滚动容器')
     return () => {}
   }
 

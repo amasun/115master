@@ -212,4 +212,22 @@ describe('createLibrarySync staged startup and refresh', () => {
     expect(h.rebuildEntriesAsync).not.toHaveBeenCalled()
     expect(h.rebuildIndexOnly).not.toHaveBeenCalled()
   })
+
+  it('reloadFromCache() still calls rebuildEntriesAsync when snapshot items are empty', async () => {
+    const h = createSyncHarness()
+    await h.sync.init()
+    h.rebuildEntriesAsync.mockClear()
+
+    mockLoadSnapshot.mockResolvedValueOnce({
+      version: 1,
+      rootCids: ['0'],
+      lastFullSyncAt: 2000,
+      lastSyncAt: 2000,
+      items: [],
+    })
+
+    await h.sync.reloadFromCache()
+
+    expect(h.rebuildEntriesAsync).toHaveBeenCalledTimes(1)
+  })
 })

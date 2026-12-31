@@ -46,6 +46,18 @@ export class GMRequestCache implements IRequestCache {
       enableQuotaManagement: true,
       logger: appLogger.sub('GMRequestCache'),
     })
+    const cacheInternals = this.cache as unknown as {
+      estimateSize: (value: GMRequestCacheItem, key: string) => number | undefined
+    }
+    const baseEstimateSize = cacheInternals.estimateSize.bind(this.cache)
+    cacheInternals.estimateSize = (value, key) => {
+      const baseSize = baseEstimateSize(value, key)
+      const body = value?.serializedResponse?.body
+      if (body instanceof ArrayBuffer) {
+        return (baseSize ?? 0) + body.byteLength
+      }
+      return baseSize
+    }
     this.defaultCacheTime = defaultCacheTime
   }
 

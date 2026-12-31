@@ -182,6 +182,10 @@ export class MultipartUpload {
       throw new Error('Upload is already in progress')
     if (this._state === 'completed')
       throw new Error('Upload is already completed')
+    if (this._state === 'aborted')
+      throw new Error('Upload has been aborted')
+    if (this.params.filesize <= 0)
+      throw new Error('MultipartUpload does not support empty (0-byte) files')
 
     this._state = 'uploading'
     this._abort = new AbortController()
@@ -205,7 +209,11 @@ export class MultipartUpload {
     // Step 3: 初始化分片上传
     if (!this._uploadId) {
       this._objectKey = this._objectKey || `${this.params.filename}.${Date.now()}`
+      this._pickcode = this._pickcode || this._objectKey
       this._uploadId = await Oss.initMultipart(this._hostname, this._objectKey, creds)
+    }
+    else if (!this._pickcode && this._objectKey) {
+      this._pickcode = this._objectKey
     }
 
     // 初始化分片列表
@@ -219,8 +227,9 @@ export class MultipartUpload {
     /** 检查是否全部完成 */
     const allDone = this._parts.every(p => p.status === 'done')
     if (!allDone) {
-      this._state = 'paused'
-      throw new Error('Upload paused, not all parts completed')
+      if ((this._state as UploadState) !== 'aborted')
+        this._state = 'paused'
+      throw new Error((this._state as UploadState) === 'aborted' ? 'Upload aborted' : 'Upload paused, not all parts completed')
     }
 
     // Step 5: 合并分片
@@ -312,12 +321,21 @@ export class MultipartUpload {
     if (!hostname || !objectKey || !uploadId)
       return
 
+    const signal = this._abort?.signal
     while (part.retries <= this.maxRetries) {
+      if (signal?.aborted) {
+        part.status = 'pending'
+        return
+      }
       try {
         part.status = 'uploading'
         this.emitProgress()
 
         const data = await this.source.read(part.start, part.size)
+        if (signal?.aborted) {
+          part.status = 'pending'
+          return
+        }
         const etag = await Oss.uploadPart(
           hostname,
           objectKey,
@@ -325,6 +343,7 @@ export class MultipartUpload {
           part.partNumber,
           data,
           creds,
+          signal,
         )
 
         part.status = 'done'
@@ -334,6 +353,10 @@ export class MultipartUpload {
         return
       }
       catch (e) {
+        if (signal?.aborted) {
+          part.status = 'pending'
+          return
+        }
         part.retries++
         if (part.retries > this.maxRetries) {
           part.status = 'failed'

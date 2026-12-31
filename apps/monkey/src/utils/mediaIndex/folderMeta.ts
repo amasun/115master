@@ -290,7 +290,7 @@ function serializeFolderRuleBlock(rule: FolderMetaRule): string {
   return lines.join('\n')
 }
 
-/** 无损将目录规则写入既有备注，超长时优先裁剪过长的 overview */
+/** 无损将目录规则写入既有备注，超长时优先截断 userNote，绝不截断 `[115M]...[/115M]` 结构块 */
 export function encodeFolderRuleIntoDesc(
   existingDesc: string,
   rawRule: FolderMetaRule | null,
@@ -298,30 +298,50 @@ export function encodeFolderRuleIntoDesc(
   const userNote = extractUserNoteFromFolderDesc(existingDesc)
   const sanitized = sanitizeFolderMetaRule(rawRule)
   if (!sanitized)
-    return userNote
+    return userNote.slice(0, MAX_FOLDER_DESC_LENGTH)
 
-  const combine = (ruleToWrite: FolderMetaRule): string => {
+  const combine = (ruleToWrite: FolderMetaRule, noteToWrite: string): string => {
     const block = serializeFolderRuleBlock(ruleToWrite)
-    return userNote ? `${userNote}\n\n${block}` : block
+    return noteToWrite ? `${noteToWrite}\n\n${block}` : block
   }
 
-  let output = combine(sanitized)
+  let output = combine(sanitized, userNote)
   if (output.length <= MAX_FOLDER_DESC_LENGTH)
     return output
 
-  if (sanitized.overview) {
-    const overflow = output.length - MAX_FOLDER_DESC_LENGTH
-    const escaped = escapeOverview(sanitized.overview)
-    const targetLen = Math.max(0, escaped.length - overflow - 3)
-    const trimmedRaw = targetLen > 0 ? `${sanitized.overview.slice(0, targetLen).trim()}…` : undefined
-    const nextRule: FolderMetaRule = {
-      ...sanitized,
-      ...(trimmedRaw ? { overview: trimmedRaw } : { overview: undefined }),
+  let activeNote = userNote
+  const baseBlock = serializeFolderRuleBlock(sanitized)
+  if (activeNote) {
+    const maxNoteLen = MAX_FOLDER_DESC_LENGTH - baseBlock.length - 2
+    if (maxNoteLen > 0) {
+      activeNote = activeNote.slice(0, maxNoteLen).trimEnd()
+      output = combine(sanitized, activeNote)
+      if (output.length <= MAX_FOLDER_DESC_LENGTH)
+        return output
     }
-    output = combine(nextRule)
+    else {
+      activeNote = ''
+    }
   }
 
-  return output.slice(0, MAX_FOLDER_DESC_LENGTH)
+  let activeRule: FolderMetaRule = sanitized
+  output = combine(activeRule, activeNote)
+  if (output.length <= MAX_FOLDER_DESC_LENGTH)
+    return output
+
+  if (activeRule.overview) {
+    const overflow = output.length - MAX_FOLDER_DESC_LENGTH
+    const escaped = escapeOverview(activeRule.overview)
+    const targetLen = Math.max(0, escaped.length - overflow - 3)
+    const trimmedRaw = targetLen > 0 ? `${activeRule.overview.slice(0, targetLen).trim()}…` : undefined
+    activeRule = {
+      ...activeRule,
+      ...(trimmedRaw ? { overview: trimmedRaw } : { overview: undefined }),
+    }
+    output = combine(activeRule, activeNote)
+  }
+
+  return output
 }
 
 /** 返回从最顶层非 `'0'` 祖先到当前 `cid` 的有序目录链（去重且末尾必含当前 `cid`） */

@@ -209,6 +209,8 @@ export function useDataThumbnails(
     spriteAbortController = null
     spriteSession?.destroy()
     spriteSession = null
+    clipper?.destroy()
+    clipper = undefined
 
     try {
       isInited.value = false
@@ -244,10 +246,21 @@ export function useDataThumbnails(
       if (!source) {
         throw FRIENDLY_ERROR_MESSAGE.CANNOT_VIDEO_COVER_WITHOUT_TRANSCODING
       }
-      clipper = new M3U8ClipperNew({
+      const nextClipper = new M3U8ClipperNew({
         url: source.url,
       })
-      await clipper.open()
+      try {
+        await nextClipper.open()
+      }
+      catch (err) {
+        nextClipper.destroy()
+        throw err
+      }
+      if (currentId.value !== id) {
+        nextClipper.destroy()
+        return
+      }
+      clipper = nextClipper
 
       /** 动态计算采样间隔，根据视频时长调整 */
       initialSamplingInterval.value = interval ?? DEFAULT_SAMPLING_INTERVAL

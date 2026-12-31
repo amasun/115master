@@ -13,7 +13,7 @@ const DEFAULT_OPTIONS: RequestOptions = {
 function isChrome() {
   return (
     typeof GM_info !== 'undefined'
-    && GM_info.userAgentData.brands.some(brand => brand.brand === 'Google Chrome')
+    && Boolean(GM_info?.userAgentData?.brands?.some(brand => brand.brand === 'Google Chrome'))
   )
 }
 
@@ -37,18 +37,12 @@ export class GMRequest implements IRequest {
     _options: RequestOptions = {},
   ): Promise<ResponseType> {
     const options = { ...this.options, ..._options }
-    const urlRe = new URL(url)
-    if (options.params) {
-      Object.entries(options.params).forEach(([key, value]) => {
-        urlRe.searchParams.set(key, value.toString())
-      })
-    }
 
     // 谷歌浏览器才允许修改重定向行为，其他浏览器默认跟随重定向
     /** 否则会造成并发请求中 404 请求，也会导致其他的请求被 canceled */
     const redirect = isChrome() ? options.redirect || 'manual' : 'follow'
 
-    const requestUrl = urlRe.href
+    const requestUrl = this.processUrl(url, options.params)
 
     /** 检查是否启用缓存 */
     const useCache = options.cache !== 'no-cache' && this.cache
@@ -187,11 +181,26 @@ export class GMRequest implements IRequest {
               responseHeaders.append(key, value)
             })
 
-            const response = new Response(rawResponse.response, {
-              status: rawResponse.status,
-              statusText: rawResponse.statusText,
-              headers: responseHeaders,
-            })
+            let body: BodyInit | null = rawResponse.response
+            if ([204, 205, 304].includes(rawResponse.status)) {
+              body = null
+            }
+            else if (
+              options.responseType === 'json'
+              && body !== null
+              && body !== undefined
+              && typeof body !== 'string'
+            ) {
+              body = JSON.stringify(body)
+            }
+
+            const response = rawResponse.status === 0
+              ? Response.error()
+              : new Response(body, {
+                  status: rawResponse.status,
+                  statusText: rawResponse.statusText,
+                  headers: responseHeaders,
+                })
 
             if (
               options.maxResponseBytes !== undefined
@@ -260,7 +269,9 @@ export class GMRequest implements IRequest {
   ): Promise<void> {
     if (!this.cache)
       return
-    await this.cache.remove(url, options)
+    const mergedOptions = { ...this.options, ...options }
+    const requestUrl = this.processUrl(url, mergedOptions.params)
+    await this.cache.remove(requestUrl, mergedOptions)
   }
 
   /**
@@ -278,6 +289,19 @@ export class GMRequest implements IRequest {
    */
   getCache(): IRequestCache | undefined {
     return this.cache
+  }
+
+  private processUrl(
+    url: string,
+    params?: RequestOptions['params'],
+  ): string {
+    const urlRe = new URL(url)
+    if (params) {
+      Object.entries(params).forEach(([key, value]) => {
+        urlRe.searchParams.set(key, value.toString())
+      })
+    }
+    return urlRe.href
   }
 
   private parseResponseHeaders(headerStr: string): Record<string, string> {

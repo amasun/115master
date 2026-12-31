@@ -127,17 +127,18 @@ export class JavLibrary extends Jav {
   baseUrl = 'https://www.javlibrary.com/cn/'
   detailUrl = ''
   searchUrl = ''
-  private activeTransports = new Map<string, JavLibraryTransport[]>()
+  private activeTransports = new Map<string, { transports: JavLibraryTransport[], canceled: boolean }>()
 
   /** 取消当前番号尚未完成的工作页和 GM 传输。 */
   cancelInfoRequest(avNumber: string) {
     const requestKey = normalizeAvNumber(avNumber)
-    const transports = this.activeTransports.get(requestKey)
-    if (!transports)
+    const entry = this.activeTransports.get(requestKey)
+    if (!entry)
       return
 
     logger.info('开始取消 JavLibrary 番号资料传输', avNumber)
-    transports.forEach(transport => transport.cancel())
+    entry.canceled = true
+    entry.transports.forEach(transport => transport.cancel())
     this.activeTransports.delete(requestKey)
     logger.info('JavLibrary 番号资料传输取消完成', avNumber)
   }
@@ -178,9 +179,13 @@ export class JavLibrary extends Jav {
       GM_TRANSPORT_HEDGE_DELAY_MS,
     )
     const transports = [workerTransport, gmTransport]
-    this.activeTransports.set(expectedAvNumber, transports)
+    const entry = { transports, canceled: false }
+    this.activeTransports.set(expectedAvNumber, entry)
     try {
       const result = await firstExactTransport(expectedAvNumber, transports)
+      if (entry.canceled) {
+        throw new DOMException('请求已取消', 'AbortError')
+      }
       if (result) {
         transports.forEach((transport, index) => {
           if (index !== result.index)
@@ -196,7 +201,7 @@ export class JavLibrary extends Jav {
       throw new Jav.NotFound()
     }
     finally {
-      if (this.activeTransports.get(expectedAvNumber) === transports)
+      if (this.activeTransports.get(expectedAvNumber) === entry)
         this.activeTransports.delete(expectedAvNumber)
     }
   }

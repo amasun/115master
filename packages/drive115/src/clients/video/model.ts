@@ -6,6 +6,8 @@ export interface M3u8Item {
   url: string
   /** 质量 */
   quality: number
+  /** 保留关联 #EXT-X-MEDIA 音轨/字幕轨的单清晰度 Master 清单 */
+  masterManifest?: string
 }
 
 /** 下载结果 */

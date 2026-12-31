@@ -159,8 +159,8 @@
                 <span :class="[styles.item.label, isLegacyVisual && styles.item.legacyLabel]">演员</span>
                 <span v-if="extInfo.state.value?.actors" :class="[styles.item.value, !isLegacyVisual && styles.item.compactValue, isLegacyVisual && styles.item.legacyValue]">
                   <a
-                    v-for="actor in extInfo.state.value?.actors"
-                    :key="actor.url"
+                    v-for="(actor, index) in extInfo.state.value?.actors"
+                    :key="actor.url || actor.name || index"
                     :href="actor.url"
                     target="_blank"
                     :alt="actor.name"
@@ -176,8 +176,8 @@
                 <span :class="[styles.item.label, isLegacyVisual && styles.item.legacyLabel]">导演</span>
                 <span v-if="extInfo.state.value?.director" :class="[styles.item.value, !isLegacyVisual && styles.item.compactValue, isLegacyVisual && styles.item.legacyValue]">
                   <a
-                    v-for="director in extInfo.state.value?.director"
-                    :key="director.url"
+                    v-for="(director, index) in extInfo.state.value?.director"
+                    :key="director.url || director.name || index"
                     :href="director.url"
                     target="_blank"
                     :alt="director.name"
@@ -193,8 +193,8 @@
                 <span :class="[styles.item.label, isLegacyVisual && styles.item.legacyLabel]">分类</span>
                 <span v-if="extInfo.state.value?.category" :class="[styles.item.value, !isLegacyVisual && styles.item.compactValue, isLegacyVisual && styles.item.legacyValue]">
                   <a
-                    v-for="category in extInfo.state.value?.category"
-                    :key="category.url"
+                    v-for="(category, index) in extInfo.state.value?.category"
+                    :key="category.url || category.name || index"
                     :href="category.url"
                     target="_blank"
                     :alt="category.name"

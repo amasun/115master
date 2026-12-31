@@ -74,9 +74,9 @@ export function usePlaybackRate(ctx: PlayerContext) {
   const startLongPressFastForward = () => {
     if (!ctx.playerCore.value || fastForward.value)
       return
+    holdPlaybackRate.value = current.value
     fastForward.value = true
     set(longPressRate.value)
-    holdPlaybackRate.value = current.value
     if (ctx.playerCore.value.paused) {
       ctx.playerCore.value.play()
     }

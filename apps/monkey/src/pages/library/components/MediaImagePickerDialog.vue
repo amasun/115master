@@ -347,6 +347,7 @@ const uploadCompressedSize = shallowRef(0)
 const uploadError = shallowRef('')
 
 let activeController: AbortController | null = null
+let uploadSessionSeq = 0
 
 const dialogTitle = computed(() =>
   target.value?.mode === 'avatar' ? '更换演员头像' : '更换作品封面',
@@ -381,8 +382,10 @@ const selectedCandidate = computed(() =>
 )
 
 function cleanupPreviews() {
+  uploadSessionSeq += 1
   activeController?.abort()
   activeController = null
+  compressing.value = false
 
   Object.values(previewUrls.value).forEach(url => URL.revokeObjectURL(url))
   previewUrls.value = {}
@@ -592,6 +595,8 @@ async function handleSelectedFile(file: File) {
     return
   }
 
+  const seq = ++uploadSessionSeq
+  const mode = target.value?.mode
   uploadError.value = ''
   compressing.value = true
   if (uploadPreviewUrl.value) {
@@ -600,26 +605,34 @@ async function handleSelectedFile(file: File) {
   }
 
   try {
-    uploadRawBlob.value = file
-    uploadOriginalSize.value = file.size
-
-    if (target.value?.mode === 'avatar') {
+    if (mode === 'avatar') {
       const compressed = await compressCustomAvatar(file)
+      if (seq !== uploadSessionSeq || !target.value)
+        return
+      uploadRawBlob.value = file
+      uploadOriginalSize.value = file.size
       uploadCompressedSize.value = compressed.size
       uploadPreviewUrl.value = URL.createObjectURL(compressed)
     }
     else {
       const { thumbBlob, fullBlob } = await compressCustomCover(file)
+      if (seq !== uploadSessionSeq || !target.value)
+        return
+      uploadRawBlob.value = file
+      uploadOriginalSize.value = file.size
       uploadCompressedSize.value = fullBlob.size + thumbBlob.size
       uploadPreviewUrl.value = URL.createObjectURL(fullBlob)
     }
   }
   catch {
+    if (seq !== uploadSessionSeq)
+      return
     uploadError.value = '图片压缩失败，请尝试更换图片格式'
     uploadRawBlob.value = null
   }
   finally {
-    compressing.value = false
+    if (seq === uploadSessionSeq)
+      compressing.value = false
   }
 }
 

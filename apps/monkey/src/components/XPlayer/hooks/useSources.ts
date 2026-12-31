@@ -2,7 +2,7 @@ import type { PlayerContext } from './usePlayerProvide'
 import type { VideoSource } from '@/components/XPlayer/types'
 import { useDebounceFn } from '@vueuse/core'
 import { minBy } from 'lodash'
-import { ref, shallowRef, toValue, watch } from 'vue'
+import { computed, ref, shallowRef, toValue, watch } from 'vue'
 import { EVENTS } from '@/components/XPlayer/events'
 import { AVPLAYER_ENABLED_EXTENSIONS } from '@/components/XPlayer/index.const'
 import { PlayerCoreType } from './playerCore/types'
@@ -26,10 +26,24 @@ export function useSources(ctx: PlayerContext) {
   const isInterrupt = shallowRef(false)
   /** 是否正在切换播放器核心 */
   const isSwitching = shallowRef(false)
+  /** 初始化请求序号（防并发切源/切集/切内核竞态） */
+  let initSeq = 0
+  /** 当前注册的错误监听器 */
+  let errorHandler: ((payload: [PlayerContext, unknown]) => void) | null = null
+  const clearErrorHandler = () => {
+    if (errorHandler) {
+      ctx.eventMitt.off(EVENTS.ERROR, errorHandler)
+      errorHandler = null
+    }
+  }
   /** 获取 hls 视频源 */
   const getHlsSource = () => {
     return list.value.find(item => item.type === 'hls')
   }
+  /** 原画视频源（非 HLS 转码源） */
+  const rawSource = computed(() => {
+    return list.value.find(item => item.type !== 'hls') ?? null
+  })
   const getDefaultPlayerCore = (source: VideoSource) => {
     if (source.type === 'hls') {
       return PlayerCoreType.Hls
@@ -46,6 +60,9 @@ export function useSources(ctx: PlayerContext) {
     playerCoreType?: PlayerCoreType,
     lastTime?: number,
   ) => {
+    const seq = ++initSeq
+    clearErrorHandler()
+
     // 更新当前源
     current.value = source
     const hlsSource = getHlsSource()
@@ -55,6 +72,10 @@ export function useSources(ctx: PlayerContext) {
         playerCoreType ?? getDefaultPlayerCore(source),
       )
 
+      if (seq !== initSeq) {
+        return
+      }
+
       if (!playerCore.value) {
         throw new Error('player is not found')
       }
@@ -63,44 +84,49 @@ export function useSources(ctx: PlayerContext) {
         throw new Error('playerElementRef is not found')
       }
 
-      ctx.eventMitt.on(EVENTS.ERROR, ([_, err]) => {
+      const handleVideoFallback = (title: string, err: unknown) => {
+        logger.error(title)
+        if (hlsSource && playerCore?.value?.type !== PlayerCoreType.Hls) {
+          const resumeTime = playerCore.value?.currentTime || lastTime || 0
+          ctx.hud?.show({
+            title,
+            value: '正在自动切换至 HLS 备用流',
+            duration: 3000,
+          })
+          void initializeVideo(hlsSource, undefined, resumeTime)
+        }
+        else if (playerCore.value) {
+          playerCore.value.loadError = err
+        }
+      }
+
+      errorHandler = ([_, err]) => {
+        if (seq !== initSeq) {
+          return
+        }
         if (err === VIDEO_CATCH_ERROES.VIDEO_TRACK_LOSS) {
-          logger.error('视频轨道丢失')
-          if (
-            hlsSource
-            && playerCore?.value?.type !== PlayerCoreType.Hls
-          ) {
-            if (confirm('检测到视频轨道丢失，是否切换到 HLS 视频源？\nTips：实验性功能，目前算法可能不准确！')) {
-              initializeVideo(hlsSource, undefined, lastTime ?? 0)
-            }
-          }
-          else if (playerCore.value) {
-            playerCore.value.loadError = err
-          }
+          handleVideoFallback('检测到视频轨道丢失', err)
         }
-        if (err === VIDEO_CATCH_ERROES.VIDEO_FRAMED_DROPPED) {
-          logger.error('视频严重丢帧')
-          if (
-            hlsSource
-            && playerCore?.value?.type !== PlayerCoreType.Hls
-          ) {
-            if (confirm('检测到视频严重丢帧，是否切换到 HLS 视频源？\nTips：实验性功能，目前算法可能不准确！')) {
-              initializeVideo(hlsSource, undefined, lastTime ?? 0)
-            }
-          }
-          else if (playerCore.value) {
-            playerCore.value.loadError = err
-          }
+        else if (err === VIDEO_CATCH_ERROES.VIDEO_FRAMED_DROPPED) {
+          handleVideoFallback('检测到视频严重丢帧', err)
         }
-      })
+      }
+      ctx.eventMitt.on(EVENTS.ERROR, errorHandler)
 
       // 初始化播放器
       await playerCore.value.init(playerElementRef.value)
+
+      if (seq !== initSeq) {
+        return
+      }
 
       // 加载视频源
       await playerCore.value.load(source.url, lastTime ?? 0)
     }
     catch (error) {
+      if (seq !== initSeq) {
+        return
+      }
       if (error instanceof Error || error instanceof MediaError) {
         if (hlsSource && playerCore?.value?.type !== PlayerCoreType.Hls) {
           logger.warn('当前视频源播放失败，尝试切换到 HLS 视频源', error)
@@ -165,6 +191,8 @@ export function useSources(ctx: PlayerContext) {
 
   /** 中断源 */
   const interruptSource = () => {
+    ++initSeq
+    clearErrorHandler()
     isInterrupt.value = true
     if (playerCore.value) {
       playerCore.value
@@ -218,6 +246,40 @@ export function useSources(ctx: PlayerContext) {
   /** 使用防抖的切换播放器核心方法 */
   const switchPlayerCore = useDebounceFn(switchPlayerCoreImpl, 300)
 
+  /** 一键切换至「原画 + AvPlayer」以读取多音轨与内嵌字幕 */
+  const switchToRawAvPlayer = async () => {
+    if (isSwitching.value) {
+      logger.warn('正在切换播放器核心，忽略此次操作')
+      return
+    }
+    const target = rawSource.value
+    if (!target)
+      return
+
+    isSwitching.value = true
+    try {
+      const currentTime = playerCore.value?.currentTime || 0
+      const wasPaused = playerCore.value?.paused ?? true
+
+      if (playerCore.value && !playerCore.value.paused) {
+        await playerCore.value.pause()
+      }
+
+      await initializeVideo(target, PlayerCoreType.AvPlayer, currentTime)
+
+      if (ctx.rootPropsVm.quality) {
+        ctx.rootPropsVm.quality.value = target.quality
+      }
+
+      if (playerCore.value && !wasPaused && playerCore.value.paused) {
+        await playerCore.value.play()
+      }
+    }
+    finally {
+      isSwitching.value = false
+    }
+  }
+
   /** 获取指定质量的最近视频源 */
   const getRecentSource = (sources: VideoSource[], quality: number) => {
     const recentSourcesOfQuality = minBy(sources, item =>
@@ -247,6 +309,8 @@ export function useSources(ctx: PlayerContext) {
   async function watchListCallback() {
     isInterrupt.value = false
     if (list.value.length === 0) {
+      ++initSeq
+      clearErrorHandler()
       await ctx.playerCore.value?.destroy()
       return
     }
@@ -269,6 +333,7 @@ export function useSources(ctx: PlayerContext) {
   return {
     list,
     current,
+    rawSource,
     changeQuality,
     cycleQualityUp,
     cycleQualityDown,
@@ -277,5 +342,6 @@ export function useSources(ctx: PlayerContext) {
     isInterrupt,
     isSwitching,
     switchPlayerCore,
+    switchToRawAvPlayer,
   }
 }
