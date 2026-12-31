@@ -10,9 +10,15 @@ export type { CustomActorMergeGroup } from './actorMergeStore'
 export {
   actorProfileCache,
   fetchActorProfile,
+  isLikelyWesternActorName,
   parseAvBaseActorProfile,
+  parseBoobpediaActorProfile,
+  parseIafdActorProfile,
+  parseIafdSearchUrl,
   parseJavBusActorProfile,
   parseMinnanoActorProfile,
+  parsePornhubActorProfile,
+  parseWikipediaActorProfile,
 } from './actorProfileFetcher'
 export type { ActorProfile, FetchActorProfileOptions } from './actorProfileFetcher'
 export {
@@ -334,6 +340,21 @@ export type {
   UnifiedMediaMeta,
   VideoIndexSnapshot,
 } from './types'
+export {
+  captureVideoFrameBurst,
+  captureVideoFrameCover,
+  COVER_FRAME_SECONDS_STORAGE_KEY,
+  DEFAULT_COVER_FRAME_SECONDS,
+  formatTimestampSeconds,
+  loadDefaultCoverFrameSeconds,
+  parseTimestampInput,
+  resolveSafeFrameTimestamp,
+  saveDefaultCoverFrameSeconds,
+} from './videoFrameCover'
+export type {
+  VideoFrameBurstItem,
+  VideoFrameCaptureResult,
+} from './videoFrameCover'
 export {
   clearAllScrapeMissed,
   clearScrapeMissed,

@@ -2,11 +2,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   hasActorBioDetails,
+  isLikelyWesternActorName,
   mergeActorProfileAliases,
   parseAvBaseActorProfile,
+  parseBoobpediaActorProfile,
+  parseIafdActorProfile,
+  parseIafdSearchUrl,
   parseJavBusActorProfile,
   parseJavDbActorProfile,
   parseMinnanoActorProfile,
+  parsePornhubActorProfile,
   parseWikipediaActorProfile,
   parseXslistActorProfile,
 } from '../actorProfileFetcher'
@@ -348,5 +353,100 @@ describe('fallback actor profile parsers & bio completion', () => {
       </table>
     `
     expect(parseWikipediaActorProfile(unrelated, '植物', '植物')).toBeNull()
+  })
+
+  it('identifies Western actor names and parses Boobpedia / Pornhub / IAFD profiles', () => {
+    expect(isLikelyWesternActorName('Eva Elfie')).toBe(true)
+    expect(isLikelyWesternActorName('三上悠亜')).toBe(false)
+
+    const boobpediaHtml = `
+      <table class="infobox">
+        <tr><th colspan="2">Eva Elfie</th></tr>
+        <tr><td colspan="2"><img src="/wiki/images/thumb/8/8c/Eva_Elfie.jpg/240px-Eva_Elfie.jpg"></td></tr>
+        <tr><th>Also known as</th><td>Tiny Teen, Lady Jaye</td></tr>
+        <tr><th>Born</th><td>May 27, 2000 (2000-05-27) (age 26) Russia</td></tr>
+        <tr><th>Height</th><td>165 cm</td></tr>
+        <tr><th>Measurements</th><td>32B-24-35</td></tr>
+        <tr><th>Cup size</th><td>32B</td></tr>
+      </table>
+    `
+    const boobpediaProfile = parseBoobpediaActorProfile(
+      boobpediaHtml,
+      'eva elfie',
+      'Eva Elfie',
+      'https://www.boobpedia.com/boobs/Eva_Elfie',
+      1700000000020,
+    )
+    expect(boobpediaProfile).toMatchObject({
+      name: 'Eva Elfie',
+      avatarUrl: 'https://www.boobpedia.com/wiki/images/thumb/8/8c/Eva_Elfie.jpg/240px-Eva_Elfie.jpg',
+      birthday: '2000-05-27',
+      age: '26岁',
+      height: '165cm',
+      cup: 'B',
+      bust: '32',
+      waist: '24',
+      hips: '35',
+      aliases: ['Tiny Teen', 'Lady Jaye'],
+      source: 'boobpedia',
+    })
+
+    const pornhubHtml = `
+      <div class="nameSubscribe"><h1>Eva Elfie</h1></div>
+      <img id="getAvatar" src="https://ei.phncdn.com/pics/users/eva.jpg">
+      <div class="infoPiece">Birth Place: Russia</div>
+      <div class="infoPiece">Height: 165 cm</div>
+      <div class="infoPiece">Measurements: 32-24-35</div>
+    `
+    const pornhubProfile = parsePornhubActorProfile(
+      pornhubHtml,
+      'eva elfie',
+      'Eva Elfie',
+      'https://www.pornhub.com/pornstar/eva-elfie',
+      1700000000021,
+    )
+    expect(pornhubProfile).toMatchObject({
+      name: 'Eva Elfie',
+      avatarUrl: 'https://ei.phncdn.com/pics/users/eva.jpg',
+      birthplace: 'Russia',
+      height: '165 cm',
+      bust: '32',
+      waist: '24',
+      hips: '35',
+      source: 'pornhub',
+    })
+
+    const iafdSearchHtml = `
+      <table id="tblFem">
+        <tr><td><a href="person.rme/id=123/eva-elfie.htm">Eva Elfie</a></td></tr>
+      </table>
+    `
+    expect(parseIafdSearchUrl(iafdSearchHtml, ['Eva Elfie']))
+      .toBe('https://www.iafd.com/person.rme/id=123/eva-elfie.htm')
+
+    const iafdDetailHtml = `
+      <h1>Eva Elfie</h1>
+      <div id="headshot"><img src="https://www.iafd.com/graphics/headshots/eva.jpg"></div>
+      <p class="bioheading">Birthday</p><p class="biodata">May 27, 2000</p>
+      <p class="bioheading">Birthplace</p><p class="biodata">Omsk, Russia</p>
+      <p class="bioheading">Height</p><p class="biodata">165 cm</p>
+      <p class="bioheading">Performer AKA</p><p class="biodata">Lady Jaye, Tiny Teen</p>
+    `
+    const iafdProfile = parseIafdActorProfile(
+      iafdDetailHtml,
+      'eva elfie',
+      'Eva Elfie',
+      'https://www.iafd.com/person.rme/id=123/eva-elfie.htm',
+      1700000000022,
+    )
+    expect(iafdProfile).toMatchObject({
+      name: 'Eva Elfie',
+      avatarUrl: 'https://www.iafd.com/graphics/headshots/eva.jpg',
+      birthday: 'May 27, 2000',
+      birthplace: 'Omsk, Russia',
+      height: '165 cm',
+      aliases: ['Lady Jaye', 'Tiny Teen'],
+      source: 'iafd',
+    })
   })
 })

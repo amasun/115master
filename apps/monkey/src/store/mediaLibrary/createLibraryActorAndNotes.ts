@@ -608,7 +608,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     }
   }
 
-  function openCoverPicker(mediaKey: string) {
+  function openCoverPicker(mediaKey: string, initialTab?: 'candidates' | 'upload' | 'capture') {
     const entry = ctx.libraryIndex.value.entryMap.get(mediaKey)
     if (!entry)
       return
@@ -617,6 +617,8 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
       mediaKey,
       title: entry.meta?.title || entry.externalId || entry.files[0]?.name || '未命名作品',
       externalId: entry.externalId,
+      pickCode: entry.files[0]?.pickCode,
+      initialTab,
     }
   }
 

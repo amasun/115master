@@ -1172,6 +1172,14 @@ const heroSettingsMenuGroups = computed<HeroSettingsMenuItem[][]>(() => {
       icon: I.UPLOAD,
       onSelect: () => store.openCoverPicker(mediaKey.value),
     },
+    ...(entry.value?.files[0]?.pickCode
+      ? [{
+          id: 'capture-cover',
+          label: '截取影片帧作封面',
+          icon: I.FILE_VIDEO,
+          onSelect: () => store.openCoverPicker(mediaKey.value, 'capture'),
+        }]
+      : []),
     ...(entry.value?.meta?.detailUrl
       ? [{
           id: 'open-detail-url',

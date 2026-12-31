@@ -245,8 +245,27 @@ export async function probeRemoteAvatarCandidates(
     forceRefresh: true,
   }).catch(() => null)
 
-  if (profile?.avatarUrl)
-    appendCandidate(list, seenUrls, profile.avatarUrl, 'JavBus · 在线', profile.profileUrl, 'portrait')
+  if (profile?.avatarUrl) {
+    const sourceLabelMap: Record<string, string> = {
+      'wikipedia': 'Wikipedia · 在线',
+      'boobpedia': 'Boobpedia · 在线',
+      'pornhub': 'Pornhub · 在线',
+      'iafd': 'IAFD · 在线',
+      'avbase': 'AVBASE · 在线',
+      'javdb': 'JavDB · 在线',
+      'xslist': 'XSList · 在线',
+      'minnano-av': 'MINNANO-AV · 在线',
+      'javbus': 'JavBus · 在线',
+    }
+    appendCandidate(
+      list,
+      seenUrls,
+      profile.avatarUrl,
+      (profile.source && sourceLabelMap[profile.source]) ?? 'JavBus · 在线',
+      profile.profileUrl,
+      'portrait',
+    )
+  }
 
   return list
 }

@@ -6,6 +6,8 @@ export type MediaImagePickerTarget
     mediaKey: string
     title: string
     externalId?: string
+    pickCode?: string
+    initialTab?: 'candidates' | 'upload' | 'capture'
   }
   | {
     mode: 'avatar'

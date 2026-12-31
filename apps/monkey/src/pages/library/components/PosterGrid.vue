@@ -608,6 +608,11 @@ const baseCardMenuGroups = fileActions.buildFileMenuGroups(
       if (mediaKey)
         store.openCoverPicker(mediaKey)
     },
+    onCaptureCover: () => {
+      const entry = activeMenuEntry.value
+      if (entry?.mediaKey && entry.files[0]?.pickCode)
+        store.openCoverPicker(entry.mediaKey, 'capture')
+    },
     onMove: () => {
       if (activeMenuEntry.value)
         void fileActions.moveEntries([activeMenuEntry.value])

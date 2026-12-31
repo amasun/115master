@@ -30,6 +30,17 @@
           >
             本地上传
           </button>
+          <button
+            v-if="canCaptureFrame"
+            type="button"
+            class="rounded-full px-3.5 py-1 text-xs transition-colors"
+            :class="activeTab === 'capture'
+              ? 'bg-primary text-primary-content font-medium shadow-xs'
+              : 'text-base-content/70 hover:text-base-content'"
+            @click="activeTab = 'capture'"
+          >
+            影片截图
+          </button>
         </div>
 
         <Button
@@ -215,7 +226,7 @@
       </div>
 
       <!-- Tab 2: 本地上传与压缩 -->
-      <div v-else class="flex flex-col gap-3">
+      <div v-else-if="activeTab === 'upload'" class="flex flex-col gap-3">
         <input
           ref="fileInputRef"
           type="file"
@@ -295,6 +306,132 @@
           </Button>
         </div>
       </div>
+
+      <!-- Tab 3: 影片指定时间截图 -->
+      <div v-else class="flex flex-col gap-3">
+        <div class="bg-base-200/45 border-base-content/10 flex flex-col gap-2.5 rounded-2xl border p-3.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="text-base-content/75 text-xs font-medium">
+              截图时间点
+            </label>
+            <input
+              v-model="captureTimeInput"
+              type="text"
+              placeholder="如 05:00 或 300"
+              class="input input-xs border-base-content/15 bg-base-100 text-base-content w-28 font-mono text-xs"
+              :disabled="capturing || submitting"
+              @keydown.enter.prevent="handleCaptureSingle()"
+            >
+            <Button
+              color="primary"
+              variant="soft"
+              size="xs"
+              class="gap-1 rounded-full px-3"
+              :disabled="capturing || submitting"
+              @click="handleCaptureSingle()"
+            >
+              <Icon v-if="capturing" :name="I.LOADING" class="animate-spin text-xs" />
+              <span>{{ capturing ? '截取中...' : '截取此时间点' }}</span>
+            </Button>
+            <Button
+              variant="soft"
+              size="xs"
+              class="gap-1 rounded-full px-3"
+              :disabled="capturing || submitting"
+              @click="handleCaptureBurst"
+            >
+              <span>多点连抽 5 张</span>
+            </Button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-base-content/50 text-[11px]">快捷时间：</span>
+            <button
+              v-for="preset in CAPTURE_PRESETS"
+              :key="preset.label"
+              type="button"
+              class="bg-base-100/80 hover:bg-primary/15 hover:text-primary border-base-content/10 rounded-full border px-2.5 py-0.5 text-[11px] transition-colors"
+              :disabled="capturing || submitting"
+              @click="applyPresetAndCapture(preset.seconds)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+
+          <p class="text-base-content/50 text-[11px]">
+            仅在手动点击时抽取对应视频分片（约 1~3 MB），不会自动遍历或下载整片；修改时间会自动记住为下次默认时间。
+          </p>
+        </div>
+
+        <p v-if="captureError" class="text-error text-xs">
+          {{ captureError }}
+        </p>
+
+        <div
+          v-if="capturing && captureFrames.length === 0"
+          class="flex min-h-44 flex-col items-center justify-center gap-2"
+        >
+          <Icon :name="I.LOADING" class="text-primary animate-spin text-2xl" />
+          <span class="text-base-content/65 text-xs">正在抽取影片帧画面...</span>
+        </div>
+
+        <div
+          v-else-if="captureFrames.length > 0"
+          class="grid max-h-72 grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3"
+        >
+          <button
+            v-for="frame in captureFrames"
+            :key="frame.id"
+            type="button"
+            class="group bg-base-200/60 relative flex flex-col overflow-hidden rounded-xl border text-left transition-all"
+            :class="selectedCaptureId === frame.id
+              ? 'border-primary ring-primary/30 ring-2'
+              : 'border-base-content/10 hover:border-base-content/30'"
+            @click="selectedCaptureId = frame.id"
+          >
+            <div class="bg-base-300/60 aspect-video w-full overflow-hidden">
+              <img
+                :src="frame.previewUrl"
+                :alt="frame.label"
+                class="size-full object-cover"
+              >
+            </div>
+            <div class="flex items-center justify-between gap-1 px-2 py-1 text-[11px]">
+              <span class="text-base-content/80 truncate font-mono">{{ frame.label }}</span>
+              <span v-if="selectedCaptureId === frame.id" class="text-primary font-medium">已选</span>
+            </div>
+          </button>
+        </div>
+
+        <div
+          v-else
+          class="bg-base-200/35 border-base-content/10 flex min-h-40 flex-col items-center justify-center gap-2 rounded-2xl border p-6 text-center"
+        >
+          <span class="text-base-content/70 text-xs">输入时间点或点击快捷预设即可预览截图</span>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            class="rounded-full"
+            :disabled="submitting"
+            @click="store.closeImagePicker()"
+          >
+            取消
+          </Button>
+          <Button
+            color="primary"
+            size="sm"
+            class="rounded-full px-5"
+            :disabled="!selectedCaptureFrame || submitting"
+            @click="handleApplyCapturedFrame"
+          >
+            <Icon v-if="submitting" :name="I.LOADING" class="animate-spin text-sm" />
+            <span>{{ submitting ? '保存中...' : '设为封面' }}</span>
+          </Button>
+        </div>
+      </div>
     </div>
   </Dialog>
 </template>
@@ -309,22 +446,44 @@ import { useToast } from '@/components'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import {
+  captureVideoFrameBurst,
+  captureVideoFrameCover,
   collectLocalAvatarCandidates,
   collectLocalCoverCandidates,
   compressCustomAvatar,
   compressCustomCover,
   fetchCandidateBlob,
+  formatTimestampSeconds,
+  loadDefaultCoverFrameSeconds,
+  parseTimestampInput,
   probeRemoteAvatarCandidates,
   probeRemoteCoverCandidates,
+  saveDefaultCoverFrameSeconds,
   searchAvatarCandidatesByKeyword,
   validateUploadImageFile,
 } from '@/utils/mediaIndex'
+
+const CAPTURE_PRESETS = [
+  { label: '1 分钟', seconds: 60 },
+  { label: '3 分钟', seconds: 180 },
+  { label: '5 分钟', seconds: 300 },
+  { label: '10 分钟', seconds: 600 },
+  { label: '15 分钟', seconds: 900 },
+]
+
+interface CapturedFrameItem {
+  id: string
+  time: number
+  label: string
+  blob: Blob
+  previewUrl: string
+}
 
 const store = useMediaLibraryStore()
 const toast = useToast()
 
 const target = computed(() => store.imagePickerTarget)
-const activeTab = shallowRef<'candidates' | 'upload'>('candidates')
+const activeTab = shallowRef<'candidates' | 'upload' | 'capture'>('candidates')
 const candidates = shallowRef<ImageCandidateItem[]>([])
 const selectedId = shallowRef('')
 const loadingLocal = shallowRef(false)
@@ -334,6 +493,19 @@ const avatarSearchKeyword = shallowRef('')
 const submitting = shallowRef(false)
 const compressing = shallowRef(false)
 const isDragging = shallowRef(false)
+const capturing = shallowRef(false)
+const captureTimeInput = shallowRef(formatTimestampSeconds(loadDefaultCoverFrameSeconds()))
+const captureError = shallowRef('')
+const captureFrames = shallowRef<CapturedFrameItem[]>([])
+const selectedCaptureId = shallowRef('')
+
+const canCaptureFrame = computed(() =>
+  target.value?.mode === 'cover' && Boolean(target.value.pickCode),
+)
+
+const selectedCaptureFrame = computed(() =>
+  captureFrames.value.find(item => item.id === selectedCaptureId.value) ?? null,
+)
 
 const previewUrls = ref<Record<string, string>>({})
 const previewFailed = ref(new Set<string>())
@@ -347,6 +519,7 @@ const uploadCompressedSize = shallowRef(0)
 const uploadError = shallowRef('')
 
 let activeController: AbortController | null = null
+let captureController: AbortController | null = null
 let uploadSessionSeq = 0
 
 const dialogTitle = computed(() =>
@@ -399,6 +572,14 @@ function cleanupPreviews() {
   uploadOriginalSize.value = 0
   uploadCompressedSize.value = 0
   uploadError.value = ''
+
+  captureController?.abort()
+  captureController = null
+  capturing.value = false
+  captureFrames.value.forEach(item => URL.revokeObjectURL(item.previewUrl))
+  captureFrames.value = []
+  selectedCaptureId.value = ''
+  captureError.value = ''
 }
 
 async function preloadCandidatePreviews(items: ImageCandidateItem[], signal: AbortSignal) {
@@ -430,7 +611,10 @@ async function initPickerSession() {
   if (!target.value)
     return
 
-  activeTab.value = 'candidates'
+  activeTab.value = (target.value.mode === 'cover' && target.value.initialTab === 'capture' && target.value.pickCode)
+    ? 'capture'
+    : 'candidates'
+  captureTimeInput.value = formatTimestampSeconds(loadDefaultCoverFrameSeconds())
   candidates.value = []
   selectedId.value = ''
   searchingAvatar.value = false
@@ -709,6 +893,121 @@ async function handleResetDefault() {
   }
   catch {
     toast.error('恢复默认失败')
+  }
+  finally {
+    submitting.value = false
+  }
+}
+
+function replaceCaptureFrames(items: Array<{ time: number, blob: Blob, fallbackThumb?: boolean }>) {
+  captureFrames.value.forEach(item => URL.revokeObjectURL(item.previewUrl))
+  const mapped: CapturedFrameItem[] = items.map((item, idx) => ({
+    id: `cap-${item.time}-${idx}`,
+    time: item.time,
+    label: item.fallbackThumb ? '115 云端缩略图' : formatTimestampSeconds(item.time),
+    blob: item.blob,
+    previewUrl: URL.createObjectURL(item.blob),
+  }))
+  captureFrames.value = mapped
+  selectedCaptureId.value = mapped[0]?.id ?? ''
+}
+
+async function handleCaptureSingle(overrideSeconds?: number) {
+  const current = target.value
+  if (!current || current.mode !== 'cover' || !current.pickCode || capturing.value)
+    return
+
+  const parsedSeconds = overrideSeconds ?? parseTimestampInput(captureTimeInput.value)
+  if (parsedSeconds === null || parsedSeconds < 1) {
+    captureError.value = '请输入有效的时间点（例如 05:00 或 300）'
+    return
+  }
+
+  saveDefaultCoverFrameSeconds(parsedSeconds)
+  captureTimeInput.value = formatTimestampSeconds(parsedSeconds)
+  captureError.value = ''
+  capturing.value = true
+  captureController?.abort()
+  const controller = new AbortController()
+  captureController = controller
+
+  try {
+    const res = await captureVideoFrameCover(current.pickCode, parsedSeconds, {
+      signal: controller.signal,
+    })
+    if (controller.signal.aborted || target.value?.mode !== 'cover')
+      return
+    replaceCaptureFrames([{
+      time: res.actualSeconds,
+      blob: res.blob,
+      fallbackThumb: res.fallbackThumb,
+    }])
+    if (res.clamped) {
+      toast.info(`影片总长较短，已自动回退到 ${formatTimestampSeconds(res.actualSeconds)} 截取`)
+    }
+  }
+  catch (error) {
+    if (!controller.signal.aborted) {
+      captureError.value = error instanceof Error ? error.message : '截取影片截图失败'
+    }
+  }
+  finally {
+    if (captureController === controller) {
+      capturing.value = false
+    }
+  }
+}
+
+function applyPresetAndCapture(seconds: number) {
+  captureTimeInput.value = formatTimestampSeconds(seconds)
+  void handleCaptureSingle(seconds)
+}
+
+async function handleCaptureBurst() {
+  const current = target.value
+  if (!current || current.mode !== 'cover' || !current.pickCode || capturing.value)
+    return
+
+  captureError.value = ''
+  capturing.value = true
+  captureController?.abort()
+  const controller = new AbortController()
+  captureController = controller
+
+  try {
+    const res = await captureVideoFrameBurst(current.pickCode, undefined, {
+      signal: controller.signal,
+    })
+    if (controller.signal.aborted || target.value?.mode !== 'cover')
+      return
+    replaceCaptureFrames(res.items)
+  }
+  catch (error) {
+    if (!controller.signal.aborted) {
+      captureError.value = error instanceof Error ? error.message : '批量抽取影片截图失败'
+    }
+  }
+  finally {
+    if (captureController === controller) {
+      capturing.value = false
+    }
+  }
+}
+
+async function handleApplyCapturedFrame() {
+  const frame = selectedCaptureFrame.value
+  const current = target.value
+  if (!frame || !current || current.mode !== 'cover' || submitting.value)
+    return
+
+  submitting.value = true
+  try {
+    await store.applyCustomCover(current.mediaKey, frame.blob, `影片截图 (${frame.label})`)
+    toast.success(`已应用影片截图 (${frame.label}) 作为封面`)
+    store.closeImagePicker()
+  }
+  catch {
+    toast.error('保存影片截图封面失败')
   }
   finally {
     submitting.value = false

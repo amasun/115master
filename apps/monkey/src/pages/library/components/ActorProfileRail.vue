@@ -406,7 +406,7 @@
         </div>
 
         <!-- 原站主页外链 -->
-        <div v-if="profile?.profileUrl || javTxtSearchUrl" class="flex flex-col gap-1.5">
+        <div v-if="profile?.profileUrl || javTxtSearchUrl || iafdSearchUrl" class="flex flex-col gap-1.5">
           <a
             v-if="profile?.profileUrl"
             :href="profile.profileUrl"
@@ -415,6 +415,15 @@
             class="btn btn-ghost btn-xs border-base-content/8 text-base-content/70 hover:text-base-content w-full rounded-full border font-normal"
           >
             {{ profileSourceLabel }}
+          </a>
+          <a
+            v-if="iafdSearchUrl"
+            :href="iafdSearchUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-ghost btn-xs border-base-content/8 text-base-content/70 hover:text-base-content w-full rounded-full border font-normal"
+          >
+            去 IAFD 查看欧美档案
           </a>
           <a
             v-if="javTxtSearchUrl"
@@ -464,7 +473,7 @@ import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
 import { actionIcon } from '@/utils/action'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
-import { fetchActorProfile, normalizeActorMergeKey } from '@/utils/mediaIndex'
+import { fetchActorProfile, isLikelyWesternActorName, normalizeActorMergeKey } from '@/utils/mediaIndex'
 import { fetchActorWorks, HARD_MAX_PAGES, normalizeActorKey } from '@/utils/superSearch'
 import { analyzeActorDuplicateGroups } from './actorDuplicate'
 import ActorDuplicateDialog from './ActorDuplicateDialog.vue'
@@ -495,6 +504,12 @@ const profileSourceLabel = computed(() => {
       return '查看 JavDB 演员主页'
     case 'wikipedia':
       return '查看 Wikipedia 演员词条'
+    case 'boobpedia':
+      return '查看 Boobpedia 演员主页'
+    case 'pornhub':
+      return '查看 Pornhub 演员主页'
+    case 'iafd':
+      return '查看 IAFD 演员主页'
     default:
       return '查看 JavBus 演员主页'
   }
@@ -522,7 +537,15 @@ const actorStat = computed(() =>
 const displayName = computed(() => actorStat.value?.name || profile.value?.name || props.actorName)
 const javTxtSearchUrl = computed(() => {
   const query = displayName.value.trim()
-  return query ? `https://javtxt.com/search?type=actress&q=${encodeURIComponent(query)}` : ''
+  return query && !isLikelyWesternActorName(query)
+    ? `https://javtxt.com/search?type=actress&q=${encodeURIComponent(query)}`
+    : ''
+})
+const iafdSearchUrl = computed(() => {
+  const query = displayName.value.trim()
+  return query && isLikelyWesternActorName(query)
+    ? `https://www.iafd.com/results.asp?searchtype=comprehensive&searchstring=${encodeURIComponent(query)}`
+    : ''
 })
 const actorKey = computed(() => actorStat.value?.key ?? normalizedName.value)
 const isFavorite = computed(() => store.isActorFavorite(actorKey.value))

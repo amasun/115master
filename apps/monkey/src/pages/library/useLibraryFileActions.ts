@@ -884,6 +884,7 @@ export function useLibraryFileActions() {
       onPlay?: (file: LibraryFileItem) => void
       onOpenDetail?: () => void
       onChangeCover?: () => void
+      onCaptureCover?: () => void
       onMove?: () => void
       onDelete?: () => void
       hooks?: LibraryFileActionHooks
@@ -928,6 +929,14 @@ export function useLibraryFileActions() {
             label: '更换封面',
             leading: actionIcon(I.RENAME),
             onSelect: () => options.onChangeCover?.(),
+          }]
+        : []),
+      ...(options?.onCaptureCover
+        ? [{
+            id: 'capture-cover',
+            label: '截取影片帧作封面',
+            leading: actionIcon(I.FILE_VIDEO),
+            onSelect: () => options.onCaptureCover?.(),
           }]
         : []),
     ])
